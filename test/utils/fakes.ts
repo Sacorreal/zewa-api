@@ -51,13 +51,26 @@ export class InMemoryEmailProvider extends EmailProvider {
     return Promise.resolve({ messageId: `msg-${this.sent.length}` });
   }
 
-  /** Token de activación del último correo enviado a `email`. */
-  lastActivationTokenFor(email: string): string {
+  /** Token del enlace (`?token=`) del último correo enviado a `email`. */
+  lastTokenFor(email: string): string {
     const message = [...this.sent]
       .reverse()
       .find(({ to }) => to.includes(email));
     const token = message?.text.match(/token=([\w-]+)/)?.[1];
-    if (!token) throw new Error(`No hay invitación enviada a ${email}`);
+    if (!token) throw new Error(`No hay correo con enlace enviado a ${email}`);
     return token;
+  }
+
+  /** Espera a que el buzón tenga `count` correos: los envíos por `emit` son asíncronos. */
+  async waitForSent(count: number, timeoutMs = 2_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (this.sent.length < count) {
+      if (Date.now() > deadline) {
+        throw new Error(
+          `Se esperaban ${count} correos y hay ${this.sent.length}`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
   }
 }

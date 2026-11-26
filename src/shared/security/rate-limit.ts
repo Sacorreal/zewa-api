@@ -10,6 +10,9 @@ const DEFAULT_REQUESTS_PER_MINUTE = 120;
 export const RATE_LIMITS = {
   login: { limit: 5, ttl: ONE_MINUTE_MS },
   invitations: { limit: 10, ttl: ONE_MINUTE_MS },
+  /** Solicitudes de enlace de recuperación: cada una puede enviar un correo. */
+  passwordResetRequest: { limit: 3, ttl: 15 * ONE_MINUTE_MS },
+  passwordReset: { limit: 10, ttl: ONE_MINUTE_MS },
 } as const;
 
 /** Aplica un límite estricto (por IP) al endpoint o controlador decorado. */

@@ -55,6 +55,19 @@ export class UsersService {
     });
   }
 
+  /** Reemplaza la contraseña y desbloquea la cuenta (recuperación o restablecimiento). */
+  async changePassword(
+    userId: string,
+    passwordHash: string,
+    manager: EntityManager,
+  ): Promise<void> {
+    await manager.getRepository(User).update(userId, {
+      passwordHash,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+    });
+  }
+
   async resetFailedLogins(user: User): Promise<void> {
     if (user.failedLoginAttempts === 0 && user.lockedUntil === null) return;
     await this.users.update(user.id, {

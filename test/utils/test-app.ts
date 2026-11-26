@@ -12,6 +12,7 @@ const TABLES = [
   'audit_logs',
   'auth_sessions',
   'invitations',
+  'password_reset_tokens',
   'membership_roles',
   'memberships',
   'tenants',

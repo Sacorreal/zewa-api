@@ -3,6 +3,8 @@ export enum AuditAction {
   SuperAdminPasswordReset = 'SUPERADMIN_PASSWORD_RESET',
   LoginSucceeded = 'AUTH_LOGIN_SUCCEEDED',
   LoginFailed = 'AUTH_LOGIN_FAILED',
+  PasswordResetRequested = 'PASSWORD_RESET_REQUESTED',
+  PasswordResetCompleted = 'PASSWORD_RESET_COMPLETED',
   ClientCreated = 'CLIENT_CREATED',
   ClientUpdated = 'CLIENT_UPDATED',
   ClientSuspended = 'CLIENT_SUSPENDED',

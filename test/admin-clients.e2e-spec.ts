@@ -162,7 +162,7 @@ describe('Administración global de clientes (e2e)', () => {
       const [{ token_hash: storedHash }] = await dataSource.query<
         Array<{ token_hash: string }>
       >('SELECT token_hash FROM invitations');
-      const token = email.lastActivationTokenFor('admin@lospinos.test');
+      const token = email.lastTokenFor('admin@lospinos.test');
       expect(storedHash).toHaveLength(64);
       expect(storedHash).not.toBe(token);
     });
@@ -197,7 +197,7 @@ describe('Administración global de clientes (e2e)', () => {
     });
 
     it('valida la invitación y pide definir contraseña', async () => {
-      const token = email.lastActivationTokenFor('admin@lospinos.test');
+      const token = email.lastTokenFor('admin@lospinos.test');
       const { body } = await http()
         .post(`${API}/auth/invitations/validate`)
         .send({ token })
@@ -210,12 +210,12 @@ describe('Administración global de clientes (e2e)', () => {
     });
 
     it('exige una contraseña robusta al aceptar', async () => {
-      const token = email.lastActivationTokenFor('admin@lospinos.test');
+      const token = email.lastTokenFor('admin@lospinos.test');
       await acceptInvitation(token, 'corta').expect(400);
     });
 
     it('CA-07 acepta la invitación, activa la cuenta y el cliente', async () => {
-      const token = email.lastActivationTokenFor('admin@lospinos.test');
+      const token = email.lastTokenFor('admin@lospinos.test');
       await acceptInvitation(token, ADMIN_PASSWORD).expect(200);
 
       const { body } = await http()
@@ -235,7 +235,7 @@ describe('Administración global de clientes (e2e)', () => {
     });
 
     it('CA-08 una invitación utilizada no puede volver a aceptarse', async () => {
-      const token = email.lastActivationTokenFor('admin@lospinos.test');
+      const token = email.lastTokenFor('admin@lospinos.test');
       const { body } = await acceptInvitation(token, ADMIN_PASSWORD).expect(
         400,
       );
@@ -252,7 +252,7 @@ describe('Administración global de clientes (e2e)', () => {
         `UPDATE invitations SET expires_at = now() - interval '1 minute' WHERE accepted_at IS NULL`,
       );
 
-      const token = email.lastActivationTokenFor('expira@conjunto.test');
+      const token = email.lastTokenFor('expira@conjunto.test');
       const { body } = await acceptInvitation(token, ADMIN_PASSWORD).expect(
         400,
       );
@@ -353,7 +353,7 @@ describe('Administración global de clientes (e2e)', () => {
         .expect(200);
       expect(resent.body.deliveryStatus).toBe('SENT');
 
-      const token = email.lastActivationTokenFor('sincorreo@conjunto.test');
+      const token = email.lastTokenFor('sincorreo@conjunto.test');
       await acceptInvitation(token, ADMIN_PASSWORD).expect(200);
     });
   });
@@ -380,11 +380,11 @@ describe('Administración global de clientes (e2e)', () => {
       tenantA = await register('Conjunto A', '900500600-1', 'admin-a@test.co');
       tenantB = await register('Conjunto B', '900500601-7', 'admin-b@test.co');
       await acceptInvitation(
-        email.lastActivationTokenFor('admin-a@test.co'),
+        email.lastTokenFor('admin-a@test.co'),
         ADMIN_PASSWORD,
       ).expect(200);
       await acceptInvitation(
-        email.lastActivationTokenFor('admin-b@test.co'),
+        email.lastTokenFor('admin-b@test.co'),
         ADMIN_PASSWORD,
       ).expect(200);
 
@@ -429,7 +429,7 @@ describe('Administración global de clientes (e2e)', () => {
     });
 
     it('CA-13 una invitación a un segundo conjunto reutiliza la identidad', async () => {
-      const token = email.lastActivationTokenFor('admin-a@test.co');
+      const token = email.lastTokenFor('admin-a@test.co');
       const { body: preview } = await http()
         .post(`${API}/auth/invitations/validate`)
         .send({ token })

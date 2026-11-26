@@ -161,6 +161,12 @@ export class EnvironmentVariables {
   @Type(() => Number)
   @IsInt()
   @IsPositive()
+  PASSWORD_RESET_TTL_MINUTES?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @IsPositive()
   AUTH_MAX_FAILED_LOGINS?: number;
 
   @IsOptional()

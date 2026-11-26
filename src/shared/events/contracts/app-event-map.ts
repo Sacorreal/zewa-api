@@ -38,6 +38,19 @@ export interface AppEventMap {
     reason: string;
     occurredAt: Date;
   };
+
+  // 🔑 RECUPERACIÓN DE CONTRASEÑA
+
+  'password-reset.requested': {
+    resetId: string;
+    email: string;
+    /** Token en claro: solo viaja en el correo; en BD se guarda su hash. */
+    resetToken: string;
+    expiresAt: Date;
+    audience: 'ADMINISTRATOR' | 'RESIDENT';
+    /** Conjunto del acceso, si se conoce (administrador o residente de un solo conjunto). */
+    tenantName: string | null;
+  };
 }
 
 export type AppEventName = keyof AppEventMap;

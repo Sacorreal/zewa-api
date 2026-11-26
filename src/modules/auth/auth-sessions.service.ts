@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
 import type { RequestMeta } from '../../shared/http/request-meta.decorator';
 import {
   generateSecureToken,
@@ -19,6 +19,19 @@ import type {
 import { AuthSession } from './entities/auth-session.entity';
 
 const INVALID_SESSION_MESSAGE = 'La sesión no es válida o expiró.';
+
+/**
+ * Cierra todas las sesiones abiertas del usuario dentro de la transacción
+ * indicada. Expuesta como función para que el CLI la use sin el contenedor.
+ */
+export async function revokeUserSessions(
+  manager: EntityManager,
+  userId: string,
+): Promise<void> {
+  await manager
+    .getRepository(AuthSession)
+    .update({ userId, revokedAt: IsNull() }, { revokedAt: new Date() });
+}
 
 export interface SessionGrant {
   userId: string;
@@ -96,6 +109,11 @@ export class AuthSessionsService {
       { familyId, revokedAt: IsNull() },
       { revokedAt: new Date() },
     );
+  }
+
+  /** Cierra todas las sesiones del usuario (p. ej. tras cambiar la contraseña). */
+  revokeAllForUser(userId: string, manager?: EntityManager): Promise<void> {
+    return revokeUserSessions(manager ?? this.sessions.manager, userId);
   }
 
   /**

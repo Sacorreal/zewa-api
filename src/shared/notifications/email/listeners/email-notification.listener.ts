@@ -9,6 +9,7 @@ import type { EmailOptions } from '../contracts/email.types';
 import { EmailService } from '../email.service';
 import { EMAIL_OPTIONS } from '../email.tokens';
 import { invitationCreatedTemplate } from '../templates/invitation-created.template';
+import { passwordResetRequestedTemplate } from '../templates/password-reset-requested.template';
 
 /** Traduce eventos de dominio en correos. Un método por evento notificable. */
 @Injectable()
@@ -50,6 +51,23 @@ export class EmailNotificationListener {
     await this.eventBus.emitAndWait('invitation.delivery-succeeded', {
       invitationId,
       occurredAt: new Date(),
+    });
+  }
+
+  /**
+   * Envía el enlace de recuperación. No hay estado de entrega que registrar:
+   * si falla, el usuario puede pedir otro enlace. El error queda en el log.
+   */
+  @OnAppEvent('password-reset.requested', { channel: 'email' })
+  async sendPasswordReset(
+    payload: AppEventPayload<'password-reset.requested'>,
+  ): Promise<void> {
+    const rendered = passwordResetRequestedTemplate(
+      payload,
+      this.templateContext,
+    );
+    await this.email.send(payload.email, rendered, {
+      idempotencyKey: `password-reset/${payload.resetId}`,
     });
   }
 }

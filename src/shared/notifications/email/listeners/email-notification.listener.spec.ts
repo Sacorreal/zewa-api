@@ -72,7 +72,34 @@ describe('EmailNotificationListener', () => {
         provider: 'EmailNotificationListener',
         handler: 'sendInvitation',
       },
+      {
+        event: 'password-reset.requested',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendPasswordReset',
+      },
     ]);
+  });
+
+  it('envía el enlace de recuperación de contraseña', async () => {
+    await eventBus.emitAndWait('password-reset.requested', {
+      resetId: 'reset-1',
+      email: 'residente@lospinos.co',
+      resetToken: 'xyz',
+      expiresAt: new Date('2026-12-01T15:00:00Z'),
+      audience: 'RESIDENT',
+      tenantName: null,
+    });
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: ['residente@lospinos.co'],
+        idempotencyKey: 'password-reset/reset-1',
+        text: expect.stringContaining(
+          'https://pruebas.zewa.co/restablecer-contrasena?token=xyz',
+        ) as string,
+      }),
+    );
   });
 
   it('envía la invitación al administrador del conjunto', async () => {

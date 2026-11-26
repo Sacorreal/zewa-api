@@ -60,7 +60,7 @@ describe('Acceso de los usuarios del conjunto (e2e)', () => {
     await http()
       .post(`${API}/auth/invitations/accept`)
       .send({
-        token: email.lastActivationTokenFor(client.administratorEmail),
+        token: email.lastTokenFor(client.administratorEmail),
         password: ADMIN_PASSWORD,
       })
       .expect(200);

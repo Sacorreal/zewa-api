@@ -1,9 +1,8 @@
 import type { DataSource, EntityManager } from 'typeorm';
-import { IsNull } from 'typeorm';
 import { AuditAction, AuditEntityType } from '../modules/audit/audit-action';
 import { AuditService } from '../modules/audit/audit.service';
 import { AuditLog } from '../modules/audit/entities/audit-log.entity';
-import { AuthSession } from '../modules/auth/entities/auth-session.entity';
+import { revokeUserSessions } from '../modules/auth/auth-sessions.service';
 import {
   PlatformRole,
   User,
@@ -14,6 +13,7 @@ import {
   isPasswordAcceptable,
   PASSWORD_POLICY_MESSAGE,
 } from '../shared/security/password-policy';
+import { UsersService } from '../modules/users/users.service';
 import { normalizeEmail } from '../utils/email';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -145,17 +145,12 @@ export async function resetSuperAdminPassword(
       );
     }
 
-    await users.update(superAdmin.id, {
+    await new UsersService(users).changePassword(
+      superAdmin.id,
       passwordHash,
-      failedLoginAttempts: 0,
-      lockedUntil: null,
-    });
-    await manager
-      .getRepository(AuthSession)
-      .update(
-        { userId: superAdmin.id, revokedAt: IsNull() },
-        { revokedAt: new Date() },
-      );
+      manager,
+    );
+    await revokeUserSessions(manager, superAdmin.id);
     await recordCliAudit(
       manager,
       superAdmin,

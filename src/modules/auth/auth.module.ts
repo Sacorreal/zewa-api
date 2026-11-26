@@ -18,10 +18,25 @@ import { CredentialsVerifier } from './credentials-verifier';
 import { AuthSession } from './entities/auth-session.entity';
 import { AccessTokenGuard } from './guards/access-token.guard';
 import { ScopeGuard } from './guards/scope.guard';
+import { PasswordResetToken } from './password-reset/entities/password-reset-token.entity';
+import {
+  buildPasswordResetOptions,
+  PASSWORD_RESET_OPTIONS,
+  type PasswordResetOptions,
+} from './password-reset/password-reset.config';
+import { PasswordResetController } from './password-reset/password-reset.controller';
+import { PasswordResetService } from './password-reset/password-reset.service';
 import { TenantAccessService } from './tenant-access.service';
 import { TenantLoginService } from './tenant-login.service';
 
 const JWT_ALGORITHM = 'HS256';
+
+const passwordResetOptionsProvider: Provider = {
+  provide: PASSWORD_RESET_OPTIONS,
+  inject: [ConfigService],
+  useFactory: (config: ConfigService): PasswordResetOptions =>
+    buildPasswordResetOptions((key) => config.get<unknown>(key)),
+};
 
 const authOptionsProvider: Provider = {
   provide: AUTH_OPTIONS,
@@ -36,7 +51,7 @@ const authOptionsProvider: Provider = {
  */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([AuthSession]),
+    TypeOrmModule.forFeature([AuthSession, PasswordResetToken]),
     UsersModule,
     AuditModule,
     SecurityModule,
@@ -53,7 +68,7 @@ const authOptionsProvider: Provider = {
       }),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, PasswordResetController],
   providers: [
     authOptionsProvider,
     AuthSessionsService,
@@ -61,6 +76,8 @@ const authOptionsProvider: Provider = {
     CredentialsVerifier,
     TenantAccessService,
     TenantLoginService,
+    passwordResetOptionsProvider,
+    PasswordResetService,
     { provide: APP_GUARD, useClass: AccessTokenGuard },
     { provide: APP_GUARD, useClass: ScopeGuard },
   ],
