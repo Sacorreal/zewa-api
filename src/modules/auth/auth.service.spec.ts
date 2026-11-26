@@ -50,7 +50,11 @@ describe('AuthService', () => {
     registerFailedLogin: jest.fn(),
     resetFailedLogins: jest.fn(),
   };
-  const sessions = { issue: jest.fn(), revokeFamily: jest.fn() };
+  const sessions = {
+    issue: jest.fn(),
+    revokeFamily: jest.fn(),
+    expiryOf: jest.fn(),
+  };
   const tenantAccess = { resolve: jest.fn() };
   const hasher = { verify: jest.fn() };
   const audit = { record: jest.fn() };
@@ -176,14 +180,19 @@ describe('AuthService', () => {
         roles: [],
       });
 
+      const loginDeadline = new Date('2026-11-27T10:00:00Z');
+      sessions.expiryOf.mockResolvedValue(loginDeadline);
+
       await service.selectTenant(accountPrincipal, 'tenant-a', META);
 
       expect(tenantAccess.resolve).toHaveBeenCalledWith('user-1', 'tenant-a');
+      expect(sessions.expiryOf).toHaveBeenCalledWith('s1');
       expect(sessions.revokeFamily).toHaveBeenCalledWith('f1');
       expect(sessions.issue).toHaveBeenCalledWith(
         expect.objectContaining({
           scope: AuthScope.Tenant,
           tenantId: 'tenant-a',
+          expiresAt: loginDeadline,
         }),
       );
     });

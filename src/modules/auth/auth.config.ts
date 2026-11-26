@@ -14,9 +14,12 @@ export interface AuthOptions {
   lockoutMinutes: number;
 }
 
+const FORTY_EIGHT_HOURS_SECONDS = 48 * 60 * 60;
+
 export const AUTH_DEFAULTS = {
-  accessTokenTtlSeconds: 15 * 60,
-  refreshTokenTtlSeconds: 7 * 24 * 60 * 60,
+  accessTokenTtlSeconds: FORTY_EIGHT_HOURS_SECONDS,
+  /** Vencimiento absoluto de la sesión desde el login (la rotación no lo extiende). */
+  refreshTokenTtlSeconds: FORTY_EIGHT_HOURS_SECONDS,
   maxFailedLogins: 5,
   lockoutMinutes: 15,
 } as const;

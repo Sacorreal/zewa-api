@@ -38,11 +38,18 @@ export interface SessionGrant {
   scope: AuthScope;
   tenantId: string | null;
   meta: RequestMeta;
+  /**
+   * Vencimiento absoluto heredado (rotación o cambio de conjunto). Sin él, la
+   * sesión vence `refreshTokenTtlSeconds` después de ahora (login).
+   */
+  expiresAt?: Date;
 }
 
 /**
- * Emite, rota y revoca sesiones. El access token es un JWT corto; el refresh
- * token es opaco, de un solo uso, y en BD solo se guarda su hash.
+ * Emite, rota y revoca sesiones. El access token es un JWT; el refresh token
+ * es opaco, de un solo uso, y en BD solo se guarda su hash. La sesión tiene un
+ * vencimiento absoluto desde el login: rotar o cambiar de conjunto no lo
+ * extiende, y ningún access token vive más allá de él.
  */
 @Injectable()
 export class AuthSessionsService {
@@ -90,6 +97,7 @@ export class AuthSessionsService {
           scope: current.scope,
           tenantId: current.tenantId,
           meta,
+          expiresAt: current.expiresAt,
         },
         current.familyId,
         repository,
@@ -102,6 +110,14 @@ export class AuthSessionsService {
       if (!affected) throw new UnauthorizedException(INVALID_SESSION_MESSAGE);
       return tokens;
     });
+  }
+
+  /** Vencimiento absoluto de la sesión indicada (para conservarlo al cambiar de conjunto). */
+  async expiryOf(sessionId: string): Promise<Date> {
+    const { expiresAt } = await this.sessions.findOneByOrFail({
+      id: sessionId,
+    });
+    return expiresAt;
   }
 
   async revokeFamily(familyId: string): Promise<void> {
@@ -162,13 +178,16 @@ export class AuthSessionsService {
   }
 
   private async createSession(
-    { userId, scope, tenantId, meta }: SessionGrant,
+    { userId, scope, tenantId, meta, expiresAt }: SessionGrant,
     familyId: string,
     repository: Repository<AuthSession>,
   ): Promise<{ tokens: IssuedTokens; session: AuthSession }> {
     const refreshToken = generateSecureToken();
-    const refreshTokenExpiresAt = this.secondsFromNow(
-      this.options.refreshTokenTtlSeconds,
+    const refreshTokenExpiresAt =
+      expiresAt ?? this.secondsFromNow(this.options.refreshTokenTtlSeconds);
+    const accessTokenExpiresAt = earliest(
+      this.secondsFromNow(this.options.accessTokenTtlSeconds),
+      refreshTokenExpiresAt,
     );
     const session = await repository.save(
       repository.create({
@@ -192,10 +211,10 @@ export class AuthSessionsService {
     };
 
     const tokens: IssuedTokens = {
-      accessToken: await this.jwt.signAsync(claims),
-      accessTokenExpiresAt: this.secondsFromNow(
-        this.options.accessTokenTtlSeconds,
-      ).toISOString(),
+      accessToken: await this.jwt.signAsync(claims, {
+        expiresIn: secondsUntil(accessTokenExpiresAt),
+      }),
+      accessTokenExpiresAt: accessTokenExpiresAt.toISOString(),
       refreshToken,
       refreshTokenExpiresAt: refreshTokenExpiresAt.toISOString(),
       scope,
@@ -207,3 +226,9 @@ export class AuthSessionsService {
     return new Date(Date.now() + seconds * 1000);
   }
 }
+
+const earliest = (a: Date, b: Date): Date => (a <= b ? a : b);
+
+/** Segundos enteros (al menos 1) que faltan para `date`; `exp` del JWT es entero. */
+const secondsUntil = (date: Date): number =>
+  Math.max(1, Math.floor((date.getTime() - Date.now()) / 1000));

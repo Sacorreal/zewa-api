@@ -105,6 +105,7 @@ export class AuthService {
       );
     }
     const context = await this.tenantAccess.resolve(principal.userId, tenantId);
+    const expiresAt = await this.sessions.expiryOf(principal.sessionId);
 
     await this.sessions.revokeFamily(principal.familyId);
     return this.sessions.issue({
@@ -112,6 +113,7 @@ export class AuthService {
       scope: AuthScope.Tenant,
       tenantId: context.tenantId,
       meta,
+      expiresAt,
     });
   }
 

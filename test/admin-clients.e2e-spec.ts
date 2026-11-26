@@ -8,6 +8,7 @@ import {
   SuperAdminBootstrapError,
 } from '../src/cli/superadmin-bootstrap';
 import { PasswordHasher } from '../src/shared/security/password-hasher';
+import { hashToken } from '../src/utils/crypto/secure-token';
 import { PNG_BYTES } from '../src/utils/image/image.fixtures';
 import type { InMemoryEmailProvider } from './utils/fakes';
 import { createTestApp } from './utils/test-app';
@@ -591,6 +592,59 @@ describe('Administración global de clientes (e2e)', () => {
       await http()
         .get(`${API}/auth/me`)
         .set('Authorization', `Bearer ${rotated.body.accessToken as string}`)
+        .expect(401);
+    });
+
+    it('la sesión dura 48 h desde el login y rotar no la extiende', async () => {
+      const HOURS_48_MS = 48 * 3_600_000;
+      const startedAt = Date.now();
+      const { body } = await login(ROOT.email, ROOT.password).expect(200);
+      const { tokens } = body as {
+        tokens: {
+          accessToken: string;
+          accessTokenExpiresAt: string;
+          refreshToken: string;
+          refreshTokenExpiresAt: string;
+        };
+      };
+      const jwtExp = (token: string) =>
+        (
+          JSON.parse(
+            Buffer.from(token.split('.')[1], 'base64url').toString(),
+          ) as { exp: number }
+        ).exp * 1000;
+
+      const deadline = Date.parse(tokens.refreshTokenExpiresAt);
+      expect(deadline - startedAt).toBeGreaterThanOrEqual(HOURS_48_MS - 5_000);
+      expect(deadline - startedAt).toBeLessThanOrEqual(HOURS_48_MS + 5_000);
+      expect(Math.abs(jwtExp(tokens.accessToken) - deadline)).toBeLessThan(
+        5_000,
+      );
+
+      const { body: rotated } = await http()
+        .post(`${API}/auth/refresh`)
+        .send({ refreshToken: tokens.refreshToken })
+        .expect(200);
+      expect(rotated.refreshTokenExpiresAt).toBe(tokens.refreshTokenExpiresAt);
+      expect(jwtExp(rotated.accessToken as string)).toBeLessThanOrEqual(
+        deadline,
+      );
+
+      // Vencida la sesión, renovar falla y el frontend redirige al login.
+      await dataSource.query(
+        `UPDATE auth_sessions SET expires_at = $1 WHERE refresh_token_hash = $2`,
+        [
+          new Date(Date.now() - 3_600_000),
+          hashToken(rotated.refreshToken as string),
+        ],
+      );
+      await http()
+        .post(`${API}/auth/refresh`)
+        .send({ refreshToken: rotated.refreshToken as string })
+        .expect(401);
+      await http()
+        .get(`${API}/auth/me`)
+        .set('Authorization', `Bearer ${rotated.accessToken as string}`)
         .expect(401);
     });
 
