@@ -8,6 +8,7 @@ import type { Invitation } from '../invitations/entities/invitation.entity';
 import { unusableReason } from '../invitations/invitation-rules';
 import { InvitationsService } from '../invitations/invitations.service';
 import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
+import { TenantDocumentsService } from '../tenants/tenant-documents.service';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import type { Membership } from '../users/entities/membership.entity';
 import { User } from '../users/entities/user.entity';
@@ -34,6 +35,7 @@ export class AdminClientsQueryService {
     private readonly invitations: InvitationsService,
     private readonly audit: AuditService,
     private readonly logos: TenantLogoStorage,
+    private readonly documents: TenantDocumentsService,
   ) {}
 
   async list(query: ListClientsQueryDto): Promise<ClientListView> {
@@ -92,10 +94,11 @@ export class AdminClientsQueryService {
     const tenant = await this.findTenantOrFail(id);
     const memberships = await this.memberships.findByTenant(tenant.id);
     const administrator = this.findAdministrator(memberships);
-    const [invitation, history] = await Promise.all([
+    const [invitation, documents, history] = await Promise.all([
       administrator
         ? this.invitations.findLatestForMembership(administrator.id)
         : null,
+      this.documents.listViews(tenant.id),
       this.history(tenant.id),
     ]);
 
@@ -112,6 +115,7 @@ export class AdminClientsQueryService {
         activatedAt: membership.activatedAt,
       })),
       invitation: invitation ? this.toInvitationView(invitation) : null,
+      documents,
       history,
     };
   }

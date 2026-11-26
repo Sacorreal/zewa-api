@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { StorageProvider } from './contracts/storage-provider';
 import type {
   FileVisibility,
@@ -21,6 +21,8 @@ const FOLDER_CONTENT_TYPE = 'application/x-directory';
  */
 @Injectable()
 export class StorageService {
+  private readonly logger = new Logger(StorageService.name);
+
   constructor(
     private readonly provider: StorageProvider,
     @Inject(STORAGE_OPTIONS) private readonly options: StorageOptions,
@@ -77,5 +79,38 @@ export class StorageService {
   async remove(tenantId: string, key: string): Promise<void> {
     assertKeyBelongsToTenant(tenantId, key);
     await this.provider.deleteObject(key);
+  }
+
+  /** Si la operación falla, los archivos recién subidos no deben quedar huérfanos. */
+  async withUploadRollback<T>(
+    tenantId: string,
+    uploadedKeys: readonly string[],
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      await this.removeAllQuietly(tenantId, uploadedKeys);
+      throw error;
+    }
+  }
+
+  async removeAllQuietly(
+    tenantId: string,
+    keys: readonly string[],
+  ): Promise<void> {
+    await Promise.all(keys.map((key) => this.removeQuietly(tenantId, key)));
+  }
+
+  /** Limpieza de mejor esfuerzo: un huérfano en el storage no debe tumbar la operación. */
+  async removeQuietly(tenantId: string, key: string | null): Promise<void> {
+    if (!key) return;
+    try {
+      await this.remove(tenantId, key);
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo eliminar el archivo ${key}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }

@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   Injectable,
-  Logger,
   type PipeTransform,
   UseInterceptors,
 } from '@nestjs/common';
@@ -74,8 +73,6 @@ export class LogoFilePipe implements PipeTransform<
 /** Logos de conjuntos en el storage existente (categoría `branding`, públicos). */
 @Injectable()
 export class TenantLogoStorage {
-  private readonly logger = new Logger(TenantLogoStorage.name);
-
   constructor(private readonly storage: StorageService) {}
 
   async upload(tenantId: string, logo: ValidatedLogo): Promise<string> {
@@ -93,29 +90,19 @@ export class TenantLogoStorage {
     return key ? this.storage.getAccessUrl(tenantId, key, 'public') : null;
   }
 
-  /** Si la operación falla, el logo recién subido no debe quedar huérfano. */
-  async withUploadRollback<T>(
+  withUploadRollback<T>(
     tenantId: string,
     uploadedKey: string | null,
     operation: () => Promise<T>,
   ): Promise<T> {
-    try {
-      return await operation();
-    } catch (error) {
-      await this.removeQuietly(tenantId, uploadedKey);
-      throw error;
-    }
+    return this.storage.withUploadRollback(
+      tenantId,
+      uploadedKey ? [uploadedKey] : [],
+      operation,
+    );
   }
 
-  /** Limpieza de mejor esfuerzo: un huérfano en el storage no debe tumbar la operación. */
-  async removeQuietly(tenantId: string, key: string | null): Promise<void> {
-    if (!key) return;
-    try {
-      await this.storage.remove(tenantId, key);
-    } catch (error) {
-      this.logger.warn(
-        `No se pudo eliminar el logo ${key}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
+  removeQuietly(tenantId: string, key: string | null): Promise<void> {
+    return this.storage.removeQuietly(tenantId, key);
   }
 }

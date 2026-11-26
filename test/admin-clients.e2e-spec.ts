@@ -10,7 +10,10 @@ import {
 import { PasswordHasher } from '../src/shared/security/password-hasher';
 import { hashToken } from '../src/utils/crypto/secure-token';
 import { PNG_BYTES } from '../src/utils/image/image.fixtures';
-import type { InMemoryEmailProvider } from './utils/fakes';
+import type {
+  InMemoryEmailProvider,
+  InMemoryStorageProvider,
+} from './utils/fakes';
 import { createTestApp } from './utils/test-app';
 
 const ROOT = { email: 'root@zewa.test', password: 'clave-superadmin-segura' };
@@ -24,10 +27,35 @@ interface Client {
   logoUrl: string | null;
 }
 
+interface Attachment {
+  bytes: Buffer;
+  name: string;
+  type: string;
+}
+
+/** Documento de contexto: `title` es el nombre que le da el SUPERADMIN. */
+interface ContextDocument extends Attachment {
+  title: string;
+}
+
+const REGULATION: ContextDocument = {
+  title: 'Reglamento de propiedad horizontal',
+  bytes: Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n'),
+  name: 'Reglamento PH.pdf',
+  type: 'application/pdf',
+};
+const HANDBOOK: ContextDocument = {
+  title: 'Manual de convivencia',
+  bytes: Buffer.from('PK\u0003\u0004 contenido docx'),
+  name: 'manual.docx',
+  type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+
 describe('Administración global de clientes (e2e)', () => {
   let app: INestApplication<App>;
   let dataSource: DataSource;
   let email: InMemoryEmailProvider;
+  let storage: InMemoryStorageProvider;
   let rootToken: string;
 
   const http = () => request(app.getHttpServer());
@@ -37,7 +65,7 @@ describe('Administración global de clientes (e2e)', () => {
 
   const createClient = (
     fields: { name: string; taxId: string; administratorEmail: string },
-    logo?: { bytes: Buffer; name: string; type: string },
+    files: { logo?: Attachment; documents?: ContextDocument[] } = {},
     token = rootToken,
   ) => {
     const call = http()
@@ -46,13 +74,33 @@ describe('Administración global de clientes (e2e)', () => {
       .field('name', fields.name)
       .field('taxId', fields.taxId)
       .field('administratorEmail', fields.administratorEmail);
-    return logo
-      ? call.attach('logo', logo.bytes, {
-          filename: logo.name,
-          contentType: logo.type,
-        })
-      : call;
+    const attach = (field: string, file: Attachment) =>
+      call.attach(field, file.bytes, {
+        filename: file.name,
+        contentType: file.type,
+      });
+    if (files.logo) void attach('logo', files.logo);
+    for (const document of files.documents ?? []) {
+      void call.field('documentNames', document.title);
+      void attach('documents', document);
+    }
+    return call;
   };
+
+  const addDocument = (clientId: string, document: ContextDocument) =>
+    http()
+      .post(`${API}/admin/clients/${clientId}/documents`)
+      .set('Authorization', `Bearer ${rootToken}`)
+      .field('name', document.title)
+      .attach('file', document.bytes, {
+        filename: document.name,
+        contentType: document.type,
+      });
+
+  const clientDetail = (id: string) =>
+    http()
+      .get(`${API}/admin/clients/${id}`)
+      .set('Authorization', `Bearer ${rootToken}`);
 
   const acceptInvitation = (token: string, password?: string) =>
     http()
@@ -79,7 +127,7 @@ describe('Administración global de clientes (e2e)', () => {
       .send({ status });
 
   beforeAll(async () => {
-    ({ app, dataSource, email } = await createTestApp());
+    ({ app, dataSource, email, storage } = await createTestApp());
   });
 
   afterAll(async () => {
@@ -277,7 +325,7 @@ describe('Administración global de clientes (e2e)', () => {
           taxId: '860002964-4',
           administratorEmail: 'logo@conjunto.test',
         },
-        { bytes: PNG_BYTES, name: 'logo.png', type: 'image/png' },
+        { logo: { bytes: PNG_BYTES, name: 'logo.png', type: 'image/png' } },
       ).expect(201);
 
       expect(body.client.logoUrl).toMatch(
@@ -296,7 +344,13 @@ describe('Administración global de clientes (e2e)', () => {
           taxId: '899999034-1',
           administratorEmail: 'falso@conjunto.test',
         },
-        { bytes: Buffer.from('%PDF-1.7'), name: 'logo.png', type: 'image/png' },
+        {
+          logo: {
+            bytes: Buffer.from('%PDF-1.7'),
+            name: 'logo.png',
+            type: 'image/png',
+          },
+        },
       ).expect(400);
       expect(body.message).toBe('El logo debe ser una imagen PNG, JPG o WEBP.');
 
@@ -304,6 +358,183 @@ describe('Administración global de clientes (e2e)', () => {
         `SELECT count(*) FROM tenants WHERE tax_id = '899999034-1'`,
       );
       expect(count).toBe('0');
+    });
+  });
+
+  describe('documentos de contexto del agente de IA', () => {
+    const documentRows = (tenantId: string) =>
+      dataSource.query<
+        Array<{ storage_key: string; name: string; file_name: string }>
+      >(
+        'SELECT storage_key, name, file_name FROM tenant_documents WHERE tenant_id = $1 ORDER BY created_at',
+        [tenantId],
+      );
+
+    it('se cargan varios, en cualquier formato y con su nombre, al crear el cliente', async () => {
+      const { body } = await createClient(
+        {
+          name: 'Conjunto Con Documentos',
+          taxId: '900500001-8',
+          administratorEmail: 'documentos@conjunto.test',
+        },
+        { documents: [REGULATION, HANDBOOK] },
+      ).expect(201);
+      const id = body.client.id as string;
+
+      const rows = await documentRows(id);
+      expect(rows.map(({ name, file_name }) => [name, file_name])).toEqual([
+        [REGULATION.title, REGULATION.name],
+        [HANDBOOK.title, HANDBOOK.name],
+      ]);
+      for (const { storage_key: key } of rows) {
+        expect(key.startsWith(`tenants/${id}/documents/`)).toBe(true);
+        expect(storage.objects.get(key)?.visibility).toBe('private');
+      }
+
+      const detail = await clientDetail(id).expect(200);
+      expect(detail.body.documents).toHaveLength(2);
+      expect(detail.body.documents[1]).toMatchObject({
+        name: HANDBOOK.title,
+        fileName: HANDBOOK.name,
+        contentType: HANDBOOK.type,
+        sizeBytes: HANDBOOK.bytes.length,
+      });
+      expect(detail.body.documents[0].url).toMatch(/^https:\/\/signed\.test\//);
+    });
+
+    it('son opcionales: sin archivos el detalle no tiene documentos', async () => {
+      const { body } = await createClient({
+        name: 'Conjunto Sin Documentos',
+        taxId: '900500002-5',
+        administratorEmail: 'sindocumentos@conjunto.test',
+      }).expect(201);
+
+      const detail = await clientDetail(body.client.id as string).expect(200);
+      expect(detail.body.documents).toEqual([]);
+    });
+
+    it('rechaza un archivo sin nombre y no crea el cliente', async () => {
+      const { body } = await http()
+        .post(`${API}/admin/clients`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .field('name', 'Conjunto Documento Sin Nombre')
+        .field('taxId', '900500003-2')
+        .field('administratorEmail', 'sinnombre@conjunto.test')
+        .attach('documents', HANDBOOK.bytes, {
+          filename: HANDBOOK.name,
+          contentType: HANDBOOK.type,
+        })
+        .expect(400);
+      expect(body.message).toBe(
+        'Cada documento debe tener un nombre y un archivo.',
+      );
+
+      const [{ count }] = await dataSource.query<Array<{ count: string }>>(
+        `SELECT count(*) FROM tenants WHERE tax_id = '900500003-2'`,
+      );
+      expect(count).toBe('0');
+    });
+
+    it('se agregan y eliminan después, con auditoría, y el archivo se borra', async () => {
+      const { body } = await createClient(
+        {
+          name: 'Conjunto Gestión Documentos',
+          taxId: '900500004-1',
+          administratorEmail: 'gestiondocs@conjunto.test',
+        },
+        { documents: [REGULATION] },
+      ).expect(201);
+      const id = body.client.id as string;
+
+      const added = await addDocument(id, HANDBOOK).expect(201);
+      expect(added.body).toMatchObject({
+        name: HANDBOOK.title,
+        fileName: HANDBOOK.name,
+      });
+      expect(await documentRows(id)).toHaveLength(2);
+
+      const [{ storage_key: regulationKey }] = await documentRows(id);
+      const regulationId = (
+        (await clientDetail(id).expect(200)).body.documents as Array<{
+          id: string;
+          name: string;
+        }>
+      ).find(({ name }) => name === REGULATION.title)?.id;
+
+      await http()
+        .delete(`${API}/admin/clients/${id}/documents/${regulationId}`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .expect(204);
+
+      expect(storage.objects.has(regulationKey)).toBe(false);
+      const detail = await clientDetail(id).expect(200);
+      expect(
+        (detail.body.documents as Array<{ name: string }>).map(
+          ({ name }) => name,
+        ),
+      ).toEqual([HANDBOOK.title]);
+      const actions = (detail.body.history as Array<{ action: string }>).map(
+        ({ action }) => action,
+      );
+      expect(actions).toEqual(
+        expect.arrayContaining([
+          'TENANT_DOCUMENT_ADDED',
+          'TENANT_DOCUMENT_REMOVED',
+        ]),
+      );
+    });
+
+    it('no elimina documentos de otro cliente', async () => {
+      const owner = await createClient(
+        {
+          name: 'Conjunto Dueño Documento',
+          taxId: '900500005-7',
+          administratorEmail: 'duenodoc@conjunto.test',
+        },
+        { documents: [REGULATION] },
+      ).expect(201);
+      const other = await createClient({
+        name: 'Conjunto Ajeno Documento',
+        taxId: '900500006-4',
+        administratorEmail: 'ajenodoc@conjunto.test',
+      }).expect(201);
+      const [{ id: documentId }] = (
+        await clientDetail(owner.body.client.id as string).expect(200)
+      ).body.documents as Array<{ id: string }>;
+
+      await http()
+        .delete(
+          `${API}/admin/clients/${other.body.client.id as string}/documents/${documentId}`,
+        )
+        .set('Authorization', `Bearer ${rootToken}`)
+        .expect(404);
+      expect(await documentRows(owner.body.client.id as string)).toHaveLength(
+        1,
+      );
+    });
+
+    it('agregar un documento exige nombre y archivo', async () => {
+      const { body } = await createClient({
+        name: 'Conjunto Documento Incompleto',
+        taxId: '900500007-1',
+        administratorEmail: 'incompleto@conjunto.test',
+      }).expect(201);
+      const id = body.client.id as string;
+
+      const withoutFile = await http()
+        .post(`${API}/admin/clients/${id}/documents`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .field('name', 'Reglamento')
+        .expect(400);
+      expect(withoutFile.body.message).toBe('Adjunta el documento.');
+
+      const withoutName = await addDocument(id, {
+        ...HANDBOOK,
+        title: '  ',
+      }).expect(400);
+      expect(withoutName.body.message).toEqual([
+        'Indica el nombre del documento.',
+      ]);
     });
   });
 

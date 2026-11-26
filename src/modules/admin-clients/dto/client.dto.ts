@@ -1,4 +1,6 @@
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsEmail,
   IsEnum,
@@ -11,14 +13,17 @@ import {
 import {
   NormalizeEmail,
   ToBoolean,
+  ToTrimmedArray,
   Trim,
 } from '../../../shared/http/transforms';
 import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
 import { IsColombianNit } from '../../../shared/http/validators/is-colombian-nit.validator';
+import { TENANT_DOCUMENT_LIMITS } from '../../tenants/entities/tenant-document.entity';
 import {
   TENANT_PROFILE_LIMITS,
   TenantStatus,
 } from '../../tenants/entities/tenant.entity';
+import { MAX_DOCUMENTS_PER_UPLOAD } from '../../tenants/tenant-document-file';
 
 export const CLIENT_NAME_MAX_LENGTH = TENANT_PROFILE_LIMITS.name;
 const TAX_ID_MAX_LENGTH = 30;
@@ -44,6 +49,21 @@ export class CreateClientDto {
   @IsEmail({}, { message: 'Ingresa un correo electrónico válido.' })
   @MaxLength(EMAIL_MAX_LENGTH)
   administratorEmail: string;
+
+  /** Nombre de cada archivo del campo `documents`, en el mismo orden. */
+  @IsOptional()
+  @ToTrimmedArray()
+  @IsArray()
+  @ArrayMaxSize(MAX_DOCUMENTS_PER_UPLOAD, {
+    message: `Puedes cargar hasta ${MAX_DOCUMENTS_PER_UPLOAD} documentos a la vez.`,
+  })
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true, message: 'Indica el nombre de cada documento.' })
+  @MaxLength(TENANT_DOCUMENT_LIMITS.name, {
+    each: true,
+    message: `El nombre del documento no puede superar ${TENANT_DOCUMENT_LIMITS.name} caracteres.`,
+  })
+  documentNames?: string[];
 }
 
 export class UpdateClientDto {

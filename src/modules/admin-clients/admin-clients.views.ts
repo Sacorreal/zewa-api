@@ -2,6 +2,7 @@ import type { AuditAction } from '../audit/audit-action';
 import type { AuditValues } from '../audit/entities/audit-log.entity';
 import type { InvitationDeliveryStatus } from '../invitations/entities/invitation.entity';
 import type { TenantStatus } from '../tenants/entities/tenant.entity';
+import type { TenantDocumentView } from '../tenants/tenant-documents.service';
 import type { MembershipStatus } from '../users/entities/membership.entity';
 
 /** Contratos de respuesta del panel global (nunca se exponen entidades). */
@@ -64,6 +65,8 @@ export interface ClientDetailView extends ClientSummaryView {
   updatedAt: Date;
   memberships: MembershipView[];
   invitation: InvitationView | null;
+  /** Documentos de contexto del agente de IA (reglamento, manuales...). */
+  documents: TenantDocumentView[];
   history: AuditEntryView[];
 }
 

@@ -216,6 +216,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       ['get', '/tenant/properties/summary'],
       ['get', '/tenant/census'],
       ['get', '/tenant/census/import-template'],
+      ['get', '/tenant/documents'],
     ] as const)('un residente recibe 403 en %s %s', async (method, path) => {
       await http()
         [method](`${API}${path}`)
@@ -235,6 +236,95 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         .get(`${API}/tenant/properties`)
         .set(bearer(rootToken))
         .expect(403);
+    });
+  });
+
+  describe('documentos de contexto del agente de IA', () => {
+    const addDocument = (token: string, name: string, fileName: string) =>
+      http()
+        .post(`${API}/tenant/documents`)
+        .set(bearer(token))
+        .field('name', name)
+        .attach('file', Buffer.from(`contenido de ${fileName}`), {
+          filename: fileName,
+          contentType: 'text/plain',
+        });
+
+    const listDocuments = async (token: string) =>
+      (
+        await http()
+          .get(`${API}/tenant/documents`)
+          .set(bearer(token))
+          .expect(200)
+      ).body as Array<{ id: string; name: string; fileName: string }>;
+
+    it('el administrador agrega documentos de cualquier formato y los lista', async () => {
+      const { body } = await addDocument(
+        tokens.pinos,
+        'Manual de convivencia',
+        'manual.txt',
+      ).expect(201);
+
+      expect(body).toMatchObject({
+        name: 'Manual de convivencia',
+        fileName: 'manual.txt',
+        contentType: 'text/plain',
+      });
+      expect(body.url).toMatch(/^https:\/\/signed\.test\/tenants\//);
+      expect(await listDocuments(tokens.pinos)).toEqual([
+        expect.objectContaining({ id: body.id, name: 'Manual de convivencia' }),
+      ]);
+    });
+
+    it('cada conjunto ve solo sus documentos y no puede borrar los de otro', async () => {
+      const [document] = await listDocuments(tokens.pinos);
+
+      expect(await listDocuments(tokens.robles)).toEqual([]);
+      await http()
+        .delete(`${API}/tenant/documents/${document.id}`)
+        .set(bearer(tokens.robles))
+        .expect(404);
+      expect(await listDocuments(tokens.pinos)).toHaveLength(1);
+    });
+
+    it('un residente no puede agregar ni eliminar documentos', async () => {
+      const [document] = await listDocuments(tokens.pinos);
+
+      await addDocument(tokens.resident, 'Intento', 'x.txt').expect(403);
+      await http()
+        .delete(`${API}/tenant/documents/${document.id}`)
+        .set(bearer(tokens.resident))
+        .expect(403);
+    });
+
+    it('el administrador elimina un documento y queda auditado', async () => {
+      const [document] = await listDocuments(tokens.pinos);
+
+      await http()
+        .delete(`${API}/tenant/documents/${document.id}`)
+        .set(bearer(tokens.pinos))
+        .expect(204);
+
+      expect(await listDocuments(tokens.pinos)).toEqual([]);
+      const actions = await dataSource.query<Array<{ action: string }>>(
+        `SELECT action FROM audit_logs WHERE entity_id = $1 ORDER BY created_at`,
+        [document.id],
+      );
+      expect(actions.map(({ action }) => action)).toEqual([
+        'TENANT_DOCUMENT_ADDED',
+        'TENANT_DOCUMENT_REMOVED',
+      ]);
+    });
+
+    it('exige nombre y archivo', async () => {
+      const withoutFile = await http()
+        .post(`${API}/tenant/documents`)
+        .set(bearer(tokens.pinos))
+        .field('name', 'Reglamento')
+        .expect(400);
+      expect(withoutFile.body.message).toBe('Adjunta el documento.');
+
+      await addDocument(tokens.pinos, ' ', 'reglamento.txt').expect(400);
     });
   });
 

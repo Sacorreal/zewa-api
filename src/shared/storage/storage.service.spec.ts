@@ -147,4 +147,50 @@ describe('StorageService', () => {
       ).rejects.toThrow('no pertenece al tenant');
     });
   });
+
+  describe('withUploadRollback', () => {
+    const upload = () =>
+      service.upload({
+        tenantId: TENANT_ID,
+        category: 'documents',
+        fileName: 'reglamento.pdf',
+        body: Buffer.from('%PDF-1.7'),
+        contentType: 'application/pdf',
+        visibility: 'private',
+      });
+
+    it('conserva el archivo si la operación termina bien', async () => {
+      const { key } = await upload();
+
+      await expect(
+        service.withUploadRollback(TENANT_ID, [key], () => Promise.resolve(1)),
+      ).resolves.toBe(1);
+      expect(provider.objects.has(key)).toBe(true);
+    });
+
+    it('borra el archivo y propaga el error si la operación falla', async () => {
+      const { key } = await upload();
+
+      await expect(
+        service.withUploadRollback(TENANT_ID, [key], () =>
+          Promise.reject(new Error('falló')),
+        ),
+      ).rejects.toThrow('falló');
+      expect(provider.objects.has(key)).toBe(false);
+    });
+
+    it('un fallo al limpiar no oculta el error original', async () => {
+      jest
+        .spyOn(provider, 'deleteObject')
+        .mockRejectedValueOnce(new Error('storage caído'));
+
+      await expect(
+        service.withUploadRollback(
+          TENANT_ID,
+          [`tenants/${TENANT_ID}/documents/x.pdf`],
+          () => Promise.reject(new Error('falló')),
+        ),
+      ).rejects.toThrow('falló');
+    });
+  });
 });

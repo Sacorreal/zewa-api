@@ -15,6 +15,7 @@ import {
 import { MembershipStatus } from '../users/entities/membership.entity';
 import { PlatformRole } from '../users/entities/user.entity';
 import type { MembershipsService } from '../users/memberships.service';
+import type { TenantDocumentsService } from '../tenants/tenant-documents.service';
 import type { TenantLogoStorage } from '../tenants/tenant-logo';
 import type { TenantProfileService } from '../tenants/tenant-profile.service';
 import type { UsersService } from '../users/users.service';
@@ -40,6 +41,25 @@ const LOGO = {
   fileName: 'logo.png',
   body: Buffer.from('png'),
   contentType: 'image/png' as const,
+};
+const REGULATION_FILE = {
+  fileName: 'reglamento.docx',
+  body: Buffer.from('docx'),
+  contentType:
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+const UPLOADED_REGULATION = {
+  tenantId: 'x',
+  name: 'Reglamento de propiedad horizontal',
+  storageKey: 'tenants/x/documents/reglamento.docx',
+  fileName: 'reglamento.docx',
+  contentType: REGULATION_FILE.contentType,
+  sizeBytes: 4,
+};
+const NO_FILES = { documents: [] };
+const WITH_REGULATION = {
+  dto: { ...DTO, documentNames: [UPLOADED_REGULATION.name] },
+  files: { documents: [REGULATION_FILE] },
 };
 const EXPIRES_AT = new Date('2026-12-01T00:00:00Z');
 
@@ -99,6 +119,30 @@ describe('AdminClientsService', () => {
       },
     ),
   };
+  const documents = {
+    uploadAll: jest.fn(),
+    registerAll: jest.fn(),
+    add: jest.fn(),
+    remove: jest.fn(),
+    removeAllQuietly: jest.fn(),
+    withUploadRollback: jest.fn(
+      async (
+        tenantId: string,
+        uploaded: Array<{ storageKey: string }>,
+        operation: () => Promise<unknown>,
+      ) => {
+        try {
+          return await operation();
+        } catch (error) {
+          await documents.removeAllQuietly(
+            tenantId,
+            uploaded.map(({ storageKey }) => storageKey),
+          );
+          throw error;
+        }
+      },
+    ),
+  };
   const profiles = { update: jest.fn() };
   const queries = {
     findTenantOrFail: jest.fn(),
@@ -107,6 +151,8 @@ describe('AdminClientsService', () => {
     ),
   };
   const eventBus = { emit: jest.fn() };
+  const recordedAudit = () =>
+    (audit.record.mock.calls[0] as [{ newValues: Record<string, unknown> }])[0];
 
   const service = new AdminClientsService(
     tenants as never,
@@ -116,6 +162,7 @@ describe('AdminClientsService', () => {
     invitations as unknown as InvitationsService,
     audit as unknown as AuditService,
     logos as unknown as TenantLogoStorage,
+    documents as unknown as TenantDocumentsService,
     profiles as unknown as TenantProfileService,
     queries as unknown as AdminClientsQueryService,
     eventBus as unknown as EventBusService,
@@ -136,11 +183,15 @@ describe('AdminClientsService', () => {
     });
     invitations.dispatch.mockResolvedValue(InvitationDeliveryStatus.Sent);
     logos.upload.mockResolvedValue('tenants/x/branding/logo.png');
+    documents.uploadAll.mockImplementation(
+      (_tenantId: string, named: unknown[]) =>
+        Promise.resolve(named.length ? [UPLOADED_REGULATION] : []),
+    );
   });
 
   describe('create', () => {
     it('crea tenant, membresía, invitación y auditoría en una transacción y luego envía el correo', async () => {
-      const result = await service.create(DTO, undefined, ACTOR, META);
+      const result = await service.create(DTO, NO_FILES, ACTOR, META);
 
       expect(dataSource.transaction).toHaveBeenCalledTimes(1);
       expect(repository.save).toHaveBeenCalledWith(
@@ -175,14 +226,16 @@ describe('AdminClientsService', () => {
     });
 
     it('sin logo no toca el storage (logo opcional)', async () => {
-      await service.create(DTO, undefined, ACTOR, META);
+      await service.create(DTO, NO_FILES, ACTOR, META);
       expect(logos.upload).not.toHaveBeenCalled();
     });
 
     it('rechaza un NIT ya registrado antes de subir archivos', async () => {
       tenants.existsBy.mockResolvedValue(true);
 
-      await expect(service.create(DTO, LOGO, ACTOR, META)).rejects.toThrow(
+      await expect(
+        service.create(DTO, { ...NO_FILES, logo: LOGO }, ACTOR, META),
+      ).rejects.toThrow(
         new ConflictException(
           'Ya existe un cliente registrado con el NIT 900123456-8.',
         ),
@@ -194,9 +247,9 @@ describe('AdminClientsService', () => {
     it('ante una carrera por el mismo NIT responde 409 y elimina el logo subido', async () => {
       dataSource.transaction.mockRejectedValueOnce(uniqueViolation());
 
-      await expect(service.create(DTO, LOGO, ACTOR, META)).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.create(DTO, { ...NO_FILES, logo: LOGO }, ACTOR, META),
+      ).rejects.toThrow(ConflictException);
       expect(logos.removeQuietly).toHaveBeenCalledWith(
         expect.any(String),
         'tenants/x/branding/logo.png',
@@ -204,10 +257,89 @@ describe('AdminClientsService', () => {
       expect(invitations.dispatch).not.toHaveBeenCalled();
     });
 
+    it('sin documentos no sube nada y audita la lista vacía', async () => {
+      await service.create(DTO, NO_FILES, ACTOR, META);
+
+      expect(documents.registerAll).toHaveBeenCalledWith(
+        [],
+        ACTOR.userId,
+        manager,
+      );
+      expect(recordedAudit().newValues).toMatchObject({ documents: [] });
+    });
+
+    it('acepta documentos de cualquier formato con su nombre, en la misma transacción', async () => {
+      await service.create(
+        WITH_REGULATION.dto,
+        WITH_REGULATION.files,
+        ACTOR,
+        META,
+      );
+
+      expect(documents.uploadAll).toHaveBeenCalledWith(expect.any(String), [
+        { ...REGULATION_FILE, name: UPLOADED_REGULATION.name },
+      ]);
+      expect(documents.registerAll).toHaveBeenCalledWith(
+        [UPLOADED_REGULATION],
+        ACTOR.userId,
+        manager,
+      );
+      expect(recordedAudit().newValues).toMatchObject({
+        documents: [UPLOADED_REGULATION.name],
+      });
+    });
+
+    it('rechaza archivos sin nombre antes de tocar el storage', async () => {
+      await expect(
+        service.create(DTO, WITH_REGULATION.files, ACTOR, META),
+      ).rejects.toThrow('Cada documento debe tener un nombre y un archivo.');
+      expect(documents.uploadAll).not.toHaveBeenCalled();
+      expect(tenants.existsBy).not.toHaveBeenCalled();
+    });
+
+    it('si la transacción falla, elimina el logo y los documentos subidos', async () => {
+      dataSource.transaction.mockRejectedValueOnce(uniqueViolation());
+
+      await expect(
+        service.create(
+          WITH_REGULATION.dto,
+          { ...WITH_REGULATION.files, logo: LOGO },
+          ACTOR,
+          META,
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(documents.removeAllQuietly).toHaveBeenCalledWith(
+        expect.any(String),
+        [UPLOADED_REGULATION.storageKey],
+      );
+      expect(logos.removeQuietly).toHaveBeenCalledWith(
+        expect.any(String),
+        'tenants/x/branding/logo.png',
+      );
+    });
+
+    it('si falla la subida de los documentos, elimina el logo ya subido', async () => {
+      documents.uploadAll.mockRejectedValueOnce(new Error('storage caído'));
+
+      await expect(
+        service.create(
+          WITH_REGULATION.dto,
+          { ...WITH_REGULATION.files, logo: LOGO },
+          ACTOR,
+          META,
+        ),
+      ).rejects.toThrow('storage caído');
+      expect(logos.removeQuietly).toHaveBeenCalledWith(
+        expect.any(String),
+        'tenants/x/branding/logo.png',
+      );
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
     it('si el correo falla, el cliente queda creado con la invitación FAILED', async () => {
       invitations.dispatch.mockResolvedValue(InvitationDeliveryStatus.Failed);
 
-      const result = await service.create(DTO, undefined, ACTOR, META);
+      const result = await service.create(DTO, NO_FILES, ACTOR, META);
 
       expect(result.invitation.deliveryStatus).toBe(
         InvitationDeliveryStatus.Failed,
@@ -221,10 +353,43 @@ describe('AdminClientsService', () => {
         platformRole: PlatformRole.SuperAdmin,
       });
 
-      await expect(service.create(DTO, undefined, ACTOR, META)).rejects.toThrow(
+      await expect(service.create(DTO, NO_FILES, ACTOR, META)).rejects.toThrow(
         ConflictException,
       );
       expect(invitations.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('documentos de un cliente existente', () => {
+    beforeEach(() => {
+      queries.findTenantOrFail.mockResolvedValue(tenantWith({}));
+    });
+
+    it('agrega un documento con auditoría del actor', async () => {
+      documents.add.mockResolvedValue({ id: 'doc-1' });
+      const document = { ...REGULATION_FILE, name: 'Manual de convivencia' };
+
+      const result = await service.addDocument(
+        'tenant-1',
+        document,
+        ACTOR,
+        META,
+      );
+
+      expect(documents.add).toHaveBeenCalledWith('tenant-1', document, {
+        actorUserId: ACTOR.userId,
+        meta: META,
+      });
+      expect(result).toEqual({ id: 'doc-1' });
+    });
+
+    it('elimina un documento del tenant indicado', async () => {
+      await service.removeDocument('tenant-1', 'doc-1', ACTOR, META);
+
+      expect(documents.remove).toHaveBeenCalledWith('tenant-1', 'doc-1', {
+        actorUserId: ACTOR.userId,
+        meta: META,
+      });
     });
   });
 

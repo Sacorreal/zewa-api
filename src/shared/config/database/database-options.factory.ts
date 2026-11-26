@@ -12,7 +12,6 @@ type ConnectionOptions = Pick<
   | 'database'
   | 'url'
   | 'ssl'
-  | 'logging'
   | 'migrationsRun'
 >;
 
@@ -39,7 +38,6 @@ const localConnection = (read: EnvReader): ConnectionOptions => ({
   username: readRequired(read, 'DB_USERNAME'),
   password: readRequired(read, 'DB_PASSWORD'),
   database: readRequired(read, 'DB_NAME'),
-  logging: true,
 });
 
 const remoteConnection = (read: EnvReader): ConnectionOptions => ({
@@ -55,7 +53,6 @@ const remoteConnection = (read: EnvReader): ConnectionOptions => ({
 /** Base de datos efímera de integración/e2e: aplica las migraciones al arrancar. */
 const testConnection = (read: EnvReader): ConnectionOptions => ({
   ...localConnection(read),
-  logging: false,
   migrationsRun: true,
 });
 
@@ -87,6 +84,8 @@ export function buildDatabaseOptions(
     // gen_random_uuid() es nativo desde PostgreSQL 13: no requiere extensiones.
     uuidExtension: 'pgcrypto',
     installExtensions: false,
+    // Las consultas y sus parámetros incluyen hashes, tokens y datos personales.
+    logging: false,
     extra: POOL_OPTIONS,
     ...CONNECTION_BY_ENV[nodeEnv](read),
   };

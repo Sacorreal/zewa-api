@@ -12,6 +12,8 @@ export enum AuditAction {
   InvitationResent = 'INVITATION_RESENT',
   InvitationAccepted = 'INVITATION_ACCEPTED',
   TenantProfileUpdated = 'TENANT_PROFILE_UPDATED',
+  TenantDocumentAdded = 'TENANT_DOCUMENT_ADDED',
+  TenantDocumentRemoved = 'TENANT_DOCUMENT_REMOVED',
   PropertyCreated = 'PROPERTY_CREATED',
   PropertyUpdated = 'PROPERTY_UPDATED',
   PropertyDeleted = 'PROPERTY_DELETED',
@@ -25,6 +27,7 @@ export enum AuditAction {
 export enum AuditEntityType {
   User = 'USER',
   Tenant = 'TENANT',
+  TenantDocument = 'TENANT_DOCUMENT',
   Invitation = 'INVITATION',
   Property = 'PROPERTY',
   PropertyOccupant = 'PROPERTY_OCCUPANT',

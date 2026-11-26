@@ -25,3 +25,16 @@ export const TrimToNull = () =>
     const trimmed = value.trim();
     return trimmed === '' ? null : trimmed;
   });
+
+/**
+ * Un campo multipart repetido llega como arreglo, pero si viene una sola vez
+ * llega como texto: se normaliza a arreglo y se recorta cada valor.
+ */
+export const ToTrimmedArray = () =>
+  Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === null) return value;
+    const values: unknown[] = Array.isArray(value) ? value : [value];
+    return values.map((item) =>
+      typeof item === 'string' ? item.trim() : item,
+    );
+  });

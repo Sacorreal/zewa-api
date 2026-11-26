@@ -15,6 +15,7 @@ const TABLES = [
   'password_reset_tokens',
   'property_occupants',
   'properties',
+  'tenant_documents',
   'membership_roles',
   'memberships',
   'tenants',

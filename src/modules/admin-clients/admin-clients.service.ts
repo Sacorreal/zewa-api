@@ -11,6 +11,7 @@ import { EventBusService } from '../../shared/events';
 import type { RequestMeta } from '../../shared/http/request-meta.decorator';
 import { parseNit } from '../../utils/nit';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
+import { auditActorOf } from '../audit/audit-actor';
 import { AuditService } from '../audit/audit.service';
 import type { AuthPrincipal } from '../auth/auth.types';
 import {
@@ -22,7 +23,16 @@ import {
   TENANT_TAX_ID_UNIQUE,
   TenantStatus,
 } from '../tenants/entities/tenant.entity';
+import {
+  TenantDocumentsService,
+  type TenantDocumentView,
+  type UploadedTenantDocument,
+} from '../tenants/tenant-documents.service';
 import { TenantLogoStorage, type ValidatedLogo } from '../tenants/tenant-logo';
+import {
+  nameDocuments,
+  type NamedDocument,
+} from '../tenants/tenant-document-file';
 import {
   TenantProfileService,
   type TenantProfileFields,
@@ -38,6 +48,7 @@ import type {
   ClientSummaryView,
   InvitationDeliveryView,
 } from './admin-clients.views';
+import type { ClientFiles } from './client-files';
 import type {
   ChangeClientStatusDto,
   CreateClientDto,
@@ -69,43 +80,79 @@ export class AdminClientsService {
     private readonly invitations: InvitationsService,
     private readonly audit: AuditService,
     private readonly logos: TenantLogoStorage,
+    private readonly documents: TenantDocumentsService,
     private readonly profiles: TenantProfileService,
     private readonly queries: AdminClientsQueryService,
     private readonly eventBus: EventBusService,
   ) {}
 
+  /**
+   * Los archivos (logo y documentos de contexto) se suben antes de la
+   * transacción y se borran si algo falla, incluida la subida de cualquiera.
+   */
   async create(
     dto: CreateClientDto,
-    logo: ValidatedLogo | undefined,
+    files: ClientFiles,
     actor: AuthPrincipal,
     meta: RequestMeta,
   ): Promise<ClientCreatedView> {
+    const documents = nameDocuments(dto.documentNames, files.documents);
     const taxId = this.normalizeTaxId(dto.taxId);
     await this.assertTaxIdAvailable(taxId);
 
     const tenantId = randomUUID();
-    const logoKey = logo ? await this.logos.upload(tenantId, logo) : null;
+    const logoKey = files.logo
+      ? await this.logos.upload(tenantId, files.logo)
+      : null;
 
     const created = await this.translateTaxIdConflict(() =>
-      this.logos.withUploadRollback(tenantId, logoKey, () =>
-        this.dataSource.transaction((manager) =>
-          this.persistNewClient(
-            {
-              tenantId,
-              name: dto.name,
-              taxId,
-              logoKey,
-              email: dto.administratorEmail,
-            },
-            actor,
-            meta,
-            manager,
+      this.logos.withUploadRollback(tenantId, logoKey, async () => {
+        const uploaded = await this.documents.uploadAll(tenantId, documents);
+        return this.documents.withUploadRollback(tenantId, uploaded, () =>
+          this.dataSource.transaction((manager) =>
+            this.persistNewClient(
+              {
+                tenantId,
+                name: dto.name,
+                taxId,
+                logoKey,
+                documents: uploaded,
+                email: dto.administratorEmail,
+              },
+              actor,
+              meta,
+              manager,
+            ),
           ),
-        ),
-      ),
+        );
+      }),
     );
 
     return this.announceCreation(created, actor);
+  }
+
+  async addDocument(
+    id: string,
+    document: NamedDocument,
+    actor: AuthPrincipal,
+    meta: RequestMeta,
+  ): Promise<TenantDocumentView> {
+    const tenant = await this.queries.findTenantOrFail(id);
+    return this.documents.add(tenant.id, document, auditActorOf(actor, meta));
+  }
+
+  async removeDocument(
+    id: string,
+    documentId: string,
+    actor: AuthPrincipal,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const tenant = await this.queries.findTenantOrFail(id);
+    await this.documents.remove(
+      tenant.id,
+      documentId,
+      auditActorOf(actor, meta),
+    );
   }
 
   async update(
@@ -243,6 +290,7 @@ export class AdminClientsService {
       name: string;
       taxId: string;
       logoKey: string | null;
+      documents: UploadedTenantDocument[];
       email: string;
     },
     actor: AuthPrincipal,
@@ -260,6 +308,8 @@ export class AdminClientsService {
         createdById: actor.userId,
       }),
     );
+
+    await this.documents.registerAll(params.documents, actor.userId, manager);
 
     const administrator = await this.users.findOrCreatePending(
       params.email,
@@ -297,6 +347,7 @@ export class AdminClientsService {
           administratorEmail: administrator.email,
           status: tenant.status,
           hasLogo: tenant.logoKey !== null,
+          documents: params.documents.map(({ name }) => name),
         },
         meta,
       },
