@@ -17,6 +17,7 @@ import { AuthService } from './auth.service';
 import { CredentialsVerifier } from './credentials-verifier';
 import { AuthSession } from './entities/auth-session.entity';
 import { AccessTokenGuard } from './guards/access-token.guard';
+import { MembershipRoleGuard } from './guards/membership-role.guard';
 import { ScopeGuard } from './guards/scope.guard';
 import { PasswordResetToken } from './password-reset/entities/password-reset-token.entity';
 import {
@@ -80,6 +81,7 @@ const authOptionsProvider: Provider = {
     PasswordResetService,
     { provide: APP_GUARD, useClass: AccessTokenGuard },
     { provide: APP_GUARD, useClass: ScopeGuard },
+    { provide: APP_GUARD, useClass: MembershipRoleGuard },
   ],
 })
 export class AuthModule {}

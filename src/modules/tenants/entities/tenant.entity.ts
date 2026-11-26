@@ -19,6 +19,15 @@ export enum TenantStatus {
 
 export const TENANT_TAX_ID_UNIQUE = 'UQ_tenants_tax_id';
 
+/** Longitudes máximas de los datos básicos del conjunto (columna y DTO). */
+export const TENANT_PROFILE_LIMITS = {
+  name: 150,
+  address: 200,
+  city: 100,
+  phone: 30,
+  contactEmail: 254,
+} as const;
+
 /**
  * Conjunto residencial cliente de ZEWA y su espacio de operación aislado.
  * Nunca se elimina físicamente: se suspende.
@@ -30,7 +39,7 @@ export class Tenant {
   @PrimaryColumn('uuid')
   id: string;
 
-  @Column({ type: 'varchar', length: 150 })
+  @Column({ type: 'varchar', length: TENANT_PROFILE_LIMITS.name })
   name: string;
 
   /** NIT normalizado `<base>-<dv>`. */
@@ -40,6 +49,35 @@ export class Tenant {
   /** Key del logo en el storage (categoría `branding`, visibilidad pública). */
   @Column({ name: 'logo_key', type: 'text', nullable: true })
   logoKey: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: TENANT_PROFILE_LIMITS.address,
+    nullable: true,
+  })
+  address: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: TENANT_PROFILE_LIMITS.city,
+    nullable: true,
+  })
+  city: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: TENANT_PROFILE_LIMITS.phone,
+    nullable: true,
+  })
+  phone: string | null;
+
+  @Column({
+    name: 'contact_email',
+    type: 'varchar',
+    length: TENANT_PROFILE_LIMITS.contactEmail,
+    nullable: true,
+  })
+  contactEmail: string | null;
 
   @Index()
   @Column({

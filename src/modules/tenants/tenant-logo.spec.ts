@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { UploadedFileData } from '../../shared/http/uploaded-file';
 import { JPEG_BYTES, PNG_BYTES } from '../../utils/image/image.fixtures';
-import { LogoFilePipe, MAX_LOGO_BYTES } from './client-logo';
+import { LogoFilePipe, MAX_LOGO_BYTES } from './tenant-logo';
 
 const file = (overrides: Partial<UploadedFileData>): UploadedFileData => ({
   originalname: 'logo.png',

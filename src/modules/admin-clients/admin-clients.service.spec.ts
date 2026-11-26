@@ -15,10 +15,11 @@ import {
 import { MembershipStatus } from '../users/entities/membership.entity';
 import { PlatformRole } from '../users/entities/user.entity';
 import type { MembershipsService } from '../users/memberships.service';
+import type { TenantLogoStorage } from '../tenants/tenant-logo';
+import type { TenantProfileService } from '../tenants/tenant-profile.service';
 import type { UsersService } from '../users/users.service';
 import type { AdminClientsQueryService } from './admin-clients-query.service';
 import { AdminClientsService } from './admin-clients.service';
-import type { ClientLogoStorage } from './client-logo';
 
 const ACTOR: AuthPrincipal = {
   userId: 'superadmin-1',
@@ -80,7 +81,25 @@ describe('AdminClientsService', () => {
     revokePending: jest.fn(),
   };
   const audit = { record: jest.fn() };
-  const logos = { upload: jest.fn(), removeQuietly: jest.fn() };
+  const logos = {
+    upload: jest.fn(),
+    removeQuietly: jest.fn(),
+    withUploadRollback: jest.fn(
+      async (
+        tenantId: string,
+        key: string | null,
+        operation: () => Promise<unknown>,
+      ) => {
+        try {
+          return await operation();
+        } catch (error) {
+          await logos.removeQuietly(tenantId, key);
+          throw error;
+        }
+      },
+    ),
+  };
+  const profiles = { update: jest.fn() };
   const queries = {
     findTenantOrFail: jest.fn(),
     summaryOf: jest.fn((tenant: Tenant) =>
@@ -96,7 +115,8 @@ describe('AdminClientsService', () => {
     memberships as unknown as MembershipsService,
     invitations as unknown as InvitationsService,
     audit as unknown as AuditService,
-    logos as unknown as ClientLogoStorage,
+    logos as unknown as TenantLogoStorage,
+    profiles as unknown as TenantProfileService,
     queries as unknown as AdminClientsQueryService,
     eventBus as unknown as EventBusService,
   );

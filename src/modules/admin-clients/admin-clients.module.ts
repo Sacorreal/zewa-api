@@ -3,12 +3,12 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from '../audit/audit.module';
 import { InvitationsModule } from '../invitations/invitations.module';
 import { Tenant } from '../tenants/entities/tenant.entity';
+import { TenantsModule } from '../tenants/tenants.module';
 import { User } from '../users/entities/user.entity';
 import { UsersModule } from '../users/users.module';
 import { AdminClientsQueryService } from './admin-clients-query.service';
 import { AdminClientsController } from './admin-clients.controller';
 import { AdminClientsService } from './admin-clients.service';
-import { ClientLogoStorage, LogoFilePipe } from './client-logo';
 
 /** Administración global de clientes (conjuntos residenciales). */
 @Module({
@@ -17,13 +17,9 @@ import { ClientLogoStorage, LogoFilePipe } from './client-logo';
     UsersModule,
     InvitationsModule,
     AuditModule,
+    TenantsModule,
   ],
   controllers: [AdminClientsController],
-  providers: [
-    AdminClientsService,
-    AdminClientsQueryService,
-    ClientLogoStorage,
-    LogoFilePipe,
-  ],
+  providers: [AdminClientsService, AdminClientsQueryService],
 })
 export class AdminClientsModule {}

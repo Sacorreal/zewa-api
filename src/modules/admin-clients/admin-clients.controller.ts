@@ -10,9 +10,7 @@ import {
   Post,
   Query,
   UploadedFile,
-  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ReqMeta,
   type RequestMeta,
@@ -23,27 +21,19 @@ import {
   CurrentPrincipal,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
+import {
+  LogoFilePipe,
+  LogoUpload,
+  type ValidatedLogo,
+} from '../tenants/tenant-logo';
 import { AdminClientsQueryService } from './admin-clients-query.service';
 import { AdminClientsService } from './admin-clients.service';
-import {
-  LOGO_FIELD,
-  LOGO_UPLOAD_LIMIT_BYTES,
-  LogoFilePipe,
-  type ValidatedLogo,
-} from './client-logo';
 import {
   ChangeClientStatusDto,
   CreateClientDto,
   ListClientsQueryDto,
   UpdateClientDto,
 } from './dto/client.dto';
-
-const LogoUpload = () =>
-  UseInterceptors(
-    FileInterceptor(LOGO_FIELD, {
-      limits: { fileSize: LOGO_UPLOAD_LIMIT_BYTES, files: 1 },
-    }),
-  );
 
 /** Panel global: solo tokens de alcance `global` (SUPERADMIN). */
 @RequireScope(AuthScope.Global)

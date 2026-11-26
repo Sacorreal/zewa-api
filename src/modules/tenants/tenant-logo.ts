@@ -3,7 +3,9 @@ import {
   Injectable,
   Logger,
   type PipeTransform,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { UploadedFileData } from '../../shared/http/uploaded-file';
 import { StorageService } from '../../shared/storage';
 import {
@@ -19,6 +21,14 @@ export const MAX_LOGO_BYTES = 5 * 1024 * 1024;
  */
 export const LOGO_UPLOAD_LIMIT_BYTES = MAX_LOGO_BYTES + 1024 * 1024;
 export const LOGO_FIELD = 'logo';
+
+/** Recibe el logo opcional del campo multipart `logo`. */
+export const LogoUpload = () =>
+  UseInterceptors(
+    FileInterceptor(LOGO_FIELD, {
+      limits: { fileSize: LOGO_UPLOAD_LIMIT_BYTES, files: 1 },
+    }),
+  );
 
 export interface ValidatedLogo {
   fileName: string;
@@ -63,8 +73,8 @@ export class LogoFilePipe implements PipeTransform<
 
 /** Logos de conjuntos en el storage existente (categoría `branding`, públicos). */
 @Injectable()
-export class ClientLogoStorage {
-  private readonly logger = new Logger(ClientLogoStorage.name);
+export class TenantLogoStorage {
+  private readonly logger = new Logger(TenantLogoStorage.name);
 
   constructor(private readonly storage: StorageService) {}
 
@@ -81,6 +91,20 @@ export class ClientLogoStorage {
   /** URL pública, o `null` para que el frontend muestre la imagen de ZEWA. */
   async urlFor(tenantId: string, key: string | null): Promise<string | null> {
     return key ? this.storage.getAccessUrl(tenantId, key, 'public') : null;
+  }
+
+  /** Si la operación falla, el logo recién subido no debe quedar huérfano. */
+  async withUploadRollback<T>(
+    tenantId: string,
+    uploadedKey: string | null,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      await this.removeQuietly(tenantId, uploadedKey);
+      throw error;
+    }
   }
 
   /** Limpieza de mejor esfuerzo: un huérfano en el storage no debe tumbar la operación. */

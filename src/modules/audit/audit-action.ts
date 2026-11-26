@@ -11,10 +11,21 @@ export enum AuditAction {
   ClientReactivated = 'CLIENT_REACTIVATED',
   InvitationResent = 'INVITATION_RESENT',
   InvitationAccepted = 'INVITATION_ACCEPTED',
+  TenantProfileUpdated = 'TENANT_PROFILE_UPDATED',
+  PropertyCreated = 'PROPERTY_CREATED',
+  PropertyUpdated = 'PROPERTY_UPDATED',
+  PropertyDeleted = 'PROPERTY_DELETED',
+  PropertiesImported = 'PROPERTIES_IMPORTED',
+  OccupantRegistered = 'OCCUPANT_REGISTERED',
+  OccupantUpdated = 'OCCUPANT_UPDATED',
+  OccupantRemoved = 'OCCUPANT_REMOVED',
+  CensusImported = 'CENSUS_IMPORTED',
 }
 
 export enum AuditEntityType {
   User = 'USER',
   Tenant = 'TENANT',
   Invitation = 'INVITATION',
+  Property = 'PROPERTY',
+  PropertyOccupant = 'PROPERTY_OCCUPANT',
 }

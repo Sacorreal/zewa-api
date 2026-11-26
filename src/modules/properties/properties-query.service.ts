@@ -1,0 +1,184 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import {
+  type EntityManager,
+  Repository,
+  type SelectQueryBuilder,
+} from 'typeorm';
+import {
+  pageOffset,
+  type PaginatedView,
+} from '../../shared/http/pagination.dto';
+import { containsPattern } from '../../utils/like';
+import type { ListPropertiesQueryDto } from './dto/property.dto';
+import { PropertyOccupant } from './entities/property-occupant.entity';
+import { Property, type PropertyOccupancy } from './entities/property.entity';
+import { OCCUPANT_VIEW_RELATIONS, toOccupantView } from './occupant-view';
+import type {
+  PropertiesSummaryView,
+  PropertyDetailView,
+  PropertyView,
+} from './properties.views';
+import {
+  IS_CONFIRMED_SQL,
+  joinOccupantCounts,
+  LESSEES_SQL,
+  OWNERS_SQL,
+  type PropertyStatus,
+  STATUS_SQL,
+} from './property-status';
+
+interface PropertyRow {
+  id: string;
+  tower: string;
+  unit: string;
+  coefficient: string;
+  occupancy: PropertyOccupancy | null;
+  status: PropertyStatus;
+  owners: number;
+  lessees: number;
+}
+
+interface SummaryRow {
+  total: number;
+  coefficientTotal: string;
+  confirmed: number;
+  withoutOwners: number;
+}
+
+export const PROPERTY_NOT_FOUND = 'El inmueble no existe.';
+
+/** Lecturas de inmuebles, siempre acotadas al conjunto de la sesión. */
+@Injectable()
+export class PropertiesQueryService {
+  constructor(
+    @InjectRepository(Property)
+    private readonly properties: Repository<Property>,
+    @InjectRepository(PropertyOccupant)
+    private readonly occupants: Repository<PropertyOccupant>,
+  ) {}
+
+  async list(
+    tenantId: string,
+    query: ListPropertiesQueryDto,
+  ): Promise<PaginatedView<PropertyView>> {
+    const builder = this.withCounts(tenantId);
+    if (query.search) {
+      builder.andWhere(
+        "(property.tower ILIKE :search OR property.unit ILIKE :search OR (property.tower || ' ' || property.unit) ILIKE :search)",
+        { search: containsPattern(query.search) },
+      );
+    }
+    if (query.status) {
+      builder.andWhere(
+        query.status === 'CONFIRMED'
+          ? IS_CONFIRMED_SQL
+          : `NOT ${IS_CONFIRMED_SQL}`,
+      );
+    }
+
+    const total = await builder.getCount();
+    const rows = await this.selectView(builder)
+      .orderBy('LENGTH(property.tower)', 'ASC')
+      .addOrderBy('property.tower', 'ASC')
+      .addOrderBy('LENGTH(property.unit)', 'ASC')
+      .addOrderBy('property.unit', 'ASC')
+      .offset(pageOffset(query))
+      .limit(query.pageSize)
+      .getRawMany<PropertyRow>();
+
+    return {
+      items: rows.map(toPropertyView),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
+  }
+
+  async summary(tenantId: string): Promise<PropertiesSummaryView> {
+    const row = await this.withCounts(tenantId)
+      .select('COUNT(*)::int', 'total')
+      .addSelect('COALESCE(SUM(property.coefficient), 0)', 'coefficientTotal')
+      .addSelect(
+        `COUNT(*) FILTER (WHERE ${IS_CONFIRMED_SQL})::int`,
+        'confirmed',
+      )
+      .addSelect(
+        `COUNT(*) FILTER (WHERE ${OWNERS_SQL} = 0)::int`,
+        'withoutOwners',
+      )
+      .getRawOne<SummaryRow>();
+
+    const total = row?.total ?? 0;
+    const confirmed = row?.confirmed ?? 0;
+    return {
+      total,
+      coefficientTotal: Number(row?.coefficientTotal ?? 0),
+      confirmed,
+      pending: total - confirmed,
+      withoutOwners: row?.withoutOwners ?? 0,
+    };
+  }
+
+  async detail(tenantId: string, id: string): Promise<PropertyDetailView> {
+    const row = await this.selectView(
+      this.withCounts(tenantId).andWhere('property.id = :id', { id }),
+    ).getRawOne<PropertyRow>();
+    if (!row) throw new NotFoundException(PROPERTY_NOT_FOUND);
+
+    const occupants = await this.occupants.find({
+      where: { tenantId, propertyId: id },
+      relations: OCCUPANT_VIEW_RELATIONS,
+      order: { relation: 'ASC', createdAt: 'ASC' },
+    });
+    return {
+      ...toPropertyView(row),
+      occupants: occupants.map((occupant) => toOccupantView(occupant)),
+    };
+  }
+
+  /** Inmueble del conjunto o 404 (nunca revela inmuebles de otro conjunto). */
+  async findOrFail(
+    tenantId: string,
+    id: string,
+    manager?: EntityManager,
+  ): Promise<Property> {
+    const repository = manager?.getRepository(Property) ?? this.properties;
+    const property = await repository.findOneBy({ tenantId, id });
+    if (!property) throw new NotFoundException(PROPERTY_NOT_FOUND);
+    return property;
+  }
+
+  private withCounts(tenantId: string): SelectQueryBuilder<Property> {
+    return joinOccupantCounts(
+      this.properties.createQueryBuilder('property'),
+    ).where('property.tenant_id = :tenantId', { tenantId });
+  }
+
+  private selectView(
+    builder: SelectQueryBuilder<Property>,
+  ): SelectQueryBuilder<Property> {
+    return builder
+      .select('property.id', 'id')
+      .addSelect('property.tower', 'tower')
+      .addSelect('property.unit', 'unit')
+      .addSelect('property.coefficient', 'coefficient')
+      .addSelect('property.occupancy', 'occupancy')
+      .addSelect(STATUS_SQL, 'status')
+      .addSelect(OWNERS_SQL, 'owners')
+      .addSelect(LESSEES_SQL, 'lessees');
+  }
+}
+
+function toPropertyView(row: PropertyRow): PropertyView {
+  return {
+    id: row.id,
+    tower: row.tower,
+    unit: row.unit,
+    coefficient: Number(row.coefficient),
+    occupancy: row.occupancy,
+    status: row.status,
+    owners: Number(row.owners),
+    lessees: Number(row.lessees),
+  };
+}

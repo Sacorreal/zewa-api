@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { containsPattern } from '../../utils/like';
 import { nitSearchDigits } from '../../utils/nit';
 import { AuditService } from '../audit/audit.service';
 import type { Invitation } from '../invitations/entities/invitation.entity';
@@ -20,10 +21,8 @@ import type {
   InvitationState,
   InvitationView,
 } from './admin-clients.views';
-import { ClientLogoStorage } from './client-logo';
+import { TenantLogoStorage } from '../tenants/tenant-logo';
 import type { ListClientsQueryDto } from './dto/client.dto';
-
-const escapeLike = (value: string): string => value.replace(/[\\%_]/g, '\\$&');
 
 /** Lecturas del panel global (listado, indicadores y detalle). */
 @Injectable()
@@ -34,7 +33,7 @@ export class AdminClientsQueryService {
     private readonly memberships: MembershipsService,
     private readonly invitations: InvitationsService,
     private readonly audit: AuditService,
-    private readonly logos: ClientLogoStorage,
+    private readonly logos: TenantLogoStorage,
   ) {}
 
   async list(query: ListClientsQueryDto): Promise<ClientListView> {
@@ -49,7 +48,7 @@ export class AdminClientsQueryService {
         digits
           ? "(tenant.name ILIKE :name OR regexp_replace(tenant.tax_id, '\\D', '', 'g') LIKE :digits)"
           : 'tenant.name ILIKE :name',
-        { name: `%${escapeLike(query.search)}%`, digits: `%${digits}%` },
+        { name: containsPattern(query.search), digits: `%${digits}%` },
       );
     }
 

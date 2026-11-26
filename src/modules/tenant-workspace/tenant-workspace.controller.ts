@@ -1,14 +1,29 @@
-import { Controller, Get } from '@nestjs/common';
+import { Body, Controller, Get, Patch, UploadedFile } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { ClientLogoStorage } from '../admin-clients/client-logo';
-import { AuthScope } from '../auth/auth-scope';
-import type { TenantContext } from '../auth/auth.types';
 import {
+  ReqMeta,
+  type RequestMeta,
+} from '../../shared/http/request-meta.decorator';
+import { AuditAction } from '../audit/audit-action';
+import { AuthScope } from '../auth/auth-scope';
+import type { AuthPrincipal, TenantContext } from '../auth/auth.types';
+import {
+  CurrentPrincipal,
   CurrentTenant,
+  RequireMembershipRole,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
 import { Tenant } from '../tenants/entities/tenant.entity';
+import {
+  LogoFilePipe,
+  LogoUpload,
+  TenantLogoStorage,
+  type ValidatedLogo,
+} from '../tenants/tenant-logo';
+import { TenantProfileService } from '../tenants/tenant-profile.service';
+import { MembershipRoleName } from '../users/entities/membership-role.entity';
+import { UpdateTenantProfileDto } from './dto/tenant-profile.dto';
 
 /**
  * Punto de entrada operativo de un conjunto. Ilustra el patrón que deben
@@ -20,12 +35,13 @@ import { Tenant } from '../tenants/entities/tenant.entity';
 export class TenantWorkspaceController {
   constructor(
     @InjectRepository(Tenant) private readonly tenants: Repository<Tenant>,
-    private readonly logos: ClientLogoStorage,
+    private readonly logos: TenantLogoStorage,
+    private readonly profiles: TenantProfileService,
   ) {}
 
   @Get('current')
   async current(@CurrentTenant() context: TenantContext) {
-    const tenant = await this.tenants.findOneByOrFail({ id: context.tenantId });
+    const tenant = await this.findTenant(context);
     return {
       id: tenant.id,
       name: tenant.name,
@@ -33,6 +49,52 @@ export class TenantWorkspaceController {
       status: tenant.status,
       logoUrl: await this.logos.urlFor(tenant.id, tenant.logoKey),
       roles: context.roles,
+    };
+  }
+
+  @Get('profile')
+  @RequireMembershipRole(MembershipRoleName.Administrador)
+  async profile(@CurrentTenant() context: TenantContext) {
+    return this.profileView(await this.findTenant(context));
+  }
+
+  @Patch('profile')
+  @RequireMembershipRole(MembershipRoleName.Administrador)
+  @LogoUpload()
+  async updateProfile(
+    @CurrentTenant() context: TenantContext,
+    @Body() dto: UpdateTenantProfileDto,
+    @UploadedFile(LogoFilePipe) logo: ValidatedLogo | undefined,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const { removeLogo, ...fields } = dto;
+    const updated = await this.profiles.update(
+      await this.findTenant(context),
+      { fields, logo, removeLogo },
+      {
+        actorUserId: principal.userId,
+        action: AuditAction.TenantProfileUpdated,
+        meta,
+      },
+    );
+    return this.profileView(updated);
+  }
+
+  private findTenant({ tenantId }: TenantContext): Promise<Tenant> {
+    return this.tenants.findOneByOrFail({ id: tenantId });
+  }
+
+  private async profileView(tenant: Tenant) {
+    return {
+      id: tenant.id,
+      name: tenant.name,
+      taxId: tenant.taxId,
+      address: tenant.address,
+      city: tenant.city,
+      phone: tenant.phone,
+      contactEmail: tenant.contactEmail,
+      logoUrl: await this.logos.urlFor(tenant.id, tenant.logoKey),
     };
   }
 }

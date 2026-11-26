@@ -13,6 +13,8 @@ const TABLES = [
   'auth_sessions',
   'invitations',
   'password_reset_tokens',
+  'property_occupants',
+  'properties',
   'membership_roles',
   'memberships',
   'tenants',

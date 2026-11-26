@@ -12,7 +12,6 @@ import type { RequestMeta } from '../../shared/http/request-meta.decorator';
 import { parseNit } from '../../utils/nit';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
 import { AuditService } from '../audit/audit.service';
-import type { AuditValues } from '../audit/entities/audit-log.entity';
 import type { AuthPrincipal } from '../auth/auth.types';
 import {
   InvitationsService,
@@ -23,6 +22,11 @@ import {
   TENANT_TAX_ID_UNIQUE,
   TenantStatus,
 } from '../tenants/entities/tenant.entity';
+import { TenantLogoStorage, type ValidatedLogo } from '../tenants/tenant-logo';
+import {
+  TenantProfileService,
+  type TenantProfileFields,
+} from '../tenants/tenant-profile.service';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import { MembershipStatus } from '../users/entities/membership.entity';
 import type { User } from '../users/entities/user.entity';
@@ -34,7 +38,6 @@ import type {
   ClientSummaryView,
   InvitationDeliveryView,
 } from './admin-clients.views';
-import { ClientLogoStorage, type ValidatedLogo } from './client-logo';
 import type {
   ChangeClientStatusDto,
   CreateClientDto,
@@ -65,7 +68,8 @@ export class AdminClientsService {
     private readonly memberships: MembershipsService,
     private readonly invitations: InvitationsService,
     private readonly audit: AuditService,
-    private readonly logos: ClientLogoStorage,
+    private readonly logos: TenantLogoStorage,
+    private readonly profiles: TenantProfileService,
     private readonly queries: AdminClientsQueryService,
     private readonly eventBus: EventBusService,
   ) {}
@@ -82,19 +86,21 @@ export class AdminClientsService {
     const tenantId = randomUUID();
     const logoKey = logo ? await this.logos.upload(tenantId, logo) : null;
 
-    const created = await this.withLogoRollback(tenantId, logoKey, () =>
-      this.dataSource.transaction((manager) =>
-        this.persistNewClient(
-          {
-            tenantId,
-            name: dto.name,
-            taxId,
-            logoKey,
-            email: dto.administratorEmail,
-          },
-          actor,
-          meta,
-          manager,
+    const created = await this.translateTaxIdConflict(() =>
+      this.logos.withUploadRollback(tenantId, logoKey, () =>
+        this.dataSource.transaction((manager) =>
+          this.persistNewClient(
+            {
+              tenantId,
+              name: dto.name,
+              taxId,
+              logoKey,
+              email: dto.administratorEmail,
+            },
+            actor,
+            meta,
+            manager,
+          ),
         ),
       ),
     );
@@ -110,50 +116,22 @@ export class AdminClientsService {
     meta: RequestMeta,
   ): Promise<ClientSummaryView> {
     const tenant = await this.queries.findTenantOrFail(id);
-    const changes: Partial<Pick<Tenant, 'name' | 'taxId' | 'logoKey'>> = {};
-
-    if (dto.name !== undefined && dto.name !== tenant.name) {
-      changes.name = dto.name;
-    }
+    const fields: Partial<TenantProfileFields> = { name: dto.name };
     if (dto.taxId !== undefined) {
       const taxId = this.normalizeTaxId(dto.taxId);
       if (taxId !== tenant.taxId) {
         await this.assertTaxIdAvailable(taxId);
-        changes.taxId = taxId;
+        fields.taxId = taxId;
       }
     }
-    if (logo) {
-      changes.logoKey = await this.logos.upload(tenant.id, logo);
-    } else if (dto.removeLogo && tenant.logoKey) {
-      changes.logoKey = null;
-    }
 
-    if (Object.keys(changes).length === 0)
-      return this.queries.summaryOf(tenant);
-
-    const uploadedKey = logo ? (changes.logoKey ?? null) : null;
-    await this.withLogoRollback(tenant.id, uploadedKey, () =>
-      this.dataSource.transaction(async (manager) => {
-        await manager.getRepository(Tenant).update(tenant.id, changes);
-        await this.audit.record(
-          {
-            actorUserId: actor.userId,
-            tenantId: tenant.id,
-            action: AuditAction.ClientUpdated,
-            entityType: AuditEntityType.Tenant,
-            entityId: tenant.id,
-            previousValues: this.auditableTenantValues(tenant, changes),
-            newValues: this.auditableTenantValues(changes, changes),
-            meta,
-          },
-          manager,
-        );
-      }),
+    await this.translateTaxIdConflict(() =>
+      this.profiles.update(
+        tenant,
+        { fields, logo, removeLogo: dto.removeLogo },
+        { actorUserId: actor.userId, action: AuditAction.ClientUpdated, meta },
+      ),
     );
-
-    if ('logoKey' in changes) {
-      await this.logos.removeQuietly(tenant.id, tenant.logoKey);
-    }
     return this.queries.summaryOf(await this.queries.findTenantOrFail(id));
   }
 
@@ -359,16 +337,13 @@ export class AdminClientsService {
     return { email, deliveryStatus, expiresAt: issued.invitation.expiresAt };
   }
 
-  /** Si la transacción falla, el logo recién subido no debe quedar huérfano. */
-  private async withLogoRollback<T>(
-    tenantId: string,
-    uploadedKey: string | null,
+  /** Una carrera por el mismo NIT la resuelve la restricción UNIQUE: se responde 409. */
+  private async translateTaxIdConflict<T>(
     operation: () => Promise<T>,
   ): Promise<T> {
     try {
       return await operation();
     } catch (error) {
-      await this.logos.removeQuietly(tenantId, uploadedKey);
       if (isUniqueViolation(error, TENANT_TAX_ID_UNIQUE)) {
         throw duplicateTaxIdError();
       }
@@ -387,16 +362,5 @@ export class AdminClientsService {
     if (await this.tenants.existsBy({ taxId })) {
       throw duplicateTaxIdError(taxId);
     }
-  }
-
-  private auditableTenantValues(
-    source: Partial<Tenant>,
-    changes: Partial<Tenant>,
-  ): AuditValues {
-    const values: AuditValues = {};
-    if ('name' in changes) values.name = source.name;
-    if ('taxId' in changes) values.taxId = source.taxId;
-    if ('logoKey' in changes) values.hasLogo = Boolean(source.logoKey);
-    return values;
   }
 }

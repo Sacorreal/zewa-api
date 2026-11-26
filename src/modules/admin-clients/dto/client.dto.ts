@@ -1,26 +1,26 @@
-import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
   IsEnum,
   IsIn,
-  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
-  Max,
   MaxLength,
-  Min,
 } from 'class-validator';
 import {
   NormalizeEmail,
   ToBoolean,
   Trim,
 } from '../../../shared/http/transforms';
+import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
 import { IsColombianNit } from '../../../shared/http/validators/is-colombian-nit.validator';
-import { TenantStatus } from '../../tenants/entities/tenant.entity';
+import {
+  TENANT_PROFILE_LIMITS,
+  TenantStatus,
+} from '../../tenants/entities/tenant.entity';
 
-export const CLIENT_NAME_MAX_LENGTH = 150;
+export const CLIENT_NAME_MAX_LENGTH = TENANT_PROFILE_LIMITS.name;
 const TAX_ID_MAX_LENGTH = 30;
 const EMAIL_MAX_LENGTH = 254;
 
@@ -86,9 +86,7 @@ export class ChangeClientStatusDto {
 export const CLIENT_SORTS = ['createdAt:desc', 'createdAt:asc'] as const;
 export type ClientSort = (typeof CLIENT_SORTS)[number];
 
-const MAX_PAGE_SIZE = 100;
-
-export class ListClientsQueryDto {
+export class ListClientsQueryDto extends PaginationQueryDto {
   /** Coincide con el nombre o con los dígitos del NIT. */
   @IsOptional()
   @Trim()
@@ -99,19 +97,6 @@ export class ListClientsQueryDto {
   @IsOptional()
   @IsEnum(TenantStatus)
   status?: TenantStatus;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  page: number = 1;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(MAX_PAGE_SIZE)
-  pageSize: number = 20;
 
   @IsOptional()
   @IsIn(CLIENT_SORTS)

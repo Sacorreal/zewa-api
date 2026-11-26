@@ -19,7 +19,33 @@ export enum MembershipStatus {
   Revoked = 'REVOKED',
 }
 
-/** Relación de un usuario con un tenant. Un usuario puede tener varias. */
+/** Documentos de identidad admitidos en Colombia. */
+export enum DocumentType {
+  CedulaCiudadania = 'CC',
+  CedulaExtranjeria = 'CE',
+  TarjetaIdentidad = 'TI',
+  Pasaporte = 'PA',
+  PermisoProteccionTemporal = 'PPT',
+  Nit = 'NIT',
+}
+
+export const MEMBER_PROFILE_LIMITS = {
+  firstName: 100,
+  lastName: 100,
+  documentNumber: 30,
+  phone: 30,
+} as const;
+
+/** Datos personales que cada conjunto registra de sus miembros (no son globales). */
+export type MemberProfile = Pick<
+  Membership,
+  'firstName' | 'lastName' | 'documentType' | 'documentNumber' | 'phone'
+>;
+
+/**
+ * Relación de un usuario con un tenant. Un usuario puede tener varias. Los
+ * datos personales viven aquí para que cada conjunto vea solo lo que registró.
+ */
 @Entity('memberships')
 @Unique('UQ_memberships_user_tenant', ['userId', 'tenantId'])
 export class Membership extends TenantScopedEntity {
@@ -50,6 +76,46 @@ export class Membership extends TenantScopedEntity {
 
   @Column({ name: 'activated_at', type: 'timestamptz', nullable: true })
   activatedAt: Date | null;
+
+  @Column({
+    name: 'first_name',
+    type: 'varchar',
+    length: MEMBER_PROFILE_LIMITS.firstName,
+    nullable: true,
+  })
+  firstName: string | null;
+
+  @Column({
+    name: 'last_name',
+    type: 'varchar',
+    length: MEMBER_PROFILE_LIMITS.lastName,
+    nullable: true,
+  })
+  lastName: string | null;
+
+  @Column({
+    name: 'document_type',
+    type: 'enum',
+    enum: DocumentType,
+    enumName: 'document_type',
+    nullable: true,
+  })
+  documentType: DocumentType | null;
+
+  @Column({
+    name: 'document_number',
+    type: 'varchar',
+    length: MEMBER_PROFILE_LIMITS.documentNumber,
+    nullable: true,
+  })
+  documentNumber: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: MEMBER_PROFILE_LIMITS.phone,
+    nullable: true,
+  })
+  phone: string | null;
 
   @OneToMany(() => MembershipRole, (role) => role.membership, {
     cascade: ['insert'],

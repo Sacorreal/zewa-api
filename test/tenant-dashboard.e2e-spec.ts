@@ -1,0 +1,515 @@
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import type { DataSource } from 'typeorm';
+import { bootstrapSuperAdmin } from '../src/cli/superadmin-bootstrap';
+import { MembershipRoleName } from '../src/modules/users/entities/membership-role.entity';
+import {
+  Membership,
+  MembershipStatus,
+} from '../src/modules/users/entities/membership.entity';
+import { User, UserStatus } from '../src/modules/users/entities/user.entity';
+import { PasswordHasher } from '../src/shared/security/password-hasher';
+import type { InMemoryEmailProvider } from './utils/fakes';
+import { createTestApp } from './utils/test-app';
+
+const API = '/api/v1';
+const ROOT = { email: 'root@zewa.test', password: 'clave-superadmin-segura' };
+const ADMIN_PASSWORD = 'clave-administrador-1';
+const RESIDENT = {
+  email: 'residente@zewa.test',
+  password: 'clave-residente-1',
+};
+
+const PINOS = {
+  name: 'Conjunto Los Pinos',
+  taxId: '900.123.456-8',
+  administratorEmail: 'admin@pinos.test',
+};
+const ROBLES = {
+  name: 'Conjunto Los Robles',
+  taxId: '800197268-4',
+  administratorEmail: 'admin@robles.test',
+};
+
+const PROPERTIES_CSV = [
+  'torre;apartamento;coeficiente',
+  '1;101;0,5',
+  '1;102;0,75',
+  'torre 2;201;1',
+].join('\r\n');
+
+const CENSUS_CSV = [
+  'torre;apartamento;relacion;nombres;apellidos;tipo_documento;numero_documento;telefono;correo;ocupacion',
+  '1;101;Propietario;Ana;Pérez;CC;1.023.456;3001234567;ana@censo.test;',
+  '1;102;PROPIETARIO;Ana;Pérez;;;;ana@censo.test;',
+  '1;102;ARRENDATARIO;Luis;Gómez;CE;E-998;;luis@censo.test;',
+].join('\r\n');
+
+interface PropertyBody {
+  id: string;
+  tower: string;
+  unit: string;
+  coefficient: number;
+  occupancy: string | null;
+  status: string;
+  occupants: { id: string; relation: string; status: string; email: string }[];
+}
+
+describe('Dashboard del administrador del conjunto (e2e)', () => {
+  let app: INestApplication<App>;
+  let dataSource: DataSource;
+  let email: InMemoryEmailProvider;
+  let rootToken: string;
+  const tokens: Record<'pinos' | 'robles' | 'resident', string> = {
+    pinos: '',
+    robles: '',
+    resident: '',
+  };
+
+  const http = () => request(app.getHttpServer());
+  const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const csvFile = (content: string, name: string) =>
+    [
+      Buffer.from(content, 'utf8'),
+      { filename: name, contentType: 'text/csv' },
+    ] as const;
+
+  const createActiveClient = async (client: typeof PINOS) => {
+    const { body } = await http()
+      .post(`${API}/admin/clients`)
+      .set(bearer(rootToken))
+      .field('name', client.name)
+      .field('taxId', client.taxId)
+      .field('administratorEmail', client.administratorEmail)
+      .expect(201);
+    await http()
+      .post(`${API}/auth/invitations/accept`)
+      .send({
+        token: email.lastTokenFor(client.administratorEmail),
+        password: ADMIN_PASSWORD,
+      })
+      .expect(200);
+    return (body as { client: { id: string } }).client.id;
+  };
+
+  const administratorToken = async (nit: string) => {
+    const { body } = await http()
+      .post(`${API}/auth/login/administrator`)
+      .send({ nit, password: ADMIN_PASSWORD })
+      .expect(200);
+    return body.tokens.accessToken as string;
+  };
+
+  const seedResident = async (tenantId: string) => {
+    const users = dataSource.getRepository(User);
+    const user = await users.save(
+      users.create({
+        email: RESIDENT.email,
+        passwordHash: await new PasswordHasher().hash(RESIDENT.password),
+        status: UserStatus.Active,
+      }),
+    );
+    const memberships = dataSource.getRepository(Membership);
+    await memberships.save(
+      memberships.create({
+        userId: user.id,
+        tenantId,
+        status: MembershipStatus.Active,
+        roles: [{ role: MembershipRoleName.Residente }],
+      }),
+    );
+  };
+
+  const importCsv = (
+    path: string,
+    token: string,
+    content: string,
+    name: string,
+  ) =>
+    http()
+      .post(`${API}/tenant/${path}`)
+      .set(bearer(token))
+      .attach('file', ...csvFile(content, name));
+
+  const listProperties = async (token: string, query = '') =>
+    (
+      await http()
+        .get(`${API}/tenant/properties${query}`)
+        .set(bearer(token))
+        .expect(200)
+    ).body as { items: PropertyBody[]; total: number };
+
+  const propertyByUnit = async (unit: string) => {
+    const { items } = await listProperties(tokens.pinos, `?search=${unit}`);
+    const [property] = items;
+    const { body } = await http()
+      .get(`${API}/tenant/properties/${property.id}`)
+      .set(bearer(tokens.pinos))
+      .expect(200);
+    return body as PropertyBody;
+  };
+
+  beforeAll(async () => {
+    ({ app, dataSource, email } = await createTestApp());
+    await bootstrapSuperAdmin(ROOT, dataSource, new PasswordHasher());
+    const { body } = await http()
+      .post(`${API}/auth/login`)
+      .send(ROOT)
+      .expect(200);
+    rootToken = body.tokens.accessToken as string;
+
+    const pinosId = await createActiveClient(PINOS);
+    await createActiveClient(ROBLES);
+    tokens.pinos = await administratorToken(PINOS.taxId);
+    tokens.robles = await administratorToken(ROBLES.taxId);
+
+    await seedResident(pinosId);
+    const resident = await http()
+      .post(`${API}/auth/login/resident`)
+      .send(RESIDENT)
+      .expect(200);
+    tokens.resident = resident.body.tokens.accessToken as string;
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  describe('perfil del conjunto', () => {
+    it('el administrador edita los datos básicos; el NIT no cambia', async () => {
+      const { body } = await http()
+        .patch(`${API}/tenant/profile`)
+        .set(bearer(tokens.pinos))
+        .field('name', 'Conjunto Los Pinos P.H.')
+        .field('address', ' Calle 1 # 2-3 ')
+        .field('city', 'Bogotá')
+        .field('phone', '601 555 1234')
+        .field('contactEmail', 'administracion@pinos.test')
+        .expect(200);
+
+      expect(body).toMatchObject({
+        name: 'Conjunto Los Pinos P.H.',
+        taxId: '900123456-8',
+        address: 'Calle 1 # 2-3',
+        city: 'Bogotá',
+        phone: '601 555 1234',
+        contactEmail: 'administracion@pinos.test',
+        logoUrl: null,
+      });
+    });
+
+    it('no admite cambiar el NIT desde el perfil', async () => {
+      await http()
+        .patch(`${API}/tenant/profile`)
+        .set(bearer(tokens.pinos))
+        .field('name', 'Conjunto Los Pinos')
+        .field('taxId', '800197268-4')
+        .expect(400);
+    });
+  });
+
+  describe('autorización', () => {
+    it.each([
+      ['get', '/tenant/profile'],
+      ['get', '/tenant/properties'],
+      ['get', '/tenant/properties/summary'],
+      ['get', '/tenant/census'],
+      ['get', '/tenant/census/import-template'],
+    ] as const)('un residente recibe 403 en %s %s', async (method, path) => {
+      await http()
+        [method](`${API}${path}`)
+        .set(bearer(tokens.resident))
+        .expect(403);
+    });
+
+    it('el residente sigue entrando a su conjunto', async () => {
+      await http()
+        .get(`${API}/tenant/current`)
+        .set(bearer(tokens.resident))
+        .expect(200);
+    });
+
+    it('la sesión global no sirve para los endpoints del conjunto', async () => {
+      await http()
+        .get(`${API}/tenant/properties`)
+        .set(bearer(rootToken))
+        .expect(403);
+    });
+  });
+
+  describe('inmuebles', () => {
+    it('descarga la plantilla CSV', async () => {
+      const response = await http()
+        .get(`${API}/tenant/properties/import-template`)
+        .set(bearer(tokens.pinos))
+        .expect(200);
+      expect(response.headers['content-type']).toContain('text/csv');
+      expect(response.headers['content-disposition']).toContain(
+        'plantilla-inmuebles.csv',
+      );
+      expect(response.text).toContain('torre;apartamento;coeficiente');
+    });
+
+    it('la carga masiva crea y, al repetirla, actualiza (idempotente)', async () => {
+      const first = await importCsv(
+        'properties/import',
+        tokens.pinos,
+        PROPERTIES_CSV,
+        'inmuebles.csv',
+      ).expect(200);
+      expect(first.body).toEqual({ created: 3, updated: 0 });
+
+      const second = await importCsv(
+        'properties/import',
+        tokens.pinos,
+        PROPERTIES_CSV.replace('1;101;0,5', '1;101;0,55'),
+        'inmuebles.csv',
+      ).expect(200);
+      expect(second.body).toEqual({ created: 0, updated: 3 });
+
+      const { items, total } = await listProperties(tokens.pinos);
+      expect(total).toBe(3);
+      expect(items.map(({ tower, unit }) => `${tower}-${unit}`)).toEqual([
+        '1-101',
+        '1-102',
+        'TORRE 2-201',
+      ]);
+      expect(items[0]).toMatchObject({ coefficient: 0.55, status: 'PENDING' });
+
+      const { body: summary } = await http()
+        .get(`${API}/tenant/properties/summary`)
+        .set(bearer(tokens.pinos))
+        .expect(200);
+      expect(summary).toEqual({
+        total: 3,
+        coefficientTotal: 2.3,
+        confirmed: 0,
+        pending: 3,
+        withoutOwners: 3,
+      });
+    });
+
+    it('un CSV con errores no guarda nada y devuelve los errores por fila', async () => {
+      const { body } = await importCsv(
+        'properties/import',
+        tokens.pinos,
+        'torre;apartamento;coeficiente\n3;301;0,4\n3;302;-1\n',
+        'inmuebles.csv',
+      ).expect(400);
+
+      expect(body.message).toEqual([
+        'El archivo tiene 1 error; no se guardó ningún registro.',
+        'Fila 3, «coeficiente»: El coeficiente debe ser mayor que 0.',
+      ]);
+      expect((await listProperties(tokens.pinos)).total).toBe(3);
+    });
+
+    it('rechaza archivos que no son CSV', async () => {
+      await http()
+        .post(`${API}/tenant/properties/import`)
+        .set(bearer(tokens.pinos))
+        .attach('file', Buffer.from('torre;apartamento'), {
+          filename: 'inmuebles.xlsx',
+          contentType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        })
+        .expect(400);
+    });
+
+    it('el alta manual rechaza un inmueble repetido', async () => {
+      await http()
+        .post(`${API}/tenant/properties`)
+        .set(bearer(tokens.pinos))
+        .send({ tower: ' torre  2 ', unit: '201', coefficient: '0,3' })
+        .expect(409);
+    });
+
+    it('cada conjunto ve solo sus inmuebles', async () => {
+      expect((await listProperties(tokens.robles)).total).toBe(0);
+      const property = await propertyByUnit('101');
+      await http()
+        .get(`${API}/tenant/properties/${property.id}`)
+        .set(bearer(tokens.robles))
+        .expect(404);
+    });
+  });
+
+  describe('censo', () => {
+    it('la carga masiva registra a las personas pendientes con su rol', async () => {
+      const { body } = await importCsv(
+        'census/import',
+        tokens.pinos,
+        CENSUS_CSV,
+        'censo.csv',
+      ).expect(200);
+      expect(body).toEqual({ created: 3, updated: 0 });
+
+      const leased = await propertyByUnit('102');
+      expect(leased).toMatchObject({ occupancy: 'LEASED', status: 'PENDING' });
+      expect(leased.occupants).toEqual([
+        expect.objectContaining({
+          relation: 'OWNER',
+          status: 'PENDING',
+          email: 'ana@censo.test',
+        }),
+        expect.objectContaining({
+          relation: 'LESSEE',
+          status: 'PENDING',
+          email: 'luis@censo.test',
+        }),
+      ]);
+      expect((await propertyByUnit('101')).occupancy).toBe('OWNER_OCCUPIED');
+
+      const ana = await dataSource
+        .getRepository(User)
+        .findOneByOrFail({ email: 'ana@censo.test' });
+      expect(ana.status).toBe(UserStatus.PendingActivation);
+      expect(ana.passwordHash).toBeNull();
+      const membership = await dataSource
+        .getRepository(Membership)
+        .findOneOrFail({
+          where: { userId: ana.id },
+          relations: { roles: true },
+        });
+      expect(membership).toMatchObject({
+        status: MembershipStatus.Pending,
+        firstName: 'Ana',
+        documentType: 'CC',
+        documentNumber: '1023456',
+      });
+      expect(membership.roles?.map(({ role }) => role)).toEqual([
+        MembershipRoleName.Propietario,
+      ]);
+
+      const again = await importCsv(
+        'census/import',
+        tokens.pinos,
+        CENSUS_CSV,
+        'censo.csv',
+      ).expect(200);
+      expect(again.body).toEqual({ created: 0, updated: 3 });
+    });
+
+    it('una persona del censo no puede iniciar sesión hasta confirmar', async () => {
+      await http()
+        .post(`${API}/auth/login/resident`)
+        .send({ email: 'ana@censo.test', password: 'cualquier-clave-1' })
+        .expect(401);
+    });
+
+    it('valida el censo contra los inmuebles del conjunto', async () => {
+      const { body } = await importCsv(
+        'census/import',
+        tokens.pinos,
+        'torre;apartamento;relacion;nombres;apellidos;correo\n9;901;propietario;Eva;Ruiz;eva@censo.test\n',
+        'censo.csv',
+      ).expect(400);
+      expect(body.message[1]).toBe(
+        'Fila 2, «apartamento»: El inmueble 9 - 901 no existe; regístralo primero en Inmuebles.',
+      );
+    });
+
+    it('busca en el censo por nombre o apartamento', async () => {
+      const { body } = await http()
+        .get(`${API}/tenant/census?search=gómez`)
+        .set(bearer(tokens.pinos))
+        .expect(200);
+      expect(body.total).toBe(1);
+      expect(body.items[0]).toMatchObject({
+        firstName: 'Luis',
+        property: { tower: '1', unit: '102' },
+      });
+    });
+
+    it('no elimina un inmueble con personas ni registra arrendatarios en uno no arrendado', async () => {
+      const ownerOccupied = await propertyByUnit('101');
+      await http()
+        .delete(`${API}/tenant/properties/${ownerOccupied.id}`)
+        .set(bearer(tokens.pinos))
+        .expect(409);
+      await http()
+        .post(`${API}/tenant/properties/${ownerOccupied.id}/occupants`)
+        .set(bearer(tokens.pinos))
+        .send({
+          email: 'otro@censo.test',
+          relation: 'LESSEE',
+          firstName: 'Otro',
+          lastName: 'Más',
+        })
+        .expect(409);
+    });
+
+    it('retirar al único arrendatario le quita el rol y su membresía pendiente', async () => {
+      const leased = await propertyByUnit('102');
+      const lessee = leased.occupants.find(
+        ({ relation }) => relation === 'LESSEE',
+      );
+      await http()
+        .delete(`${API}/tenant/occupants/${lessee?.id}`)
+        .set(bearer(tokens.pinos))
+        .expect(204);
+
+      const luis = await dataSource
+        .getRepository(User)
+        .findOneByOrFail({ email: 'luis@censo.test' });
+      expect(
+        await dataSource.getRepository(Membership).countBy({ userId: luis.id }),
+      ).toBe(0);
+
+      await http()
+        .patch(`${API}/tenant/properties/${leased.id}`)
+        .set(bearer(tokens.pinos))
+        .send({
+          tower: '1',
+          unit: '102',
+          coefficient: 0.75,
+          occupancy: 'VACANT',
+        })
+        .expect(200);
+    });
+
+    it('el alta manual registra a un propietario y luego se editan sus datos', async () => {
+      const property = await propertyByUnit('201');
+      const { body: created } = await http()
+        .post(`${API}/tenant/properties/${property.id}/occupants`)
+        .set(bearer(tokens.pinos))
+        .send({
+          email: 'Marta@Censo.test',
+          relation: 'OWNER',
+          firstName: 'Marta',
+          lastName: 'Ríos',
+        })
+        .expect(201);
+      expect(created).toMatchObject({
+        email: 'marta@censo.test',
+        status: 'PENDING',
+      });
+
+      await http()
+        .post(`${API}/tenant/properties/${property.id}/occupants`)
+        .set(bearer(tokens.pinos))
+        .send({
+          email: 'marta@censo.test',
+          relation: 'OWNER',
+          firstName: 'M',
+          lastName: 'R',
+        })
+        .expect(409);
+
+      const { body: updated } = await http()
+        .patch(`${API}/tenant/occupants/${created.id}`)
+        .set(bearer(tokens.pinos))
+        .send({
+          firstName: 'Marta Lucía',
+          lastName: 'Ríos',
+          phone: '3009998877',
+        })
+        .expect(200);
+      expect(updated).toMatchObject({
+        firstName: 'Marta Lucía',
+        phone: '3009998877',
+      });
+    });
+  });
+});

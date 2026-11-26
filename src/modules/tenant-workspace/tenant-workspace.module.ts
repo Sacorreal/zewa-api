@@ -1,12 +1,11 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ClientLogoStorage } from '../admin-clients/client-logo';
 import { Tenant } from '../tenants/entities/tenant.entity';
+import { TenantsModule } from '../tenants/tenants.module';
 import { TenantWorkspaceController } from './tenant-workspace.controller';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Tenant])],
+  imports: [TypeOrmModule.forFeature([Tenant]), TenantsModule],
   controllers: [TenantWorkspaceController],
-  providers: [ClientLogoStorage],
 })
 export class TenantWorkspaceModule {}
