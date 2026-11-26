@@ -17,6 +17,20 @@ type ConnectionOptions = Pick<
 >;
 
 const DEFAULT_DB_PORT = 5432;
+
+/**
+ * Cada conexión nueva resuelve el host por DNS. Con los valores por defecto de
+ * `pg` (cierra las ociosas a los 10 s) casi toda petición tras una pausa abre
+ * una conexión y depende de esa resolución; un fallo transitorio (ENOTFOUND)
+ * tumbaba la petición. Se conserva una conexión viva con keepalive TCP.
+ */
+const POOL_OPTIONS = {
+  min: 1,
+  idleTimeoutMillis: 5 * 60_000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 30_000,
+  connectionTimeoutMillis: 10_000,
+};
 const MIGRATIONS_GLOB = join(__dirname, '../../../migrations/*.{ts,js}');
 
 const localConnection = (read: EnvReader): ConnectionOptions => ({
@@ -73,6 +87,7 @@ export function buildDatabaseOptions(
     // gen_random_uuid() es nativo desde PostgreSQL 13: no requiere extensiones.
     uuidExtension: 'pgcrypto',
     installExtensions: false,
+    extra: POOL_OPTIONS,
     ...CONNECTION_BY_ENV[nodeEnv](read),
   };
 }

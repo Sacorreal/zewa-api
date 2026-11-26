@@ -31,6 +31,11 @@ describe('buildDatabaseOptions', () => {
     expect(options.migrationsRun).toBeUndefined();
   });
 
+  it('mantiene una conexión viva para no depender del DNS en cada petición', () => {
+    const options = buildDatabaseOptions(readerFrom(LOCAL_ENV));
+    expect(options.extra).toMatchObject({ min: 1, keepAlive: true });
+  });
+
   it('respeta DB_PORT cuando se define', () => {
     const options = buildDatabaseOptions(
       readerFrom({ ...LOCAL_ENV, DB_PORT: '5433' }),
