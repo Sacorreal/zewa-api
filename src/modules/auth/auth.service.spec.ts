@@ -18,6 +18,7 @@ import { AuthScope } from './auth-scope';
 import type { AuthSessionsService } from './auth-sessions.service';
 import type { AuthOptions } from './auth.config';
 import { AuthService } from './auth.service';
+import { CredentialsVerifier } from './credentials-verifier';
 import type { AuthPrincipal } from './auth.types';
 import type { TenantAccessService } from './tenant-access.service';
 
@@ -59,9 +60,12 @@ describe('AuthService', () => {
     {} as MembershipsService,
     sessions as unknown as AuthSessionsService,
     tenantAccess as unknown as TenantAccessService,
-    hasher as unknown as PasswordHasher,
+    new CredentialsVerifier(
+      users as unknown as UsersService,
+      hasher as unknown as PasswordHasher,
+      OPTIONS,
+    ),
     audit as unknown as AuditService,
-    OPTIONS,
   );
 
   beforeEach(() => {

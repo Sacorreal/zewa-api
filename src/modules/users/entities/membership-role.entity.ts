@@ -12,7 +12,15 @@ import type { Membership } from './membership.entity';
 /** Roles funcionales dentro de un tenant. SUPERADMIN no pertenece aquí. */
 export enum MembershipRoleName {
   Administrador = 'ADMINISTRADOR',
+  Residente = 'RESIDENTE',
+  Propietario = 'PROPIETARIO',
 }
+
+/** Roles con los que se ingresa por el acceso de residentes y propietarios. */
+export const RESIDENT_ROLES: readonly MembershipRoleName[] = [
+  MembershipRoleName.Residente,
+  MembershipRoleName.Propietario,
+];
 
 @Entity('membership_roles')
 @Unique('UQ_membership_roles_membership_role', ['membershipId', 'role'])

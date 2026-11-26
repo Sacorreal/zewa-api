@@ -19,11 +19,21 @@ import {
   Public,
   RequireScope,
 } from './decorators/auth.decorators';
-import { LoginDto, RefreshDto, SelectTenantDto } from './dto/auth.dto';
+import {
+  AdministratorLoginDto,
+  LoginDto,
+  RefreshDto,
+  ResidentLoginDto,
+  SelectTenantDto,
+} from './dto/auth.dto';
+import { TenantLoginService } from './tenant-login.service';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly tenantLogin: TenantLoginService,
+  ) {}
 
   @Public()
   @RateLimit('login')
@@ -31,6 +41,28 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   login(@Body() { email, password }: LoginDto, @ReqMeta() meta: RequestMeta) {
     return this.auth.login(email, password, meta);
+  }
+
+  @Public()
+  @RateLimit('login')
+  @Post('login/administrator')
+  @HttpCode(HttpStatus.OK)
+  loginAsAdministrator(
+    @Body() { nit, password }: AdministratorLoginDto,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.tenantLogin.loginAsAdministrator(nit, password, meta);
+  }
+
+  @Public()
+  @RateLimit('login')
+  @Post('login/resident')
+  @HttpCode(HttpStatus.OK)
+  loginAsResident(
+    @Body() { email, password }: ResidentLoginDto,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.tenantLogin.loginAsResident(email, password, meta);
   }
 
   @Public()

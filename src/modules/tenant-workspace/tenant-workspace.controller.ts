@@ -1,6 +1,7 @@
 import { Controller, Get } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { ClientLogoStorage } from '../admin-clients/client-logo';
 import { AuthScope } from '../auth/auth-scope';
 import type { TenantContext } from '../auth/auth.types';
 import {
@@ -19,6 +20,7 @@ import { Tenant } from '../tenants/entities/tenant.entity';
 export class TenantWorkspaceController {
   constructor(
     @InjectRepository(Tenant) private readonly tenants: Repository<Tenant>,
+    private readonly logos: ClientLogoStorage,
   ) {}
 
   @Get('current')
@@ -29,6 +31,7 @@ export class TenantWorkspaceController {
       name: tenant.name,
       taxId: tenant.taxId,
       status: tenant.status,
+      logoUrl: await this.logos.urlFor(tenant.id, tenant.logoKey),
       roles: context.roles,
     };
   }

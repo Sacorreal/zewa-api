@@ -1,34 +1,22 @@
 import {
   ForbiddenException,
-  HttpException,
-  HttpStatus,
-  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { RequestMeta } from '../../shared/http/request-meta.decorator';
-import { PasswordHasher } from '../../shared/security/password-hasher';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
 import { AuditService } from '../audit/audit.service';
 import { MembershipStatus } from '../users/entities/membership.entity';
-import { PlatformRole, User, UserStatus } from '../users/entities/user.entity';
+import { PlatformRole, User } from '../users/entities/user.entity';
 import { MembershipsService } from '../users/memberships.service';
 import { UsersService } from '../users/users.service';
 import { AuthScope } from './auth-scope';
 import { AuthSessionsService } from './auth-sessions.service';
-import { AUTH_OPTIONS, type AuthOptions } from './auth.config';
+import { INVALID_EMAIL_CREDENTIALS } from './auth.messages';
 import type { AuthPrincipal, IssuedTokens } from './auth.types';
+import { CredentialsVerifier } from './credentials-verifier';
+import { type LoginResult, toSessionUserView } from './session-user.view';
 import { TenantAccessService } from './tenant-access.service';
-
-const INVALID_CREDENTIALS_MESSAGE = 'Correo o contraseña incorrectos.';
-const LOCKED_MESSAGE =
-  'Demasiados intentos fallidos. Intenta de nuevo más tarde.';
-
-export interface SessionUserView {
-  id: string;
-  email: string;
-  platformRole: PlatformRole | null;
-}
 
 export interface MembershipView {
   tenantId: string;
@@ -38,11 +26,6 @@ export interface MembershipView {
   roles: string[];
 }
 
-export interface LoginResult {
-  tokens: IssuedTokens;
-  user: SessionUserView;
-}
-
 @Injectable()
 export class AuthService {
   constructor(
@@ -50,9 +33,8 @@ export class AuthService {
     private readonly memberships: MembershipsService,
     private readonly sessions: AuthSessionsService,
     private readonly tenantAccess: TenantAccessService,
-    private readonly passwordHasher: PasswordHasher,
+    private readonly credentials: CredentialsVerifier,
     private readonly audit: AuditService,
-    @Inject(AUTH_OPTIONS) private readonly options: AuthOptions,
   ) {}
 
   /**
@@ -64,21 +46,15 @@ export class AuthService {
     password: string,
     meta: RequestMeta,
   ): Promise<LoginResult> {
-    const user = await this.users.findByEmail(email);
-    if (user?.lockedUntil && user.lockedUntil > new Date()) {
-      throw new HttpException(LOCKED_MESSAGE, HttpStatus.TOO_MANY_REQUESTS);
+    const candidate = await this.users.findByEmail(email);
+    const user = await this.credentials.verify(candidate, password);
+    if (!user) {
+      if (candidate && this.isSuperAdmin(candidate)) {
+        await this.auditGlobalLogin(AuditAction.LoginFailed, candidate, meta);
+      }
+      throw new UnauthorizedException(INVALID_EMAIL_CREDENTIALS);
     }
 
-    const passwordMatches = await this.passwordHasher.verify(
-      password,
-      user?.passwordHash,
-    );
-    if (!user || !passwordMatches || user.status !== UserStatus.Active) {
-      await this.handleFailedLogin(user, meta);
-      throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
-    }
-
-    await this.users.resetFailedLogins(user);
     const scope = this.isSuperAdmin(user)
       ? AuthScope.Global
       : AuthScope.Account;
@@ -92,7 +68,7 @@ export class AuthService {
       tenantId: null,
       meta,
     });
-    return { tokens, user: this.toUserView(user) };
+    return { tokens, user: toSessionUserView(user) };
   }
 
   refresh(refreshToken: string, meta: RequestMeta): Promise<IssuedTokens> {
@@ -151,21 +127,6 @@ export class AuthService {
     };
   }
 
-  private async handleFailedLogin(
-    user: User | null,
-    meta: RequestMeta,
-  ): Promise<void> {
-    if (!user) return;
-    await this.users.registerFailedLogin(
-      user,
-      this.options.maxFailedLogins,
-      this.options.lockoutMinutes,
-    );
-    if (this.isSuperAdmin(user)) {
-      await this.auditGlobalLogin(AuditAction.LoginFailed, user, meta);
-    }
-  }
-
   private auditGlobalLogin(
     action: AuditAction,
     user: User,
@@ -182,9 +143,5 @@ export class AuthService {
 
   private isSuperAdmin(user: User): boolean {
     return user.platformRole === PlatformRole.SuperAdmin;
-  }
-
-  private toUserView(user: User): SessionUserView {
-    return { id: user.id, email: user.email, platformRole: user.platformRole };
   }
 }

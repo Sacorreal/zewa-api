@@ -14,10 +14,12 @@ import {
 } from './auth.config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { CredentialsVerifier } from './credentials-verifier';
 import { AuthSession } from './entities/auth-session.entity';
 import { AccessTokenGuard } from './guards/access-token.guard';
 import { ScopeGuard } from './guards/scope.guard';
 import { TenantAccessService } from './tenant-access.service';
+import { TenantLoginService } from './tenant-login.service';
 
 const JWT_ALGORITHM = 'HS256';
 
@@ -56,7 +58,9 @@ const authOptionsProvider: Provider = {
     authOptionsProvider,
     AuthSessionsService,
     AuthService,
+    CredentialsVerifier,
     TenantAccessService,
+    TenantLoginService,
     { provide: APP_GUARD, useClass: AccessTokenGuard },
     { provide: APP_GUARD, useClass: ScopeGuard },
   ],

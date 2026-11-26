@@ -1,12 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
 import { TenantStatus } from '../tenants/entities/tenant.entity';
 import {
   MembershipRole,
   MembershipRoleName,
 } from './entities/membership-role.entity';
 import { Membership, MembershipStatus } from './entities/membership.entity';
+
+/** Criterio de operabilidad: membresía y tenant activos. */
+const OPERABLE = {
+  status: MembershipStatus.Active,
+  tenant: { status: TenantStatus.Active },
+} as const;
 
 @Injectable()
 export class MembershipsService {
@@ -45,13 +51,36 @@ export class MembershipsService {
   /** Única fuente de autorización operativa: membresía y tenant activos. */
   findOperable(userId: string, tenantId: string): Promise<Membership | null> {
     return this.memberships.findOne({
-      where: {
-        userId,
-        tenantId,
-        status: MembershipStatus.Active,
-        tenant: { status: TenantStatus.Active },
-      },
+      where: { userId, tenantId, ...OPERABLE },
       relations: { tenant: true, roles: true },
+    });
+  }
+
+  /** Membresías operables con el rol dado en el tenant de ese NIT normalizado. */
+  findOperableByTenantTaxId(
+    taxId: string,
+    role: MembershipRoleName,
+  ): Promise<Membership[]> {
+    return this.memberships.find({
+      where: {
+        ...OPERABLE,
+        tenant: { ...OPERABLE.tenant, taxId },
+        roles: { role },
+      },
+      relations: { user: true, tenant: true, roles: true },
+      order: { createdAt: 'ASC' },
+    });
+  }
+
+  /** Membresías operables del usuario con alguno de los roles dados. */
+  findOperableForUserWithRoles(
+    userId: string,
+    roles: readonly MembershipRoleName[],
+  ): Promise<Membership[]> {
+    return this.memberships.find({
+      where: { userId, ...OPERABLE, roles: { role: In([...roles]) } },
+      relations: { tenant: true, roles: true },
+      order: { createdAt: 'ASC' },
     });
   }
 
