@@ -381,25 +381,34 @@ describe('Administración global de clientes (e2e)', () => {
       ).expect(201);
       const id = body.client.id as string;
 
+      // Se registran en la misma transacción (mismo `created_at`): el orden no es parte del contrato.
       const rows = await documentRows(id);
-      expect(rows.map(({ name, file_name }) => [name, file_name])).toEqual([
-        [REGULATION.title, REGULATION.name],
-        [HANDBOOK.title, HANDBOOK.name],
-      ]);
+      expect(rows.map(({ name, file_name }) => [name, file_name])).toEqual(
+        expect.arrayContaining([
+          [REGULATION.title, REGULATION.name],
+          [HANDBOOK.title, HANDBOOK.name],
+        ]),
+      );
+      expect(rows).toHaveLength(2);
       for (const { storage_key: key } of rows) {
         expect(key.startsWith(`tenants/${id}/documents/`)).toBe(true);
         expect(storage.objects.get(key)?.visibility).toBe('private');
       }
 
       const detail = await clientDetail(id).expect(200);
-      expect(detail.body.documents).toHaveLength(2);
-      expect(detail.body.documents[1]).toMatchObject({
-        name: HANDBOOK.title,
-        fileName: HANDBOOK.name,
-        contentType: HANDBOOK.type,
-        sizeBytes: HANDBOOK.bytes.length,
-      });
-      expect(detail.body.documents[0].url).toMatch(/^https:\/\/signed\.test\//);
+      const documents = detail.body.documents as Array<{ url: string }>;
+      expect(documents).toHaveLength(2);
+      expect(documents).toContainEqual(
+        expect.objectContaining({
+          name: HANDBOOK.title,
+          fileName: HANDBOOK.name,
+          contentType: HANDBOOK.type,
+          sizeBytes: HANDBOOK.bytes.length,
+        }),
+      );
+      for (const { url } of documents) {
+        expect(url).toMatch(/^https:\/\/signed\.test\//);
+      }
     });
 
     it('son opcionales: sin archivos el detalle no tiene documentos', async () => {
@@ -482,6 +491,63 @@ describe('Administración global de clientes (e2e)', () => {
           'TENANT_DOCUMENT_REMOVED',
         ]),
       );
+    });
+
+    it('el SUPERADMIN los lista y edita (renombrar y reemplazar el archivo)', async () => {
+      const { body } = await createClient(
+        {
+          name: 'Conjunto Edición Documentos',
+          taxId: '900500009-6',
+          administratorEmail: 'ediciondocs@conjunto.test',
+        },
+        { documents: [REGULATION] },
+      ).expect(201);
+      const id = body.client.id as string;
+      const documentsPath = `${API}/admin/clients/${id}/documents`;
+
+      const listed = await http()
+        .get(documentsPath)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .expect(200);
+      const [document] = listed.body as Array<{ id: string; name: string }>;
+      expect(document.name).toBe(REGULATION.title);
+      const [{ storage_key: previousKey }] = await documentRows(id);
+
+      const edited = await http()
+        .patch(`${documentsPath}/${document.id}`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .field('name', 'Reglamento PH actualizado')
+        .attach('file', HANDBOOK.bytes, {
+          filename: HANDBOOK.name,
+          contentType: HANDBOOK.type,
+        })
+        .expect(200);
+      expect(edited.body).toMatchObject({
+        id: document.id,
+        name: 'Reglamento PH actualizado',
+        fileName: HANDBOOK.name,
+        contentType: HANDBOOK.type,
+        sizeBytes: HANDBOOK.bytes.length,
+      });
+
+      const [row] = await documentRows(id);
+      expect(row.storage_key).not.toBe(previousKey);
+      expect(row.storage_key.startsWith(`tenants/${id}/documents/`)).toBe(true);
+      expect(storage.objects.has(previousKey)).toBe(false);
+      expect(storage.objects.has(row.storage_key)).toBe(true);
+
+      const [audit] = await dataSource.query<
+        Array<{ previous_values: object; new_values: object }>
+      >(
+        `SELECT previous_values, new_values FROM audit_logs WHERE action = 'TENANT_DOCUMENT_UPDATED' AND entity_id = $1`,
+        [document.id],
+      );
+      expect(audit.previous_values).toMatchObject({ name: REGULATION.title });
+      expect(audit.new_values).toMatchObject({
+        name: 'Reglamento PH actualizado',
+        fileName: HANDBOOK.name,
+      });
+      expect(JSON.stringify(audit)).not.toContain('tenants/');
     });
 
     it('no elimina documentos de otro cliente', async () => {

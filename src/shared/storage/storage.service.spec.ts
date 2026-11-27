@@ -1,5 +1,6 @@
 import { StorageProvider } from './contracts/storage-provider';
 import type { PutObjectInput, StorageOptions } from './contracts/storage.types';
+import { StorageKeyError } from './storage.errors';
 import { StorageService } from './storage.service';
 
 const TENANT_ID = '3f1c2a4e-8b7d-4c1a-9e2f-0a1b2c3d4e5f';
@@ -31,6 +32,28 @@ class FakeStorageProvider extends StorageProvider {
 
   getPublicUrl(key: string): string {
     return `${PUBLIC_BASE_URL}/${key}`;
+  }
+
+  getSignedUploadUrl(key: string, contentType: string): Promise<string> {
+    return Promise.resolve(`https://upload/${key}?type=${contentType}`);
+  }
+
+  headObject(
+    key: string,
+  ): Promise<{ size: number; contentType: string } | null> {
+    const object = this.objects.get(key);
+    return Promise.resolve(
+      object
+        ? { size: object.body.length, contentType: object.contentType }
+        : null,
+    );
+  }
+
+  getObject(key: string): Promise<Buffer> {
+    const object = this.objects.get(key);
+    return object
+      ? Promise.resolve(object.body)
+      : Promise.reject(new Error('no existe'));
   }
 }
 
@@ -191,6 +214,43 @@ describe('StorageService', () => {
           () => Promise.reject(new Error('falló')),
         ),
       ).rejects.toThrow('falló');
+    });
+  });
+
+  describe('subida directa', () => {
+    it('reserva una key del tenant y firma el PUT con el tipo de contenido', async () => {
+      const target = await service.createUploadTarget({
+        tenantId: TENANT_ID,
+        category: 'assemblies',
+        fileName: 'Acta Final.pdf',
+        contentType: 'application/pdf',
+      });
+
+      expect(target.key).toMatch(
+        new RegExp(
+          `^tenants/${TENANT_ID}/assemblies/[0-9a-f-]{36}-acta-final\\.pdf$`,
+        ),
+      );
+      expect(target.uploadUrl).toBe(
+        `https://upload/${target.key}?type=application/pdf`,
+      );
+    });
+
+    it('stat y read operan solo sobre keys del tenant', async () => {
+      const key = `tenants/${OTHER_TENANT_ID}/assemblies/x.pdf`;
+
+      await expect(service.stat(TENANT_ID, key)).rejects.toThrow(
+        StorageKeyError,
+      );
+      await expect(service.read(TENANT_ID, key)).rejects.toThrow(
+        StorageKeyError,
+      );
+    });
+
+    it('stat devuelve null si el cliente no subió el archivo', async () => {
+      await expect(
+        service.stat(TENANT_ID, `tenants/${TENANT_ID}/assemblies/x.pdf`),
+      ).resolves.toBeNull();
     });
   });
 });

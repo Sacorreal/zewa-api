@@ -28,12 +28,14 @@ import {
   LogoUpload,
   type ValidatedLogo,
 } from '../tenants/tenant-logo';
-import { AddTenantDocumentDto } from '../tenants/dto/add-tenant-document.dto';
+import { AddContextDocumentDto } from '../context-documents/dto/add-context-document.dto';
 import {
   DocumentFilePipe,
   DocumentUpload,
+  OptionalDocumentFilePipe,
   type ValidatedDocumentFile,
-} from '../tenants/tenant-document-file';
+} from '../context-documents/document-file';
+import { UpdateContextDocumentDto } from '../context-documents/dto/update-context-document.dto';
 import { AdminClientsQueryService } from './admin-clients-query.service';
 import { AdminClientsService } from './admin-clients.service';
 import {
@@ -95,17 +97,43 @@ export class AdminClientsController {
     return this.clients.update(id, dto, logo, actor, meta);
   }
 
+  @Get(':id/documents')
+  listDocuments(@Param('id', ParseUUIDPipe) id: string) {
+    return this.clients.listDocuments(id);
+  }
+
   /** Agrega un documento de contexto (cualquier formato) con su nombre. */
   @Post(':id/documents')
   @DocumentUpload()
   addDocument(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() { name }: AddTenantDocumentDto,
+    @Body() { name }: AddContextDocumentDto,
     @UploadedFile(DocumentFilePipe) file: ValidatedDocumentFile,
     @CurrentPrincipal() actor: AuthPrincipal,
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.clients.addDocument(id, { ...file, name }, actor, meta);
+  }
+
+  /** Renombra y/o reemplaza el archivo (`file` opcional). */
+  @Patch(':id/documents/:documentId')
+  @DocumentUpload()
+  updateDocument(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('documentId', ParseUUIDPipe) documentId: string,
+    @Body() { name }: UpdateContextDocumentDto,
+    @UploadedFile(OptionalDocumentFilePipe)
+    file: ValidatedDocumentFile | undefined,
+    @CurrentPrincipal() actor: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.clients.updateDocument(
+      id,
+      documentId,
+      { name, file },
+      actor,
+      meta,
+    );
   }
 
   @Delete(':id/documents/:documentId')

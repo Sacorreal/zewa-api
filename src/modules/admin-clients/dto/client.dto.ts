@@ -18,12 +18,12 @@ import {
 } from '../../../shared/http/transforms';
 import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
 import { IsColombianNit } from '../../../shared/http/validators/is-colombian-nit.validator';
-import { TENANT_DOCUMENT_LIMITS } from '../../tenants/entities/tenant-document.entity';
+import { CONTEXT_DOCUMENT_LIMITS } from '../../context-documents/context-document';
 import {
   TENANT_PROFILE_LIMITS,
   TenantStatus,
 } from '../../tenants/entities/tenant.entity';
-import { MAX_DOCUMENTS_PER_UPLOAD } from '../../tenants/tenant-document-file';
+import { MAX_DOCUMENTS_PER_UPLOAD } from '../../context-documents/document-file';
 
 export const CLIENT_NAME_MAX_LENGTH = TENANT_PROFILE_LIMITS.name;
 const TAX_ID_MAX_LENGTH = 30;
@@ -59,9 +59,9 @@ export class CreateClientDto {
   })
   @IsString({ each: true })
   @IsNotEmpty({ each: true, message: 'Indica el nombre de cada documento.' })
-  @MaxLength(TENANT_DOCUMENT_LIMITS.name, {
+  @MaxLength(CONTEXT_DOCUMENT_LIMITS.name, {
     each: true,
-    message: `El nombre del documento no puede superar ${TENANT_DOCUMENT_LIMITS.name} caracteres.`,
+    message: `El nombre del documento no puede superar ${CONTEXT_DOCUMENT_LIMITS.name} caracteres.`,
   })
   documentNames?: string[];
 }

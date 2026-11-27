@@ -32,7 +32,8 @@ import { TenantLogoStorage, type ValidatedLogo } from '../tenants/tenant-logo';
 import {
   nameDocuments,
   type NamedDocument,
-} from '../tenants/tenant-document-file';
+} from '../context-documents/document-file';
+import type { ContextDocumentChanges } from '../context-documents/context-document';
 import {
   TenantProfileService,
   type TenantProfileFields,
@@ -139,6 +140,27 @@ export class AdminClientsService {
   ): Promise<TenantDocumentView> {
     const tenant = await this.queries.findTenantOrFail(id);
     return this.documents.add(tenant.id, document, auditActorOf(actor, meta));
+  }
+
+  async listDocuments(id: string): Promise<TenantDocumentView[]> {
+    const tenant = await this.queries.findTenantOrFail(id);
+    return this.documents.listViews(tenant.id);
+  }
+
+  async updateDocument(
+    id: string,
+    documentId: string,
+    changes: ContextDocumentChanges,
+    actor: AuthPrincipal,
+    meta: RequestMeta,
+  ): Promise<TenantDocumentView> {
+    const tenant = await this.queries.findTenantOrFail(id);
+    return this.documents.update(
+      tenant.id,
+      documentId,
+      changes,
+      auditActorOf(actor, meta),
+    );
   }
 
   async removeDocument(
@@ -309,7 +331,12 @@ export class AdminClientsService {
       }),
     );
 
-    await this.documents.registerAll(params.documents, actor.userId, manager);
+    await this.documents.registerAll(
+      params.tenantId,
+      params.documents,
+      actor.userId,
+      manager,
+    );
 
     const administrator = await this.users.findOrCreatePending(
       params.email,

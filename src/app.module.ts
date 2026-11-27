@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AiContextModule } from './modules/ai-context/ai-context.module';
+import { AssembliesModule } from './modules/assemblies/assemblies.module';
 import { AdminClientsModule } from './modules/admin-clients/admin-clients.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { InvitationsModule } from './modules/invitations/invitations.module';
@@ -30,6 +32,8 @@ import { StorageDevModule, StorageModule } from './shared/storage';
     TenantWorkspaceModule,
     PropertiesModule,
     CensusModule,
+    AssembliesModule,
+    AiContextModule,
   ],
   controllers: [AppController],
   providers: [AppService],

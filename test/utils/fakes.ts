@@ -3,7 +3,10 @@ import type {
   EmailMessage,
 } from '../../src/shared/notifications/email/contracts/email.types';
 import { EmailProvider } from '../../src/shared/notifications/email/contracts/email-provider';
-import type { PutObjectInput } from '../../src/shared/storage/contracts/storage.types';
+import type {
+  ObjectMetadata,
+  PutObjectInput,
+} from '../../src/shared/storage/contracts/storage.types';
 import { StorageProvider } from '../../src/shared/storage/contracts/storage-provider';
 
 /** Storage en memoria: evita depender de DigitalOcean Spaces en las pruebas. */
@@ -30,6 +33,31 @@ export class InMemoryStorageProvider extends StorageProvider {
 
   getPublicUrl(key: string): string {
     return `https://cdn.test/${key}`;
+  }
+
+  getSignedUploadUrl(key: string): Promise<string> {
+    return Promise.resolve(`https://upload.test/${key}`);
+  }
+
+  headObject(key: string): Promise<ObjectMetadata | null> {
+    const object = this.objects.get(key);
+    return Promise.resolve(
+      object
+        ? { size: object.body.length, contentType: object.contentType }
+        : null,
+    );
+  }
+
+  getObject(key: string): Promise<Buffer> {
+    const object = this.objects.get(key);
+    if (!object) return Promise.reject(new Error(`No existe ${key}`));
+    return Promise.resolve(object.body);
+  }
+
+  /** Simula el `PUT` que el navegador hace con la URL prefirmada. */
+  putDirect(uploadUrl: string, body: Buffer, contentType: string): void {
+    const key = uploadUrl.replace('https://upload.test/', '');
+    this.objects.set(key, { key, body, contentType, visibility: 'private' });
   }
 }
 

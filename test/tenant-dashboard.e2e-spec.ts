@@ -217,6 +217,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       ['get', '/tenant/census'],
       ['get', '/tenant/census/import-template'],
       ['get', '/tenant/documents'],
+      ['get', '/tenant/platform-documents'],
     ] as const)('un residente recibe 403 en %s %s', async (method, path) => {
       await http()
         [method](`${API}${path}`)
@@ -297,6 +298,42 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         .expect(403);
     });
 
+    it('el administrador renombra y reemplaza el archivo de un documento', async () => {
+      const [document] = await listDocuments(tokens.pinos);
+      const editDocument = (token: string) =>
+        http()
+          .patch(`${API}/tenant/documents/${document.id}`)
+          .set(bearer(token));
+
+      const renamed = await editDocument(tokens.pinos)
+        .field('name', 'Manual de convivencia 2026')
+        .expect(200);
+      expect(renamed.body).toMatchObject({
+        id: document.id,
+        name: 'Manual de convivencia 2026',
+        fileName: 'manual.txt',
+      });
+
+      const replaced = await editDocument(tokens.pinos)
+        .attach('file', Buffer.from('%PDF-1.7 v2'), {
+          filename: 'manual-v2.pdf',
+          contentType: 'application/pdf',
+        })
+        .expect(200);
+      expect(replaced.body).toMatchObject({
+        name: 'Manual de convivencia 2026',
+        fileName: 'manual-v2.pdf',
+        contentType: 'application/pdf',
+      });
+
+      const empty = await editDocument(tokens.pinos).expect(400);
+      expect(empty.body.message).toBe(
+        'Indica el nuevo nombre o adjunta el archivo que reemplaza al actual.',
+      );
+      await editDocument(tokens.robles).field('name', 'Ajeno').expect(404);
+      await editDocument(tokens.resident).field('name', 'Intento').expect(403);
+    });
+
     it('el administrador elimina un documento y queda auditado', async () => {
       const [document] = await listDocuments(tokens.pinos);
 
@@ -312,6 +349,8 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       );
       expect(actions.map(({ action }) => action)).toEqual([
         'TENANT_DOCUMENT_ADDED',
+        'TENANT_DOCUMENT_UPDATED',
+        'TENANT_DOCUMENT_UPDATED',
         'TENANT_DOCUMENT_REMOVED',
       ]);
     });

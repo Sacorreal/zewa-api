@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { UploadedFileData } from '../../shared/http/uploaded-file';
-import { TENANT_DOCUMENT_LIMITS } from './entities/tenant-document.entity';
+import { CONTEXT_DOCUMENT_LIMITS } from './context-document';
 
 export const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 export const MAX_DOCUMENTS_PER_UPLOAD = 10;
@@ -52,7 +52,7 @@ export function validateDocumentFile(
     );
   }
   return {
-    fileName: file.originalname.slice(-TENANT_DOCUMENT_LIMITS.fileName),
+    fileName: file.originalname.slice(-CONTEXT_DOCUMENT_LIMITS.fileName),
     body: file.buffer,
     contentType: normalizeContentType(file.mimetype),
   };
@@ -94,9 +94,22 @@ export class DocumentFilePipe implements PipeTransform<
   }
 }
 
+/** Archivo opcional de una edición: si no llega, se conserva el actual. */
+@Injectable()
+export class OptionalDocumentFilePipe implements PipeTransform<
+  UploadedFileData | undefined,
+  ValidatedDocumentFile | undefined
+> {
+  transform(
+    file: UploadedFileData | undefined,
+  ): ValidatedDocumentFile | undefined {
+    return file ? validateDocumentFile(file) : undefined;
+  }
+}
+
 function normalizeContentType(mime: string): string {
   const normalized = mime.trim().toLowerCase();
   return normalized
-    ? normalized.slice(0, TENANT_DOCUMENT_LIMITS.contentType)
+    ? normalized.slice(0, CONTEXT_DOCUMENT_LIMITS.contentType)
     : FALLBACK_CONTENT_TYPE;
 }

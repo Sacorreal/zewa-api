@@ -11,6 +11,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { StorageProvider } from '../contracts/storage-provider';
 import type {
   FileVisibility,
+  ObjectMetadata,
   PutObjectInput,
   StorageOptions,
 } from '../contracts/storage.types';
@@ -78,15 +79,46 @@ export class SpacesStorageProvider extends StorageProvider {
   }
 
   async objectExists(key: string): Promise<boolean> {
+    return (await this.headObject(key)) !== null;
+  }
+
+  async headObject(key: string): Promise<ObjectMetadata | null> {
     try {
-      await this.client.send(
+      const head = await this.client.send(
         new HeadObjectCommand({ Bucket: this.options.bucket, Key: key }),
       );
-      return true;
+      return {
+        size: head.ContentLength ?? 0,
+        contentType: head.ContentType ?? null,
+      };
     } catch (error) {
-      if (isNotFound(error)) return false;
+      if (isNotFound(error)) return null;
       throw error;
     }
+  }
+
+  async getObject(key: string): Promise<Buffer> {
+    const { Body } = await this.client.send(
+      new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
+    );
+    if (!Body) throw new Error(`El objeto ${key} no tiene contenido.`);
+    return Buffer.from(await Body.transformToByteArray());
+  }
+
+  getSignedUploadUrl(
+    key: string,
+    contentType: string,
+    ttlSeconds: number,
+  ): Promise<string> {
+    return getSignedUrl(
+      this.client,
+      new PutObjectCommand({
+        Bucket: this.options.bucket,
+        Key: key,
+        ContentType: contentType,
+      }),
+      { expiresIn: ttlSeconds },
+    );
   }
 
   getSignedReadUrl(key: string, ttlSeconds: number): Promise<string> {

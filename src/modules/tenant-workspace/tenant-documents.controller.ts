@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   UploadedFile,
 } from '@nestjs/common';
@@ -23,12 +24,14 @@ import {
   RequireMembershipRole,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
-import { AddTenantDocumentDto } from '../tenants/dto/add-tenant-document.dto';
+import { AddContextDocumentDto } from '../context-documents/dto/add-context-document.dto';
 import {
   DocumentFilePipe,
   DocumentUpload,
+  OptionalDocumentFilePipe,
   type ValidatedDocumentFile,
-} from '../tenants/tenant-document-file';
+} from '../context-documents/document-file';
+import { UpdateContextDocumentDto } from '../context-documents/dto/update-context-document.dto';
 import { TenantDocumentsService } from '../tenants/tenant-documents.service';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 
@@ -51,7 +54,7 @@ export class TenantDocumentsController {
   @DocumentUpload()
   add(
     @CurrentTenant() { tenantId }: TenantContext,
-    @Body() { name }: AddTenantDocumentDto,
+    @Body() { name }: AddContextDocumentDto,
     @UploadedFile(DocumentFilePipe) file: ValidatedDocumentFile,
     @CurrentPrincipal() principal: AuthPrincipal,
     @ReqMeta() meta: RequestMeta,
@@ -59,6 +62,26 @@ export class TenantDocumentsController {
     return this.documents.add(
       tenantId,
       { ...file, name },
+      auditActorOf(principal, meta),
+    );
+  }
+
+  /** Renombra y/o reemplaza el archivo (`file` opcional). */
+  @Patch(':id')
+  @DocumentUpload()
+  update(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() { name }: UpdateContextDocumentDto,
+    @UploadedFile(OptionalDocumentFilePipe)
+    file: ValidatedDocumentFile | undefined,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.documents.update(
+      tenantId,
+      id,
+      { name, file },
       auditActorOf(principal, meta),
     );
   }

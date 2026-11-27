@@ -8,6 +8,7 @@ import {
   SpacesStorageProvider,
 } from './providers/spaces-storage.provider';
 import { buildStorageOptions } from './storage.config';
+import { PlatformStorageService } from './platform-storage.service';
 import { StorageService } from './storage.service';
 import { SPACES_CLIENT, STORAGE_OPTIONS } from './storage.tokens';
 
@@ -27,8 +28,9 @@ import { SPACES_CLIENT, STORAGE_OPTIONS } from './storage.tokens';
     },
     { provide: StorageProvider, useClass: SpacesStorageProvider },
     StorageService,
+    PlatformStorageService,
     TenantStorageListener,
   ],
-  exports: [StorageService],
+  exports: [StorageService, PlatformStorageService],
 })
 export class StorageModule {}

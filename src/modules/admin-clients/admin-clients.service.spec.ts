@@ -261,6 +261,7 @@ describe('AdminClientsService', () => {
       await service.create(DTO, NO_FILES, ACTOR, META);
 
       expect(documents.registerAll).toHaveBeenCalledWith(
+        expect.any(String),
         [],
         ACTOR.userId,
         manager,
@@ -280,6 +281,7 @@ describe('AdminClientsService', () => {
         { ...REGULATION_FILE, name: UPLOADED_REGULATION.name },
       ]);
       expect(documents.registerAll).toHaveBeenCalledWith(
+        expect.any(String),
         [UPLOADED_REGULATION],
         ACTOR.userId,
         manager,

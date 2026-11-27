@@ -5,7 +5,7 @@ import {
   MAX_DOCUMENTS_PER_UPLOAD,
   nameDocuments,
   validateDocumentFile,
-} from './tenant-document-file';
+} from './document-file';
 
 const file = (overrides: Partial<UploadedFileData> = {}): UploadedFileData => ({
   originalname: 'reglamento.docx',

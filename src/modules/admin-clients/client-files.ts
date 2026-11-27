@@ -10,7 +10,7 @@ import {
   MAX_DOCUMENTS_PER_UPLOAD,
   validateDocumentFile,
   type ValidatedDocumentFile,
-} from '../tenants/tenant-document-file';
+} from '../context-documents/document-file';
 import {
   LOGO_FIELD,
   LogoFilePipe,
