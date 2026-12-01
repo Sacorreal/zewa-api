@@ -20,20 +20,24 @@ describe('assertCanAdd', () => {
     );
   });
 
-  it('acepta varios poderes', () => {
+  it('acepta varios anexos', () => {
     expect(() =>
-      assertCanAdd(Type.Proxy, [Type.Proxy, Type.Proxy], pdf()),
+      assertCanAdd(
+        Type.Annex,
+        [Type.Annex, Type.Annex],
+        pdf({ name: 'Fotos' }),
+      ),
     ).not.toThrow();
   });
 
-  it('los poderes solo admiten PDF', () => {
+  it('el acta solo admite PDF o Word', () => {
     expect(() =>
       assertCanAdd(
-        Type.Proxy,
+        Type.Minutes,
         [],
-        pdf({ fileName: 'poder.docx', contentType: 'application/msword' }),
+        pdf({ fileName: 'acta.png', contentType: 'image/png' }),
       ),
-    ).toThrow('solo admite PDF');
+    ).toThrow('solo admite PDF o Word');
   });
 
   it('reconoce el formato por extensión si el navegador no informa el MIME', () => {
@@ -87,7 +91,7 @@ describe('assertCanAdd', () => {
 
 describe('missingRequired', () => {
   it('lista los obligatorios faltantes', () => {
-    expect(missingRequired([Type.Convocation, Type.Proxy])).toEqual([
+    expect(missingRequired([Type.Convocation, Type.Annex])).toEqual([
       'Matriz listado de asistencia',
       'Acta de asamblea',
     ]);

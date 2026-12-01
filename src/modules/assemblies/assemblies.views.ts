@@ -1,7 +1,5 @@
-import type {
-  AssemblyDocumentType,
-  AssemblyUploadStatus,
-} from './entities/assembly-document.entity';
+import type { AssemblyDocumentType } from './entities/assembly-document.entity';
+import type { AssemblyUploadStatus } from './entities/assembly-upload.entity';
 import type { AssemblyStatus, AssemblyType } from './entities/assembly.entity';
 
 export interface AssemblyView {
@@ -15,27 +13,41 @@ export interface AssemblyView {
   closedAt: Date | null;
 }
 
-export interface AssemblyDocumentView {
+/** Datos comunes de un archivo del expediente. */
+export interface UploadedFileView {
   id: string;
-  type: AssemblyDocumentType;
-  name: string;
   fileName: string;
   contentType: string;
   sizeBytes: number;
   uploadStatus: AssemblyUploadStatus;
   uploadedAt: Date;
-  /** URL prefirmada y temporal; solo para documentos verificados. */
+  /** URL prefirmada y temporal; solo para archivos verificados. */
   url: string | null;
+}
+
+export interface AssemblyDocumentView extends UploadedFileView {
+  type: AssemblyDocumentType;
+  name: string;
+}
+
+/** Poder de un inmueble; de solo lectura una vez verificado. */
+export interface AssemblyProxyView extends UploadedFileView {
+  propertyId: string;
+  tower: string;
+  unit: string;
 }
 
 export interface AssemblyDetailView extends AssemblyView {
   documents: AssemblyDocumentView[];
+  /** Ordenados por torre y apartamento. */
+  proxies: AssemblyProxyView[];
   /** Etiquetas de los obligatorios que faltan para poder cerrar. */
   missingRequired: string[];
 }
 
-export interface DocumentUploadTargetView {
-  documentId: string;
+export interface UploadTargetView {
+  /** Id del documento o del poder reservado. */
+  id: string;
   uploadUrl: string;
   /** El `PUT` debe enviar exactamente este `Content-Type` (va en la firma). */
   contentType: string;

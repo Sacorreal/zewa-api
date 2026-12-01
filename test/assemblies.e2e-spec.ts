@@ -17,6 +17,7 @@ import type {
   InMemoryStorageProvider,
 } from './utils/fakes';
 import { createTestApp } from './utils/test-app';
+import { randomUUID } from 'node:crypto';
 
 const API = '/api/v1';
 const ROOT = { email: 'root@zewa.test', password: 'clave-superadmin-segura' };
@@ -36,12 +37,30 @@ const ROBLES = {
   administratorEmail: 'admin@robles.test',
 };
 
+/** Inmuebles de Los Pinos, en desorden para probar el orden natural. */
+const PROPERTIES = [
+  ['10', '101'],
+  ['2', '201'],
+  ['2', '1101'],
+  ['1', '302'],
+] as const;
+
 interface DocumentBody {
   id: string;
   type: string;
   name: string;
   fileName: string;
   sizeBytes: number;
+  uploadStatus: string;
+  url: string | null;
+}
+
+interface ProxyBody {
+  id: string;
+  propertyId: string;
+  tower: string;
+  unit: string;
+  fileName: string;
   uploadStatus: string;
   url: string | null;
 }
@@ -54,6 +73,7 @@ interface AssemblyBody {
   status: string;
   documentCount: number;
   documents: DocumentBody[];
+  proxies: ProxyBody[];
   missingRequired: string[];
 }
 
@@ -77,6 +97,9 @@ describe('Asambleas generales (e2e)', () => {
   let email: InMemoryEmailProvider;
   let storage: InMemoryStorageProvider;
   let rootToken: string;
+  let pinosId: string;
+  /** `torre-apartamento` → id del inmueble en la estructura de Los Pinos. */
+  const unitIds = new Map<string, string>();
   const tokens: Record<'pinos' | 'robles' | 'resident', string> = {
     pinos: '',
     robles: '',
@@ -97,13 +120,20 @@ describe('Asambleas generales (e2e)', () => {
     name,
   });
 
-  const createActiveClient = async (client: typeof PINOS) => {
+  const createActiveClient = async (
+    client: typeof PINOS,
+    structure: string,
+  ) => {
     const { body } = await http()
       .post(`${API}/admin/clients`)
       .set(bearer(rootToken))
       .field('name', client.name)
       .field('taxId', client.taxId)
       .field('administratorEmail', client.administratorEmail)
+      .attach('structure', Buffer.from(`torre;apartamento\n${structure}`), {
+        filename: 'estructura.csv',
+        contentType: 'text/csv',
+      })
       .expect(201);
     await http()
       .post(`${API}/auth/invitations/accept`)
@@ -178,10 +208,7 @@ describe('Asambleas generales (e2e)', () => {
   const upload = async (assemblyId: string, file: FileSpec) => {
     const { body: target } = await requestUpload(assemblyId, file).expect(201);
     storage.putDirect(target.uploadUrl as string, file.body, file.contentType);
-    const { body } = await confirm(
-      assemblyId,
-      target.documentId as string,
-    ).expect(200);
+    const { body } = await confirm(assemblyId, target.id as string).expect(200);
     return body as AssemblyBody;
   };
 
@@ -189,6 +216,59 @@ describe('Asambleas generales (e2e)', () => {
     await upload(assemblyId, await pdf('CONVOCATION'));
     await upload(assemblyId, await pdf('ATTENDANCE'));
     return upload(assemblyId, await pdf('MINUTES'));
+  };
+
+  const loadStructure = async () => {
+    const { body } = await http()
+      .get(`${API}/tenant/structure`)
+      .set(bearer(tokens.pinos))
+      .expect(200);
+    for (const { tower, units } of body as {
+      tower: string;
+      units: { id: string; unit: string }[];
+    }[]) {
+      for (const { id, unit } of units) unitIds.set(`${tower}-${unit}`, id);
+    }
+  };
+
+  const requestProxy = (
+    assemblyId: string,
+    property: { tower: string; unit: string },
+    file: Pick<FileSpec, 'fileName' | 'contentType' | 'body'>,
+  ) =>
+    http()
+      .post(`${API}/tenant/assemblies/${assemblyId}/proxies`)
+      .set(bearer(tokens.pinos))
+      .send({
+        propertyId:
+          unitIds.get(`${property.tower}-${property.unit}`) ?? randomUUID(),
+        fileName: file.fileName,
+        contentType: file.contentType,
+        sizeBytes: file.body.length,
+      });
+
+  const confirmProxy = (assemblyId: string, proxyId: string) =>
+    http()
+      .post(`${API}/tenant/assemblies/${assemblyId}/proxies/${proxyId}/confirm`)
+      .set(bearer(tokens.pinos));
+
+  /** Registra el poder de un inmueble: pedir URL → PUT → confirmar. */
+  const registerProxy = async (
+    assemblyId: string,
+    property: { tower: string; unit: string },
+    pages = 1,
+  ) => {
+    const file = await pdf('PROXY', pages);
+    const { body: target } = await requestProxy(
+      assemblyId,
+      property,
+      file,
+    ).expect(201);
+    storage.putDirect(target.uploadUrl as string, file.body, file.contentType);
+    const { body } = await confirmProxy(assemblyId, target.id as string).expect(
+      200,
+    );
+    return body as AssemblyBody;
   };
 
   const close = (assemblyId: string) =>
@@ -205,10 +285,14 @@ describe('Asambleas generales (e2e)', () => {
       .expect(200);
     rootToken = body.tokens.accessToken as string;
 
-    const pinosId = await createActiveClient(PINOS);
-    await createActiveClient(ROBLES);
+    pinosId = await createActiveClient(
+      PINOS,
+      PROPERTIES.map((unit) => unit.join(';')).join('\n'),
+    );
+    await createActiveClient(ROBLES, '1;101');
     tokens.pinos = await administratorToken(PINOS.taxId);
     tokens.robles = await administratorToken(ROBLES.taxId);
+    await loadStructure();
 
     await seedResident(pinosId);
     const resident = await http()
@@ -305,17 +389,12 @@ describe('Asambleas generales (e2e)', () => {
         .expect(409);
     });
 
-    it('rechaza un segundo acta, un poder que no es PDF y un anexo sin nombre', async () => {
+    it('rechaza un segundo acta, un poder como documento y un anexo sin nombre', async () => {
       const assembly = await createAssembly();
       await upload(assembly.id, await pdf('MINUTES'));
 
       await requestUpload(assembly.id, await pdf('MINUTES')).expect(409);
-      await requestUpload(assembly.id, {
-        type: 'PROXY',
-        fileName: 'poder.docx',
-        contentType: 'application/msword',
-        body: Buffer.from('word'),
-      }).expect(400);
+      await requestUpload(assembly.id, await pdf('PROXY')).expect(400);
       await requestUpload(assembly.id, await pdf('ANNEX')).expect(400);
       await requestUpload(assembly.id, await pdf('PROXIES_MERGED')).expect(400);
     });
@@ -327,38 +406,14 @@ describe('Asambleas generales (e2e)', () => {
         201,
       );
 
-      await confirm(assembly.id, target.documentId as string).expect(409);
+      await confirm(assembly.id, target.id as string).expect(409);
 
       storage.putDirect(
         target.uploadUrl as string,
         Buffer.from('x'),
         'application/pdf',
       );
-      await confirm(assembly.id, target.documentId as string).expect(400);
-    });
-
-    it('detecta al confirmar un poder que no es un PDF legible', async () => {
-      const assembly = await createAssembly();
-      const fake = {
-        type: 'PROXY',
-        fileName: 'poder-dañado.pdf',
-        contentType: 'application/pdf',
-        body: Buffer.from('no es pdf'),
-      };
-      const { body: target } = await requestUpload(assembly.id, fake).expect(
-        201,
-      );
-      storage.putDirect(
-        target.uploadUrl as string,
-        fake.body,
-        fake.contentType,
-      );
-
-      const { body } = await confirm(
-        assembly.id,
-        target.documentId as string,
-      ).expect(400);
-      expect(body.message).toContain('poder-dañado.pdf');
+      await confirm(assembly.id, target.id as string).expect(400);
     });
 
     it('cancela una subida pendiente pero no un documento confirmado', async () => {
@@ -377,10 +432,149 @@ describe('Asambleas generales (e2e)', () => {
         .expect(409);
       await http()
         .delete(
-          `${API}/tenant/assemblies/${assembly.id}/documents/${pending.documentId}`,
+          `${API}/tenant/assemblies/${assembly.id}/documents/${pending.id}`,
         )
         .set(bearer(tokens.pinos))
         .expect(204);
+    });
+  });
+
+  describe('registro de poderes por inmueble', () => {
+    it('registra un poder por torre y apartamento y pasa a «en carga»', async () => {
+      const assembly = await createAssembly();
+      const loaded = await registerProxy(assembly.id, {
+        tower: '2',
+        unit: '201',
+      });
+
+      expect(loaded.status).toBe('IN_PROGRESS');
+      expect(loaded.proxies).toEqual([
+        expect.objectContaining({
+          tower: '2',
+          unit: '201',
+          uploadStatus: 'UPLOADED',
+          url: expect.any(String) as string,
+        }),
+      ]);
+      expect(loaded.documents).toEqual([]);
+    });
+
+    it('lista los poderes por torre y apartamento', async () => {
+      const assembly = await createAssembly();
+      for (const [tower, unit] of PROPERTIES) {
+        await registerProxy(assembly.id, { tower, unit });
+      }
+      const { body } = await http()
+        .get(`${API}/tenant/assemblies/${assembly.id}`)
+        .set(bearer(tokens.pinos))
+        .expect(200);
+
+      expect(
+        (body as AssemblyBody).proxies.map(
+          ({ tower, unit }) => `${tower}-${unit}`,
+        ),
+      ).toEqual(['1-302', '2-201', '2-1101', '10-101']);
+    });
+
+    it('rechaza un inmueble fuera de la estructura, un segundo poder del mismo inmueble y un archivo que no es PDF', async () => {
+      const assembly = await createAssembly();
+      const file = await pdf('PROXY');
+      await registerProxy(assembly.id, { tower: '1', unit: '302' });
+
+      const missing = await requestProxy(
+        assembly.id,
+        { tower: '9', unit: '999' },
+        file,
+      ).expect(400);
+      expect(missing.body.message).toContain('estructura del conjunto');
+      await requestProxy(assembly.id, { tower: '1', unit: '302' }, file).expect(
+        409,
+      );
+      await requestProxy(
+        assembly.id,
+        { tower: '2', unit: '201' },
+        {
+          fileName: 'poder.docx',
+          contentType: 'application/msword',
+          body: Buffer.from('word'),
+        },
+      ).expect(400);
+    });
+
+    it('detecta al confirmar un poder que no es un PDF legible', async () => {
+      const assembly = await createAssembly();
+      const fake = {
+        fileName: 'poder-dañado.pdf',
+        contentType: 'application/pdf',
+        body: Buffer.from('no es pdf'),
+      };
+      const { body: target } = await requestProxy(
+        assembly.id,
+        { tower: '2', unit: '201' },
+        fake,
+      ).expect(201);
+      storage.putDirect(
+        target.uploadUrl as string,
+        fake.body,
+        fake.contentType,
+      );
+
+      const { body } = await confirmProxy(
+        assembly.id,
+        target.id as string,
+      ).expect(400);
+      expect(body.message).toContain('poder-dañado.pdf');
+    });
+
+    it('un poder registrado es de solo lectura; una subida pendiente se cancela', async () => {
+      const assembly = await createAssembly();
+      const loaded = await registerProxy(assembly.id, {
+        tower: '10',
+        unit: '101',
+      });
+      const registered = loaded.proxies[0];
+      const { body: pending } = await requestProxy(
+        assembly.id,
+        { tower: '2', unit: '201' },
+        await pdf('PROXY'),
+      ).expect(201);
+
+      await http()
+        .delete(
+          `${API}/tenant/assemblies/${assembly.id}/proxies/${registered.id}`,
+        )
+        .set(bearer(tokens.pinos))
+        .expect(409);
+      await http()
+        .delete(`${API}/tenant/assemblies/${assembly.id}/proxies/${pending.id}`)
+        .set(bearer(tokens.pinos))
+        .expect(204);
+      await expect(
+        dataSource.query(
+          `UPDATE assembly_proxies SET file_name = 'otro.pdf' WHERE id = $1`,
+          [registered.id],
+        ),
+      ).rejects.toThrow('no se puede modificar');
+      await expect(
+        dataSource.query(`DELETE FROM assembly_proxies WHERE id = $1`, [
+          registered.id,
+        ]),
+      ).rejects.toThrow('no se puede eliminar');
+    });
+
+    it('un inmueble con poderes no se puede eliminar', async () => {
+      const assembly = await createAssembly();
+      const loaded = await registerProxy(assembly.id, {
+        tower: '1',
+        unit: '302',
+      });
+
+      await http()
+        .delete(
+          `${API}/admin/clients/${pinosId}/structure/${loaded.proxies[0].propertyId}`,
+        )
+        .set(bearer(rootToken))
+        .expect(409);
     });
   });
 
@@ -399,22 +593,23 @@ describe('Asambleas generales (e2e)', () => {
       );
     });
 
-    it('unifica los poderes en un PDF, reemplaza los originales y queda inmutable', async () => {
+    it('agrega los poderes unificados, conserva los individuales y queda inmutable', async () => {
       const assembly = await createAssembly();
-      for (const pages of [1, 2, 3]) {
-        await upload(assembly.id, await pdf('PROXY', pages));
+      for (const [index, [tower, unit]] of PROPERTIES.slice(0, 3).entries()) {
+        await registerProxy(assembly.id, { tower, unit }, index + 1);
       }
       await upload(assembly.id, await pdf('ANNEX', 1, 'Registro fotográfico'));
       const beforeClose = await uploadRequired(assembly.id);
-      const proxyKeys = await dataSource.query<{ storage_key: string }[]>(
-        `SELECT storage_key FROM assembly_documents WHERE assembly_id = $1 AND type = 'PROXY'`,
-        [assembly.id],
-      );
       const { body: pending } = await requestUpload(
         assembly.id,
         await pdf('AUDIT_REPORT'),
       ).expect(201);
-      expect(beforeClose.documentCount).toBe(7);
+      const { body: pendingProxy } = await requestProxy(
+        assembly.id,
+        { tower: '1', unit: '302' },
+        await pdf('PROXY'),
+      ).expect(201);
+      expect(beforeClose.documentCount).toBe(4);
 
       const { body } = await close(assembly.id).expect(200);
       const closed = body as AssemblyBody;
@@ -429,12 +624,12 @@ describe('Asambleas generales (e2e)', () => {
           'PROXIES_MERGED',
         ].sort(),
       );
-      expect(closed.documents.some(({ id }) => id === pending.documentId)).toBe(
+      expect(closed.documents.some(({ id }) => id === pending.id)).toBe(false);
+      expect(closed.proxies).toHaveLength(3);
+      expect(closed.proxies.some(({ id }) => id === pendingProxy.id)).toBe(
         false,
       );
-      proxyKeys.forEach(({ storage_key }) =>
-        expect(storage.objects.has(storage_key)).toBe(false),
-      );
+      expect(closed.proxies.every(({ url }) => url !== null)).toBe(true);
 
       const [merged] = await dataSource.query<{ storage_key: string }[]>(
         `SELECT storage_key FROM assembly_documents WHERE assembly_id = $1 AND type = 'PROXIES_MERGED'`,
@@ -445,6 +640,11 @@ describe('Asambleas generales (e2e)', () => {
       );
       expect(mergedPdf.getPageCount()).toBe(6);
 
+      await requestProxy(
+        assembly.id,
+        { tower: '1', unit: '302' },
+        await pdf('PROXY'),
+      ).expect(409);
       await requestUpload(assembly.id, await pdf('ANNEX', 1, 'Otro')).expect(
         409,
       );
@@ -462,6 +662,7 @@ describe('Asambleas generales (e2e)', () => {
         expect.arrayContaining([
           'ASSEMBLY_CREATED',
           'ASSEMBLY_DOCUMENT_ADDED',
+          'ASSEMBLY_PROXY_ADDED',
           'ASSEMBLY_CLOSED',
         ]),
       );

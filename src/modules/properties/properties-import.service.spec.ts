@@ -16,16 +16,7 @@ function validationErrors(error: unknown): string[] {
 }
 
 describe('PropertiesImportService', () => {
-  const insert = {
-    insert: jest.fn().mockReturnThis(),
-    values: jest.fn().mockReturnThis(),
-    orUpdate: jest.fn().mockReturnThis(),
-    execute: jest.fn(),
-  };
-  const repository = {
-    findBy: jest.fn(),
-    createQueryBuilder: jest.fn(() => insert),
-  };
+  const repository = { findBy: jest.fn(), save: jest.fn() };
   const manager = { getRepository: () => repository };
   const dataSource = {
     transaction: jest.fn((work: (m: typeof manager) => unknown) =>
@@ -40,10 +31,13 @@ describe('PropertiesImportService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    repository.findBy.mockResolvedValue([{ tower: '1', unit: '101' }]);
+    repository.findBy.mockResolvedValue([
+      { id: 'p-101', tower: '1', unit: '101', coefficient: null },
+      { id: 'p-102', tower: 'TORRE A', unit: '102', coefficient: 0.3 },
+    ]);
   });
 
-  it('crea los nuevos y actualiza los existentes (normaliza torre, apartamento y coeficiente)', async () => {
+  it('actualiza el coeficiente de las unidades de la estructura (normaliza torre, apartamento y coeficiente)', async () => {
     const result = await service.import(
       'tenant-1',
       Buffer.from(
@@ -52,23 +46,57 @@ describe('PropertiesImportService', () => {
       ACTOR,
     );
 
-    expect(result).toEqual({ created: 1, updated: 1 });
-    expect(insert.values).toHaveBeenCalledWith([
-      { tenantId: 'tenant-1', tower: '1', unit: '101', coefficient: 0.5 },
-      {
-        tenantId: 'tenant-1',
-        tower: 'TORRE A',
-        unit: '102',
-        coefficient: 1.25,
-      },
+    expect(result).toEqual({ created: 0, updated: 2 });
+    expect(repository.save).toHaveBeenCalledWith([
+      { id: 'p-101', tower: '1', unit: '101', coefficient: 0.5 },
+      { id: 'p-102', tower: 'TORRE A', unit: '102', coefficient: 1.25 },
     ]);
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'PROPERTIES_IMPORTED',
-        newValues: { created: 1, updated: 1 },
+        newValues: { created: 0, updated: 2 },
       }),
       manager,
     );
+  });
+
+  it('el coeficiente es opcional: la celda vacía conserva el valor actual', async () => {
+    const result = await service.import(
+      'tenant-1',
+      Buffer.from('torre;apartamento;coeficiente\n1;101;0,5\ntorre a;102;\n'),
+      ACTOR,
+    );
+
+    expect(result).toEqual({ created: 0, updated: 1 });
+    expect(repository.save).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'p-101', coefficient: 0.5 }),
+    ]);
+  });
+
+  it('sin la columna de coeficiente no cambia nada', async () => {
+    const result = await service.import(
+      'tenant-1',
+      Buffer.from('torre;apartamento\ntorre a;102\n'),
+      ACTOR,
+    );
+
+    expect(result).toEqual({ created: 0, updated: 0 });
+    expect(repository.save).not.toHaveBeenCalled();
+  });
+
+  it('no crea inmuebles: rechaza unidades fuera de la estructura', async () => {
+    const error: unknown = await service
+      .import(
+        'tenant-1',
+        Buffer.from('torre;apartamento;coeficiente\n1;101;0,5\n9;901;1\n'),
+        ACTOR,
+      )
+      .catch((e: unknown) => e);
+
+    expect(validationErrors(error)).toEqual([
+      '3:apartamento:Torre 9 - Apto 901 no está en la estructura del conjunto.',
+    ]);
+    expect(repository.save).not.toHaveBeenCalled();
   });
 
   it('con errores no guarda nada y reporta cada fila', async () => {
@@ -87,10 +115,10 @@ describe('PropertiesImportService', () => {
       .catch((e: unknown) => e);
 
     expect(validationErrors(error)).toEqual([
-      '4:apartamento:El apartamento es obligatorio.',
       '4:coeficiente:El coeficiente debe ser un número con máximo 6 decimales.',
+      '4:apartamento:El apartamento es obligatorio.',
       '5:coeficiente:El coeficiente es un porcentaje y no puede superar 100.',
-      '3:apartamento:El inmueble 1 - 101 ya aparece en la fila 2.',
+      '3:apartamento:El inmueble Torre 1 - Apto 101 ya aparece en la fila 2.',
     ]);
     expect(dataSource.transaction).not.toHaveBeenCalled();
   });

@@ -54,7 +54,7 @@ export function planCensusImport(
       errors.push({
         line,
         column: 'apartamento',
-        message: `El inmueble ${value.tower} - ${value.unit} no existe; regístralo primero en Inmuebles.`,
+        message: `El inmueble ${value.tower} - ${value.unit} no está en la estructura del conjunto.`,
       });
       continue;
     }

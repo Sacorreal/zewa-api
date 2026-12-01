@@ -6,6 +6,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   MaxLength,
   Min,
@@ -13,9 +14,10 @@ import {
 import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
 import { Trim } from '../../../shared/http/transforms';
 import {
-  ASSEMBLY_DOCUMENT_LIMITS,
+  ASSEMBLY_DOCUMENT_NAME_MAX_LENGTH,
   AssemblyDocumentType,
 } from '../entities/assembly-document.entity';
+import { ASSEMBLY_UPLOAD_LIMITS } from '../entities/assembly-upload.entity';
 import { AssemblyStatus, AssemblyType } from '../entities/assembly.entity';
 
 const SEARCH_MAX_LENGTH = 50;
@@ -49,34 +51,42 @@ export class ListAssembliesQueryDto extends PaginationQueryDto {
   status?: AssemblyStatus;
 }
 
-/** Solicitud de subida directa: el archivo viaja del navegador al storage. */
-export class RequestDocumentUploadDto {
-  @IsIn(Object.values(AssemblyDocumentType), {
-    message: 'Tipo de documento desconocido.',
-  })
-  type: AssemblyDocumentType;
-
+/** Archivo declarado para la subida directa: viaja del navegador al storage. */
+abstract class FileUploadRequestDto {
   @Trim()
   @IsString()
   @IsNotEmpty({ message: 'Falta el nombre del archivo.' })
-  @MaxLength(ASSEMBLY_DOCUMENT_LIMITS.fileName)
+  @MaxLength(ASSEMBLY_UPLOAD_LIMITS.fileName)
   fileName: string;
 
   /** Vacío si el navegador no reconoce el formato. */
   @IsOptional()
   @IsString()
-  @MaxLength(ASSEMBLY_DOCUMENT_LIMITS.contentType)
+  @MaxLength(ASSEMBLY_UPLOAD_LIMITS.contentType)
   contentType?: string;
 
   @Type(() => Number)
   @IsInt()
   @Min(1, { message: 'El archivo está vacío.' })
   sizeBytes: number;
+}
+
+export class RequestDocumentUploadDto extends FileUploadRequestDto {
+  @IsIn(Object.values(AssemblyDocumentType), {
+    message: 'Tipo de documento desconocido.',
+  })
+  type: AssemblyDocumentType;
 
   /** Nombre del anexo. */
   @IsOptional()
   @Trim()
   @IsString()
-  @MaxLength(ASSEMBLY_DOCUMENT_LIMITS.name)
+  @MaxLength(ASSEMBLY_DOCUMENT_NAME_MAX_LENGTH)
   name?: string;
+}
+
+/** Poder de un inmueble elegido de la estructura del conjunto (torre y apartamento). */
+export class RequestProxyUploadDto extends FileUploadRequestDto {
+  @IsUUID('all', { message: 'Elige la torre y el apartamento.' })
+  propertyId: string;
 }

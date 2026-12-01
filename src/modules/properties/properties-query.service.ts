@@ -32,7 +32,7 @@ interface PropertyRow {
   id: string;
   tower: string;
   unit: string;
-  coefficient: string;
+  coefficient: string | null;
   occupancy: PropertyOccupancy | null;
   status: PropertyStatus;
   owners: number;
@@ -175,7 +175,7 @@ function toPropertyView(row: PropertyRow): PropertyView {
     id: row.id,
     tower: row.tower,
     unit: row.unit,
-    coefficient: Number(row.coefficient),
+    coefficient: row.coefficient === null ? null : Number(row.coefficient),
     occupancy: row.occupancy,
     status: row.status,
     owners: Number(row.owners),

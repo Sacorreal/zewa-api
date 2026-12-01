@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -28,16 +27,15 @@ import {
   RequireScope,
 } from '../auth/decorators/auth.decorators';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
-import {
-  ListPropertiesQueryDto,
-  PropertyDto,
-  UpdatePropertyDto,
-} from './dto/property.dto';
+import { ListPropertiesQueryDto, UpdatePropertyDto } from './dto/property.dto';
 import { PropertiesImportService } from './properties-import.service';
 import { PropertiesQueryService } from './properties-query.service';
 import { PropertiesService } from './properties.service';
 
-/** Inmuebles del conjunto de la sesión; solo para su administrador. */
+/**
+ * Inmuebles del conjunto de la sesión; solo para su administrador, que completa
+ * coeficiente y ocupación. Crearlos o retirarlos es parte de la estructura (SUPERADMIN).
+ */
 @RequireScope(AuthScope.Tenant)
 @RequireMembershipRole(MembershipRoleName.Administrador)
 @Controller('tenant/properties')
@@ -90,16 +88,6 @@ export class PropertiesController {
     return this.queries.detail(tenantId, id);
   }
 
-  @Post()
-  create(
-    @CurrentTenant() { tenantId }: TenantContext,
-    @Body() dto: PropertyDto,
-    @CurrentPrincipal() principal: AuthPrincipal,
-    @ReqMeta() meta: RequestMeta,
-  ) {
-    return this.properties.create(tenantId, dto, auditActorOf(principal, meta));
-  }
-
   @Patch(':id')
   update(
     @CurrentTenant() { tenantId }: TenantContext,
@@ -114,16 +102,5 @@ export class PropertiesController {
       dto,
       auditActorOf(principal, meta),
     );
-  }
-
-  @Delete(':id')
-  @HttpCode(HttpStatus.NO_CONTENT)
-  remove(
-    @CurrentTenant() { tenantId }: TenantContext,
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentPrincipal() principal: AuthPrincipal,
-    @ReqMeta() meta: RequestMeta,
-  ) {
-    return this.properties.remove(tenantId, id, auditActorOf(principal, meta));
   }
 }

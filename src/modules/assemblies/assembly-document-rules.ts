@@ -1,22 +1,14 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  assertFileAllowed,
+  type FileFormat,
+  type FileRule,
+  type FileSpec,
+  GB,
+  MB,
+} from './assembly-file-rules';
 import { AssemblyDocumentType } from './entities/assembly-document.entity';
 
-const MB = 1024 * 1024;
-const GB = 1024 * MB;
-
-/** Formato aceptado: coincide por tipo MIME o, si el navegador no lo informa, por extensión. */
-interface FileFormat {
-  description: string;
-  mimeTypes?: readonly string[];
-  mimePrefixes?: readonly string[];
-  extensions: readonly string[];
-}
-
-const PDF: FileFormat = {
-  description: 'PDF',
-  mimeTypes: ['application/pdf'],
-  extensions: ['pdf'],
-};
 const WORD_MIME = [
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -47,13 +39,9 @@ const AUDIO_OR_VIDEO: FileFormat = {
   extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'mp3', 'm4a', 'wav', 'ogg'],
 };
 
-export interface AssemblyDocumentRule {
-  label: string;
+export interface AssemblyDocumentRule extends FileRule {
   required: boolean;
   multiple: boolean;
-  maxBytes: number;
-  /** `null`: cualquier formato. */
-  format: FileFormat | null;
   /** El anexo se identifica con un nombre que da el administrador. */
   requiresName: boolean;
 }
@@ -63,7 +51,10 @@ type UploadableType = Exclude<
   AssemblyDocumentType.ProxiesMerged
 >;
 
-/** Única fuente de las reglas del expediente: agregar un tipo = una entrada aquí. */
+/**
+ * Única fuente de las reglas del expediente: agregar un tipo = una entrada aquí.
+ * Los poderes no están aquí: se registran por inmueble (`assembly-proxy-rules.ts`).
+ */
 export const ASSEMBLY_DOCUMENT_RULES: Readonly<
   Record<UploadableType, AssemblyDocumentRule>
 > = {
@@ -81,14 +72,6 @@ export const ASSEMBLY_DOCUMENT_RULES: Readonly<
     multiple: false,
     maxBytes: 20 * MB,
     format: PDF_OR_SPREADSHEET,
-    requiresName: false,
-  },
-  [AssemblyDocumentType.Proxy]: {
-    label: 'Poderes',
-    required: false,
-    multiple: true,
-    maxBytes: 20 * MB,
-    format: PDF,
     requiresName: false,
   },
   [AssemblyDocumentType.Minutes]: {
@@ -137,31 +120,10 @@ export function isUploadableType(
   return type in ASSEMBLY_DOCUMENT_RULES;
 }
 
-export interface DocumentFileSpec {
-  fileName: string;
-  contentType: string;
-  sizeBytes: number;
+export interface DocumentFileSpec extends FileSpec {
   /** Solo para anexos. */
   name?: string;
 }
-
-const extensionOf = (fileName: string): string =>
-  fileName.includes('.') ? (fileName.split('.').pop() ?? '').toLowerCase() : '';
-
-function matchesFormat(
-  format: FileFormat,
-  { fileName, contentType }: DocumentFileSpec,
-): boolean {
-  const mime = contentType.toLowerCase();
-  return (
-    (format.mimeTypes?.includes(mime) ?? false) ||
-    (format.mimePrefixes?.some((prefix) => mime.startsWith(prefix)) ?? false) ||
-    format.extensions.includes(extensionOf(fileName))
-  );
-}
-
-const formatSize = (bytes: number): string =>
-  bytes >= GB ? `${bytes / GB} GB` : `${bytes / MB} MB`;
 
 /**
  * Valida que el archivo se pueda agregar al expediente: tipo cargable,
@@ -184,19 +146,7 @@ export function assertCanAdd(
       `El expediente ya tiene «${rule.label}»; solo admite uno.`,
     );
   }
-  if (file.sizeBytes <= 0) {
-    throw new BadRequestException('El archivo está vacío.');
-  }
-  if (file.sizeBytes > rule.maxBytes) {
-    throw new BadRequestException(
-      `«${rule.label}» admite archivos de hasta ${formatSize(rule.maxBytes)}.`,
-    );
-  }
-  if (rule.format && !matchesFormat(rule.format, file)) {
-    throw new BadRequestException(
-      `«${rule.label}» solo admite ${rule.format.description}.`,
-    );
-  }
+  assertFileAllowed(rule, file);
 
   const name = file.name?.trim();
   if (rule.requiresName) {

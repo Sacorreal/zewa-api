@@ -65,7 +65,11 @@ describe('Administración global de clientes (e2e)', () => {
 
   const createClient = (
     fields: { name: string; taxId: string; administratorEmail: string },
-    files: { logo?: Attachment; documents?: ContextDocument[] } = {},
+    files: {
+      logo?: Attachment;
+      documents?: ContextDocument[];
+      structure?: string;
+    } = {},
     token = rootToken,
   ) => {
     const call = http()
@@ -80,6 +84,13 @@ describe('Administración global de clientes (e2e)', () => {
         contentType: file.type,
       });
     if (files.logo) void attach('logo', files.logo);
+    if (files.structure) {
+      void attach('structure', {
+        bytes: Buffer.from(files.structure, 'utf8'),
+        name: 'estructura.csv',
+        type: 'text/csv',
+      });
+    }
     for (const document of files.documents ?? []) {
       void call.field('documentNames', document.title);
       void attach('documents', document);
@@ -314,6 +325,47 @@ describe('Administración global de clientes (e2e)', () => {
         ADMIN_PASSWORD,
       ).expect(400);
       expect(body.message).toBe('El enlace de activación no es válido.');
+    });
+  });
+
+  describe('estructura del conjunto', () => {
+    it('el CSV de torres y apartamentos crea los inmuebles del conjunto', async () => {
+      const { body } = await createClient(
+        {
+          name: 'Conjunto Con Estructura',
+          taxId: '901234567-7',
+          administratorEmail: 'estructura@conjunto.test',
+        },
+        { structure: 'torre;apartamento\n1;101\n1;102\nb;201\n' },
+      ).expect(201);
+
+      const { body: towers } = await http()
+        .get(`${API}/admin/clients/${body.client.id as string}/structure`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .expect(200);
+      expect(
+        (towers as { tower: string; units: { unit: string }[] }[]).map(
+          ({ tower, units }) =>
+            `${tower}:${units.map(({ unit }) => unit).join(',')}`,
+        ),
+      ).toEqual(['1:101,102', 'B:201']);
+    });
+
+    it('un CSV con errores no crea el cliente', async () => {
+      const { body } = await createClient(
+        {
+          name: 'Conjunto Estructura Inválida',
+          taxId: '901234568-4',
+          administratorEmail: 'invalida@conjunto.test',
+        },
+        { structure: 'torre;apartamento\n1;101\n1;101\n' },
+      ).expect(400);
+      expect(body.message[1]).toContain('ya aparece en la fila 2');
+
+      const [{ count }] = await dataSource.query<{ count: number }[]>(
+        `SELECT COUNT(*)::int AS count FROM tenants WHERE tax_id = '901234568-4'`,
+      );
+      expect(count).toBe(0);
     });
   });
 

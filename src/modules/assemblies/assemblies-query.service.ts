@@ -9,16 +9,21 @@ import { StorageService } from '../../shared/storage';
 import { containsPattern } from '../../utils/like';
 import { assemblyCodeSql, formatAssemblyCode } from './assembly-code';
 import { missingRequired } from './assembly-document-rules';
+import { compareByProperty } from '../properties/property-key';
 import type {
   AssemblyDetailView,
-  AssemblyDocumentView,
+  AssemblyProxyView,
   AssemblyView,
+  UploadedFileView,
 } from './assemblies.views';
 import type { ListAssembliesQueryDto } from './dto/assembly.dto';
+import { AssemblyDocument } from './entities/assembly-document.entity';
+import { AssemblyProxy } from './entities/assembly-proxy.entity';
 import {
-  AssemblyDocument,
+  type AssemblyUpload,
   AssemblyUploadStatus,
-} from './entities/assembly-document.entity';
+  isUploaded,
+} from './entities/assembly-upload.entity';
 import { Assembly } from './entities/assembly.entity';
 
 export const ASSEMBLY_NOT_FOUND = 'La asamblea no existe.';
@@ -31,6 +36,8 @@ export class AssembliesQueryService {
     private readonly assemblies: Repository<Assembly>,
     @InjectRepository(AssemblyDocument)
     private readonly documents: Repository<AssemblyDocument>,
+    @InjectRepository(AssemblyProxy)
+    private readonly proxies: Repository<AssemblyProxy>,
     private readonly storage: StorageService,
   ) {}
 
@@ -73,19 +80,43 @@ export class AssembliesQueryService {
 
   async detail(tenantId: string, id: string): Promise<AssemblyDetailView> {
     const assembly = await this.findOrFail(tenantId, id);
-    const documents = await this.documents.find({
-      where: { tenantId, assemblyId: id },
-      order: { createdAt: 'ASC', id: 'ASC' },
-    });
+    const [documents, proxies] = await Promise.all([
+      this.documents.find({
+        where: { tenantId, assemblyId: id },
+        order: { createdAt: 'ASC', id: 'ASC' },
+      }),
+      this.proxiesOf(tenantId, id),
+    ]);
     const uploaded = documents.filter(isUploaded);
 
     return {
       ...toAssemblyView(assembly, uploaded.length),
       documents: await Promise.all(
-        documents.map((document) => this.toDocumentView(tenantId, document)),
+        documents.map(async (document) => ({
+          ...(await this.toFileView(tenantId, document)),
+          type: document.type,
+          name: document.name,
+        })),
+      ),
+      proxies: await Promise.all(
+        proxies.map((proxy) => this.toProxyView(tenantId, proxy)),
       ),
       missingRequired: missingRequired(uploaded.map(({ type }) => type)),
     };
+  }
+
+  /** Poderes de la asamblea (con su inmueble), en orden de torre y apartamento. */
+  async proxiesOf(
+    tenantId: string,
+    assemblyId: string,
+    manager?: EntityManager,
+  ): Promise<AssemblyProxy[]> {
+    const repository = manager?.getRepository(AssemblyProxy) ?? this.proxies;
+    const proxies = await repository.find({
+      where: { tenantId, assemblyId },
+      relations: { property: true },
+    });
+    return proxies.sort((a, b) => compareByProperty(a.property!, b.property!));
   }
 
   /** Asamblea del conjunto o 404 (nunca revela asambleas de otro conjunto). */
@@ -121,32 +152,39 @@ export class AssembliesQueryService {
     return new Map(rows.map(({ assemblyId, count }) => [assemblyId, count]));
   }
 
-  private async toDocumentView(
+  private async toProxyView(
     tenantId: string,
-    document: AssemblyDocument,
-  ): Promise<AssemblyDocumentView> {
+    proxy: AssemblyProxy,
+  ): Promise<AssemblyProxyView> {
     return {
-      id: document.id,
-      type: document.type,
-      name: document.name,
-      fileName: document.fileName,
-      contentType: document.contentType,
-      sizeBytes: document.sizeBytes,
-      uploadStatus: document.uploadStatus,
-      uploadedAt: document.createdAt,
-      url: isUploaded(document)
+      ...(await this.toFileView(tenantId, proxy)),
+      propertyId: proxy.propertyId,
+      tower: proxy.property!.tower,
+      unit: proxy.property!.unit,
+    };
+  }
+
+  private async toFileView(
+    tenantId: string,
+    upload: AssemblyUpload,
+  ): Promise<UploadedFileView> {
+    return {
+      id: upload.id,
+      fileName: upload.fileName,
+      contentType: upload.contentType,
+      sizeBytes: upload.sizeBytes,
+      uploadStatus: upload.uploadStatus,
+      uploadedAt: upload.createdAt,
+      url: isUploaded(upload)
         ? await this.storage.getAccessUrl(
             tenantId,
-            document.storageKey,
+            upload.storageKey,
             'private',
           )
         : null,
     };
   }
 }
-
-export const isUploaded = (document: AssemblyDocument): boolean =>
-  document.uploadStatus === AssemblyUploadStatus.Uploaded;
 
 function toAssemblyView(
   assembly: Assembly,

@@ -13,6 +13,7 @@ import { TenantScopedEntity } from '../../../shared/tenancy/tenant-scoped.entity
 import { Tenant } from '../../tenants/entities/tenant.entity';
 import { User } from '../../users/entities/user.entity';
 import { AssemblyDocument } from './assembly-document.entity';
+import { AssemblyProxy } from './assembly-proxy.entity';
 
 export enum AssemblyType {
   Ordinary = 'ORDINARY',
@@ -20,8 +21,8 @@ export enum AssemblyType {
 }
 
 /**
- * `DRAFT`: sin documentos, fecha y tipo editables.
- * `IN_PROGRESS`: con documentos; solo admite agregar más.
+ * `DRAFT`: sin documentos ni poderes, fecha y tipo editables.
+ * `IN_PROGRESS`: con documentos o poderes; solo admite agregar más.
  * `CLOSED`: expediente cerrado, totalmente inmutable.
  */
 export enum AssemblyStatus {
@@ -90,6 +91,9 @@ export class Assembly extends TenantScopedEntity {
 
   @OneToMany(() => AssemblyDocument, (document) => document.assembly)
   documents?: AssemblyDocument[];
+
+  @OneToMany(() => AssemblyProxy, (proxy) => proxy.assembly)
+  proxies?: AssemblyProxy[];
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

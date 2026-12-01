@@ -11,7 +11,7 @@ export interface PropertyView {
   id: string;
   tower: string;
   unit: string;
-  coefficient: number;
+  coefficient: number | null;
   occupancy: PropertyOccupancy | null;
   status: PropertyStatus;
   owners: number;
@@ -47,6 +47,12 @@ export interface PropertiesSummaryView {
   confirmed: number;
   pending: number;
   withoutOwners: number;
+}
+
+/** Estructura del conjunto: torres con sus apartamentos, en orden natural. */
+export interface TowerView {
+  tower: string;
+  units: { id: string; unit: string }[];
 }
 
 export interface ImportResultView {

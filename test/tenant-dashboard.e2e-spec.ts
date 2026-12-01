@@ -32,6 +32,14 @@ const ROBLES = {
   administratorEmail: 'admin@robles.test',
 };
 
+/** Estructura que registra el SUPERADMIN al crear Los Pinos. */
+const STRUCTURE_CSV = [
+  'torre;apartamento',
+  '1;101',
+  '1;102',
+  'torre 2;201',
+].join('\r\n');
+
 const PROPERTIES_CSV = [
   'torre;apartamento;coeficiente',
   '1;101;0,5',
@@ -50,7 +58,7 @@ interface PropertyBody {
   id: string;
   tower: string;
   unit: string;
-  coefficient: number;
+  coefficient: number | null;
   occupancy: string | null;
   status: string;
   occupants: { id: string; relation: string; status: string; email: string }[];
@@ -61,6 +69,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
   let dataSource: DataSource;
   let email: InMemoryEmailProvider;
   let rootToken: string;
+  let pinosId: string;
   const tokens: Record<'pinos' | 'robles' | 'resident', string> = {
     pinos: '',
     robles: '',
@@ -75,14 +84,23 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       { filename: name, contentType: 'text/csv' },
     ] as const;
 
-  const createActiveClient = async (client: typeof PINOS) => {
-    const { body } = await http()
+  const createActiveClient = async (
+    client: typeof PINOS,
+    structure?: string,
+  ) => {
+    const creation = http()
       .post(`${API}/admin/clients`)
       .set(bearer(rootToken))
       .field('name', client.name)
       .field('taxId', client.taxId)
-      .field('administratorEmail', client.administratorEmail)
-      .expect(201);
+      .field('administratorEmail', client.administratorEmail);
+    if (structure) {
+      void creation.attach(
+        'structure',
+        ...csvFile(structure, 'estructura.csv'),
+      );
+    }
+    const { body } = await creation.expect(201);
     await http()
       .post(`${API}/auth/invitations/accept`)
       .send({
@@ -159,7 +177,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       .expect(200);
     rootToken = body.tokens.accessToken as string;
 
-    const pinosId = await createActiveClient(PINOS);
+    pinosId = await createActiveClient(PINOS, STRUCTURE_CSV);
     await createActiveClient(ROBLES);
     tokens.pinos = await administratorToken(PINOS.taxId);
     tokens.robles = await administratorToken(ROBLES.taxId);
@@ -380,14 +398,38 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       expect(response.text).toContain('torre;apartamento;coeficiente');
     });
 
-    it('la carga masiva crea y, al repetirla, actualiza (idempotente)', async () => {
+    it('la estructura crea los inmuebles sin coeficiente y alimenta los selects', async () => {
+      const { items, total } = await listProperties(tokens.pinos);
+      expect(total).toBe(3);
+      expect(items.every(({ coefficient }) => coefficient === null)).toBe(true);
+
+      const { body } = await http()
+        .get(`${API}/tenant/structure`)
+        .set(bearer(tokens.pinos))
+        .expect(200);
+      expect(body).toEqual([
+        {
+          tower: '1',
+          units: [
+            { id: expect.any(String) as string, unit: '101' },
+            { id: expect.any(String) as string, unit: '102' },
+          ],
+        },
+        {
+          tower: 'TORRE 2',
+          units: [{ id: expect.any(String) as string, unit: '201' }],
+        },
+      ]);
+    });
+
+    it('la carga masiva completa los coeficientes (idempotente)', async () => {
       const first = await importCsv(
         'properties/import',
         tokens.pinos,
         PROPERTIES_CSV,
         'inmuebles.csv',
       ).expect(200);
-      expect(first.body).toEqual({ created: 3, updated: 0 });
+      expect(first.body).toEqual({ created: 0, updated: 3 });
 
       const second = await importCsv(
         'properties/import',
@@ -419,6 +461,19 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       });
     });
 
+    it('rechaza coeficientes de unidades que no están en la estructura', async () => {
+      const { body } = await importCsv(
+        'properties/import',
+        tokens.pinos,
+        'torre;apartamento;coeficiente\n1;101;0,9\n9;901;0,4\n',
+        'inmuebles.csv',
+      ).expect(400);
+      expect(body.message[1]).toBe(
+        'Fila 3, «apartamento»: Torre 9 - Apto 901 no está en la estructura del conjunto.',
+      );
+      expect((await propertyByUnit('101')).coefficient).toBe(0.55);
+    });
+
     it('un CSV con errores no guarda nada y devuelve los errores por fila', async () => {
       const { body } = await importCsv(
         'properties/import',
@@ -446,12 +501,44 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         .expect(400);
     });
 
-    it('el alta manual rechaza un inmueble repetido', async () => {
+    it('el coeficiente es opcional: null lo borra y omitirlo lo conserva', async () => {
+      const property = await propertyByUnit('102');
+      const cleared = await http()
+        .patch(`${API}/tenant/properties/${property.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ coefficient: null })
+        .expect(200);
+      expect(cleared.body.coefficient).toBeNull();
+
+      await http()
+        .patch(`${API}/tenant/properties/${property.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ coefficient: '0,75' })
+        .expect(200);
+      const kept = await http()
+        .patch(`${API}/tenant/properties/${property.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ occupancy: 'OWNER_OCCUPIED' })
+        .expect(200);
+      expect(kept.body.coefficient).toBe(0.75);
+    });
+
+    it('el administrador no crea, renombra ni retira inmuebles', async () => {
+      const property = await propertyByUnit('101');
       await http()
         .post(`${API}/tenant/properties`)
         .set(bearer(tokens.pinos))
-        .send({ tower: ' torre  2 ', unit: '201', coefficient: '0,3' })
-        .expect(409);
+        .send({ tower: '5', unit: '501', coefficient: '0,3' })
+        .expect(404);
+      await http()
+        .delete(`${API}/tenant/properties/${property.id}`)
+        .set(bearer(tokens.pinos))
+        .expect(404);
+      await http()
+        .patch(`${API}/tenant/properties/${property.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ tower: '5', unit: '501' })
+        .expect(400);
     });
 
     it('cada conjunto ve solo sus inmuebles', async () => {
@@ -461,6 +548,50 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         .get(`${API}/tenant/properties/${property.id}`)
         .set(bearer(tokens.robles))
         .expect(404);
+    });
+  });
+
+  describe('estructura del conjunto (SUPERADMIN)', () => {
+    const structurePath = (suffix = '') =>
+      `${API}/admin/clients/${pinosId}/structure${suffix}`;
+
+    it('descarga la plantilla y agrega unidades sin duplicar las existentes', async () => {
+      const template = await http()
+        .get(`${API}/admin/clients/structure-template`)
+        .set(bearer(rootToken))
+        .expect(200);
+      expect(template.text).toContain('torre;apartamento');
+
+      const { body } = await http()
+        .post(structurePath('/import'))
+        .set(bearer(rootToken))
+        .attach(
+          'file',
+          ...csvFile('torre;apartamento\n1;101\n3;301\n', 'estructura.csv'),
+        )
+        .expect(200);
+      expect(body).toEqual({ created: 1, updated: 0 });
+
+      const { body: towers } = await http()
+        .get(structurePath())
+        .set(bearer(rootToken))
+        .expect(200);
+      expect((towers as { tower: string }[]).map(({ tower }) => tower)).toEqual(
+        ['1', '3', 'TORRE 2'],
+      );
+    });
+
+    it('retira una unidad libre y solo el SUPERADMIN gestiona la estructura', async () => {
+      const property = await propertyByUnit('301');
+      await http()
+        .delete(structurePath(`/${property.id}`))
+        .set(bearer(tokens.pinos))
+        .expect(403);
+      await http()
+        .delete(structurePath(`/${property.id}`))
+        .set(bearer(rootToken))
+        .expect(204);
+      expect((await listProperties(tokens.pinos)).total).toBe(3);
     });
   });
 
@@ -535,7 +666,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         'censo.csv',
       ).expect(400);
       expect(body.message[1]).toBe(
-        'Fila 2, «apartamento»: El inmueble 9 - 901 no existe; regístralo primero en Inmuebles.',
+        'Fila 2, «apartamento»: El inmueble 9 - 901 no está en la estructura del conjunto.',
       );
     });
 
@@ -554,8 +685,8 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
     it('no elimina un inmueble con personas ni registra arrendatarios en uno no arrendado', async () => {
       const ownerOccupied = await propertyByUnit('101');
       await http()
-        .delete(`${API}/tenant/properties/${ownerOccupied.id}`)
-        .set(bearer(tokens.pinos))
+        .delete(`${API}/admin/clients/${pinosId}/structure/${ownerOccupied.id}`)
+        .set(bearer(rootToken))
         .expect(409);
       await http()
         .post(`${API}/tenant/properties/${ownerOccupied.id}/occupants`)
@@ -589,12 +720,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       await http()
         .patch(`${API}/tenant/properties/${leased.id}`)
         .set(bearer(tokens.pinos))
-        .send({
-          tower: '1',
-          unit: '102',
-          coefficient: 0.75,
-          occupancy: 'VACANT',
-        })
+        .send({ coefficient: 0.75, occupancy: 'VACANT' })
         .expect(200);
     });
 

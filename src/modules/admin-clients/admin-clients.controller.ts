@@ -10,9 +10,11 @@ import {
   Patch,
   Post,
   Query,
+  type StreamableFile,
   UploadedFile,
   UploadedFiles,
 } from '@nestjs/common';
+import { csvAttachment, CsvFilePipe, CsvUpload } from '../../shared/csv';
 import {
   ReqMeta,
   type RequestMeta,
@@ -80,6 +82,14 @@ export class AdminClientsController {
     return this.queries.stats();
   }
 
+  @Get('structure-template')
+  structureTemplate(): StreamableFile {
+    return csvAttachment(
+      this.clients.structureTemplate(),
+      'plantilla-estructura.csv',
+    );
+  }
+
   @Get(':id')
   detail(@Param('id', ParseUUIDPipe) id: string) {
     return this.queries.detail(id);
@@ -95,6 +105,36 @@ export class AdminClientsController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.clients.update(id, dto, logo, actor, meta);
+  }
+
+  /** Torres y apartamentos del conjunto: la única fuente de esos valores. */
+  @Get(':id/structure')
+  structure(@Param('id', ParseUUIDPipe) id: string) {
+    return this.clients.towers(id);
+  }
+
+  @Post(':id/structure/import')
+  @HttpCode(HttpStatus.OK)
+  @CsvUpload()
+  importStructure(
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile(CsvFilePipe) content: Buffer,
+    @CurrentPrincipal() actor: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.clients.importStructure(id, content, actor, meta);
+  }
+
+  /** Retira una unidad sin personas ni poderes registrados. */
+  @Delete(':id/structure/:propertyId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  removeUnit(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('propertyId', ParseUUIDPipe) propertyId: string,
+    @CurrentPrincipal() actor: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.clients.removeUnit(id, propertyId, actor, meta);
   }
 
   @Get(':id/documents')

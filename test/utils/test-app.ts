@@ -10,6 +10,7 @@ import { InMemoryEmailProvider, InMemoryStorageProvider } from './fakes';
 /** Tablas del módulo, en orden seguro para vaciarlas entre suites. */
 const TABLES = [
   'assembly_documents',
+  'assembly_proxies',
   'assemblies',
   'audit_logs',
   'auth_sessions',

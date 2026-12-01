@@ -22,6 +22,7 @@ export enum AuditAction {
   PropertyUpdated = 'PROPERTY_UPDATED',
   PropertyDeleted = 'PROPERTY_DELETED',
   PropertiesImported = 'PROPERTIES_IMPORTED',
+  PropertyStructureImported = 'PROPERTY_STRUCTURE_IMPORTED',
   OccupantRegistered = 'OCCUPANT_REGISTERED',
   OccupantUpdated = 'OCCUPANT_UPDATED',
   OccupantRemoved = 'OCCUPANT_REMOVED',
@@ -29,6 +30,7 @@ export enum AuditAction {
   AssemblyCreated = 'ASSEMBLY_CREATED',
   AssemblyUpdated = 'ASSEMBLY_UPDATED',
   AssemblyDocumentAdded = 'ASSEMBLY_DOCUMENT_ADDED',
+  AssemblyProxyAdded = 'ASSEMBLY_PROXY_ADDED',
   AssemblyClosed = 'ASSEMBLY_CLOSED',
 }
 

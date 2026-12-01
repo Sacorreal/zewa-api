@@ -28,7 +28,12 @@ const decimalTransformer: ValueTransformer = {
   from: (value: string | null) => (value === null ? null : Number(value)),
 };
 
-/** Unidad privada del conjunto (apartamento o casa) identificada por torre y número. */
+/**
+ * Unidad privada del conjunto (apartamento o casa) identificada por torre y
+ * número. Torre y apartamento forman la estructura del conjunto: solo la
+ * registra el SUPERADMIN (CSV al crear el cliente) y es la única fuente de
+ * esos valores en toda la plataforma. El administrador completa coeficiente y ocupación.
+ */
 @Entity('properties')
 @Unique(PROPERTY_UNIQUE, ['tenantId', 'tower', 'unit'])
 export class Property extends TenantScopedEntity {
@@ -45,14 +50,15 @@ export class Property extends TenantScopedEntity {
   @Column({ type: 'varchar', length: PROPERTY_CODE_MAX_LENGTH })
   unit: string;
 
-  /** Coeficiente de copropiedad en porcentaje (Ley 675, art. 25). */
+  /** Coeficiente de copropiedad en porcentaje (Ley 675, art. 25); `null` hasta que el administrador lo registre. */
   @Column({
     type: 'numeric',
     precision: 9,
     scale: 6,
+    nullable: true,
     transformer: decimalTransformer,
   })
-  coefficient: number;
+  coefficient: number | null;
 
   @Column({
     type: 'enum',

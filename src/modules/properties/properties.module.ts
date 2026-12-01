@@ -7,19 +7,22 @@ import { PropertiesImportService } from './properties-import.service';
 import { PropertiesQueryService } from './properties-query.service';
 import { PropertiesController } from './properties.controller';
 import { PropertiesService } from './properties.service';
+import { PropertyStructureService } from './property-structure.service';
+import { TenantStructureController } from './tenant-structure.controller';
 
-/** Inmuebles del conjunto y sus relaciones con las personas del censo. */
+/** Inmuebles (estructura del conjunto) y sus relaciones con las personas del censo. */
 @Module({
   imports: [
     TypeOrmModule.forFeature([Property, PropertyOccupant]),
     AuditModule,
   ],
-  controllers: [PropertiesController],
+  controllers: [PropertiesController, TenantStructureController],
   providers: [
     PropertiesService,
     PropertiesQueryService,
     PropertiesImportService,
+    PropertyStructureService,
   ],
-  exports: [PropertiesQueryService],
+  exports: [PropertiesQueryService, PropertyStructureService],
 })
 export class PropertiesModule {}

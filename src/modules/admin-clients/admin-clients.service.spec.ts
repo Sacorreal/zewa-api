@@ -1,3 +1,4 @@
+import type { PropertyStructureService } from '../properties/property-structure.service';
 import { ConflictException } from '@nestjs/common';
 import { QueryFailedError, type DataSource } from 'typeorm';
 import type { EventBusService } from '../../shared/events';
@@ -151,6 +152,7 @@ describe('AdminClientsService', () => {
     ),
   };
   const eventBus = { emit: jest.fn() };
+  const structure = { parse: jest.fn(() => []), register: jest.fn() };
   const recordedAudit = () =>
     (audit.record.mock.calls[0] as [{ newValues: Record<string, unknown> }])[0];
 
@@ -166,6 +168,7 @@ describe('AdminClientsService', () => {
     profiles as unknown as TenantProfileService,
     queries as unknown as AdminClientsQueryService,
     eventBus as unknown as EventBusService,
+    structure as unknown as PropertyStructureService,
   );
 
   beforeEach(() => {

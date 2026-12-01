@@ -1,46 +1,41 @@
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource, type EntityManager, In } from 'typeorm';
 import { StorageService } from '../../shared/storage';
-import { countPdfPages, InvalidPdfError, mergePdfs } from '../../utils/pdf';
-import { AuditAction, AuditEntityType } from '../audit/audit-action';
+import { mergePdfs } from '../../utils/pdf';
+import { AuditAction } from '../audit/audit-action';
 import type { AuditActor } from '../audit/audit-actor';
-import { AuditService } from '../audit/audit.service';
+import { AssembliesQueryService } from './assemblies-query.service';
+import type { AssemblyDetailView, UploadTargetView } from './assemblies.views';
 import {
   assertCanAdd,
   missingRequired,
   PROXIES_MERGED_LABEL,
 } from './assembly-document-rules';
-import { AssembliesQueryService, isUploaded } from './assemblies-query.service';
-import type {
-  AssemblyDetailView,
-  DocumentUploadTargetView,
-} from './assemblies.views';
+import { AssemblyAudit, assertClosable } from './assembly-lifecycle';
+import {
+  AssemblyUploads,
+  translateInvalidPdf,
+  type UploadEntity,
+} from './assembly-uploads';
 import type { AssemblyDto, RequestDocumentUploadDto } from './dto/assembly.dto';
 import {
   AssemblyDocument,
   AssemblyDocumentType,
-  AssemblyUploadStatus,
 } from './entities/assembly-document.entity';
+import { AssemblyProxy } from './entities/assembly-proxy.entity';
+import {
+  AssemblyUploadStatus,
+  isUploaded,
+} from './entities/assembly-upload.entity';
 import { Assembly, AssemblyStatus } from './entities/assembly.entity';
 
-const DEFAULT_CONTENT_TYPE = 'application/octet-stream';
 const PDF_CONTENT_TYPE = 'application/pdf';
 const MERGED_PROXIES_FILE_NAME = 'poderes-unificados.pdf';
 const DOCUMENT_NOT_FOUND = 'El documento no existe.';
-const CLOSED_MESSAGE = 'El expediente de la asamblea está cerrado.';
-
-/** Habilita en el trigger de BD el reemplazo de los poderes al cerrar. */
-const ALLOW_CLOSING_SQL = `SELECT set_config('zewa.assembly_closing', 'on', true)`;
-
-type AuditEntry = Pick<
-  Parameters<AuditService['record']>[0],
-  'action' | 'previousValues' | 'newValues'
->;
 
 /**
  * Ciclo de vida del expediente: borrador → en carga → cerrado. Los documentos
@@ -50,9 +45,10 @@ type AuditEntry = Pick<
 export class AssembliesService {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly audit: AuditService,
     private readonly storage: StorageService,
     private readonly queries: AssembliesQueryService,
+    private readonly uploads: AssemblyUploads,
+    private readonly audit: AssemblyAudit,
   ) {}
 
   async create(
@@ -72,7 +68,7 @@ export class AssembliesService {
           createdById: actor.actorUserId,
         }),
       );
-      await this.record(manager, actor, created, {
+      await this.audit.record(manager, actor, created, {
         action: AuditAction.AssemblyCreated,
         newValues: { number, type: dto.type, heldOn: dto.heldOn },
       });
@@ -102,7 +98,7 @@ export class AssembliesService {
       await manager
         .getRepository(Assembly)
         .update(assembly.id, { type: dto.type, heldOn: dto.heldOn });
-      await this.record(manager, actor, assembly, {
+      await this.audit.record(manager, actor, assembly, {
         action: AuditAction.AssemblyUpdated,
         previousValues: { type: assembly.type, heldOn: assembly.heldOn },
         newValues: { type: dto.type, heldOn: dto.heldOn },
@@ -112,60 +108,27 @@ export class AssembliesService {
   }
 
   /** Reserva el documento (pendiente) y entrega la URL para subirlo directo al storage. */
-  async requestUpload(
+  requestUpload(
     tenantId: string,
     id: string,
     dto: RequestDocumentUploadDto,
     actor: AuditActor,
-  ): Promise<DocumentUploadTargetView> {
-    const contentType = dto.contentType?.trim() || DEFAULT_CONTENT_TYPE;
-
-    return this.dataSource.transaction(async (manager) => {
-      const assembly = await this.queries.findOrFail(
-        tenantId,
-        id,
-        manager,
-        true,
-      );
-      assertOpen(assembly);
-      const name = assertCanAdd(
-        dto.type,
-        await uploadedTypes(manager, assembly.id),
-        { ...dto, contentType },
-      );
-
-      const target = await this.storage.createUploadTarget({
-        tenantId,
-        category: 'assemblies',
-        fileName: dto.fileName,
-        contentType,
-      });
-      const repository = manager.getRepository(AssemblyDocument);
-      const document = await repository.save(
-        repository.create({
-          tenantId,
-          assemblyId: assembly.id,
-          type: dto.type,
-          name,
-          storageKey: target.key,
-          fileName: dto.fileName,
-          contentType,
-          sizeBytes: dto.sizeBytes,
-          uploadedById: actor.actorUserId,
-        }),
-      );
-      return {
-        documentId: document.id,
-        uploadUrl: target.uploadUrl,
-        contentType,
-      };
+  ): Promise<UploadTargetView> {
+    return this.uploads.reserve(tenantId, id, dto, actor, {
+      build: async (manager, assembly, base) => {
+        const name = assertCanAdd(
+          dto.type,
+          await uploadedTypes(manager, assembly.id),
+          { ...base, name: dto.name },
+        );
+        return manager
+          .getRepository(AssemblyDocument)
+          .create({ ...base, type: dto.type, name });
+      },
     });
   }
 
-  /**
-   * Verifica que el archivo llegó al storage tal como se declaró y lo incorpora
-   * al expediente. El primer documento pasa la asamblea a «en carga».
-   */
+  /** Verifica el archivo y lo incorpora; el primero pasa la asamblea a «en carga». */
   async confirmUpload(
     tenantId: string,
     id: string,
@@ -173,85 +136,42 @@ export class AssembliesService {
     actor: AuditActor,
   ): Promise<AssemblyDetailView> {
     const document = await this.findDocumentOrFail(tenantId, id, documentId);
-    if (isUploaded(document)) return this.queries.detail(tenantId, id);
-
-    const stored = await this.storage.stat(tenantId, document.storageKey);
-    if (!stored) {
-      throw new ConflictException(
-        'El archivo todavía no se ha subido. Vuelve a intentarlo.',
-      );
-    }
-    if (stored.size !== document.sizeBytes) {
-      await this.discard(tenantId, document);
-      throw new BadRequestException(
-        'El archivo recibido no coincide con el declarado. Súbelo de nuevo.',
-      );
-    }
-    if (document.type === AssemblyDocumentType.Proxy) {
-      await this.assertReadablePdf(tenantId, document);
-    }
-
-    try {
-      await this.dataSource.transaction(async (manager) => {
-        const assembly = await this.queries.findOrFail(
-          tenantId,
-          id,
-          manager,
-          true,
+    await this.uploads.confirm(AssemblyDocument, document, actor, {
+      requirePdf: false,
+      assertAddable: async (manager, assembly) => {
+        assertCanAdd(
+          document.type,
+          await uploadedTypes(manager, assembly.id),
+          document,
         );
-        assertOpen(assembly);
-        assertCanAdd(document.type, await uploadedTypes(manager, assembly.id), {
-          ...document,
-        });
-
-        await manager
-          .getRepository(AssemblyDocument)
-          .update(document.id, { uploadStatus: AssemblyUploadStatus.Uploaded });
-        const startsLoading = assembly.status === AssemblyStatus.Draft;
-        if (startsLoading) {
-          await manager
-            .getRepository(Assembly)
-            .update(assembly.id, { status: AssemblyStatus.InProgress });
-        }
-        await this.record(manager, actor, assembly, {
-          action: AuditAction.AssemblyDocumentAdded,
-          newValues: {
-            documentId: document.id,
-            type: document.type,
-            name: document.name,
-            fileName: document.fileName,
-            sizeBytes: document.sizeBytes,
-            ...(startsLoading ? { status: AssemblyStatus.InProgress } : {}),
-          },
-        });
-      });
-    } catch (error) {
-      if (error instanceof ConflictException) {
-        await this.discard(tenantId, document);
-      }
-      throw error;
-    }
+      },
+      action: AuditAction.AssemblyDocumentAdded,
+      auditValues: {
+        documentId: document.id,
+        type: document.type,
+        name: document.name,
+      },
+    });
     return this.queries.detail(tenantId, id);
   }
 
-  /** Solo una subida sin verificar se puede retirar; los documentos del expediente no. */
   async cancelPendingUpload(
     tenantId: string,
     id: string,
     documentId: string,
   ): Promise<void> {
     const document = await this.findDocumentOrFail(tenantId, id, documentId);
-    if (isUploaded(document)) {
-      throw new ConflictException(
-        'Los documentos del expediente no se pueden eliminar.',
-      );
-    }
-    await this.discard(tenantId, document);
+    await this.uploads.cancelPending(
+      AssemblyDocument,
+      document,
+      'Los documentos del expediente no se pueden eliminar.',
+    );
   }
 
   /**
    * Sella el expediente: exige los obligatorios, descarta subidas pendientes y
-   * reemplaza los poderes por un único PDF unificado.
+   * agrega un PDF que une los poderes, por torre y apartamento. Los poderes
+   * individuales se conservan.
    */
   async close(
     tenantId: string,
@@ -260,19 +180,17 @@ export class AssembliesService {
   ): Promise<AssemblyDetailView> {
     const assembly = await this.queries.findOrFail(tenantId, id);
     assertClosable(assembly);
-    const documents = await this.dataSource
-      .getRepository(AssemblyDocument)
-      .find({
-        where: { assemblyId: id },
-        order: { createdAt: 'ASC', id: 'ASC' },
-      });
-    const uploaded = documents.filter(isUploaded);
-    assertNothingMissing(uploaded);
+    const [documents, allProxies] = await Promise.all([
+      this.dataSource
+        .getRepository(AssemblyDocument)
+        .findBy({ tenantId, assemblyId: id }),
+      this.queries.proxiesOf(tenantId, id),
+    ]);
+    assertNothingMissing(documents.filter(isUploaded));
 
-    const proxies = uploaded.filter(
-      ({ type }) => type === AssemblyDocumentType.Proxy,
-    );
-    const pending = documents.filter((document) => !isUploaded(document));
+    const proxies = allProxies.filter(isUploaded);
+    const pendingDocuments = documents.filter((item) => !isUploaded(item));
+    const pendingProxies = allProxies.filter((item) => !isUploaded(item));
     const merged = await this.mergeProxies(tenantId, proxies);
 
     await this.storage.withUploadRollback(
@@ -288,13 +206,11 @@ export class AssembliesService {
           );
           assertClosable(locked);
           await assertProxiesUnchanged(manager, id, proxies);
-          await manager.query(ALLOW_CLOSING_SQL);
 
-          const repository = manager.getRepository(AssemblyDocument);
-          const replaced = [...pending, ...proxies].map(({ id }) => id);
-          if (replaced.length > 0)
-            await repository.delete({ id: In(replaced) });
+          await deleteByIds(manager, AssemblyDocument, pendingDocuments);
+          await deleteByIds(manager, AssemblyProxy, pendingProxies);
           if (merged) {
+            const repository = manager.getRepository(AssemblyDocument);
             await repository.save(
               repository.create({
                 tenantId,
@@ -315,13 +231,13 @@ export class AssembliesService {
             closedAt: new Date(),
             closedById: actor.actorUserId,
           });
-          await this.record(manager, actor, locked, {
+          await this.audit.record(manager, actor, locked, {
             action: AuditAction.AssemblyClosed,
             newValues: {
               status: AssemblyStatus.Closed,
               documentCount:
-                uploaded.length - proxies.length + (merged ? 1 : 0),
-              proxiesMerged: proxies.length,
+                documents.length - pendingDocuments.length + (merged ? 1 : 0),
+              proxyCount: proxies.length,
             },
           });
         }),
@@ -329,14 +245,16 @@ export class AssembliesService {
 
     await this.storage.removeAllQuietly(
       tenantId,
-      [...proxies, ...pending].map(({ storageKey }) => storageKey),
+      [...pendingDocuments, ...pendingProxies].map(
+        ({ storageKey }) => storageKey,
+      ),
     );
     return this.queries.detail(tenantId, id);
   }
 
   private async mergeProxies(
     tenantId: string,
-    proxies: readonly AssemblyDocument[],
+    proxies: readonly AssemblyProxy[],
   ): Promise<{ key: string; size: number } | null> {
     if (proxies.length === 0) return null;
 
@@ -358,23 +276,6 @@ export class AssembliesService {
     return { key: stored.key, size: stored.size };
   }
 
-  private async assertReadablePdf(
-    tenantId: string,
-    document: AssemblyDocument,
-  ): Promise<void> {
-    try {
-      await translateInvalidPdf(async () =>
-        countPdfPages({
-          fileName: document.fileName,
-          content: await this.storage.read(tenantId, document.storageKey),
-        }),
-      );
-    } catch (error) {
-      await this.discard(tenantId, document);
-      throw error;
-    }
-  }
-
   private async findDocumentOrFail(
     tenantId: string,
     assemblyId: string,
@@ -385,36 +286,6 @@ export class AssembliesService {
       .findOneBy({ tenantId, assemblyId, id: documentId });
     if (!document) throw new NotFoundException(DOCUMENT_NOT_FOUND);
     return document;
-  }
-
-  /** Retira una subida pendiente: la fila y, después, el archivo. */
-  private async discard(
-    tenantId: string,
-    document: AssemblyDocument,
-  ): Promise<void> {
-    await this.dataSource
-      .getRepository(AssemblyDocument)
-      .delete({ id: document.id, uploadStatus: AssemblyUploadStatus.Pending });
-    await this.storage.removeQuietly(tenantId, document.storageKey);
-  }
-
-  private record(
-    manager: EntityManager,
-    { actorUserId, meta }: AuditActor,
-    assembly: Assembly,
-    entry: AuditEntry,
-  ): Promise<void> {
-    return this.audit.record(
-      {
-        actorUserId,
-        tenantId: assembly.tenantId,
-        entityType: AuditEntityType.Assembly,
-        entityId: assembly.id,
-        meta,
-        ...entry,
-      },
-      manager,
-    );
   }
 }
 
@@ -446,19 +317,15 @@ async function uploadedTypes(
   return documents.map(({ type }) => type);
 }
 
-function assertOpen(assembly: Assembly): void {
-  if (assembly.status === AssemblyStatus.Closed) {
-    throw new ConflictException(CLOSED_MESSAGE);
-  }
-}
-
-function assertClosable(assembly: Assembly): void {
-  assertOpen(assembly);
-  if (assembly.status === AssemblyStatus.Draft) {
-    throw new ConflictException(
-      'Carga los documentos de la asamblea antes de cerrar el expediente.',
-    );
-  }
+async function deleteByIds(
+  manager: EntityManager,
+  entity: UploadEntity,
+  rows: readonly { id: string }[],
+): Promise<void> {
+  if (rows.length === 0) return;
+  await manager
+    .getRepository(entity)
+    .delete({ id: In(rows.map(({ id }) => id)) });
 }
 
 function assertNothingMissing(uploaded: readonly AssemblyDocument[]): void {
@@ -475,29 +342,14 @@ function assertNothingMissing(uploaded: readonly AssemblyDocument[]): void {
 async function assertProxiesUnchanged(
   manager: EntityManager,
   assemblyId: string,
-  merged: readonly AssemblyDocument[],
+  merged: readonly AssemblyProxy[],
 ): Promise<void> {
-  const current = await manager.getRepository(AssemblyDocument).count({
-    where: {
-      assemblyId,
-      type: AssemblyDocumentType.Proxy,
-      uploadStatus: AssemblyUploadStatus.Uploaded,
-    },
+  const current = await manager.getRepository(AssemblyProxy).count({
+    where: { assemblyId, uploadStatus: AssemblyUploadStatus.Uploaded },
   });
   if (current !== merged.length) {
     throw new ConflictException(
-      'Se agregaron poderes mientras se cerraba el expediente. Vuelve a intentarlo.',
+      'Se registraron poderes mientras se cerraba el expediente. Vuelve a intentarlo.',
     );
-  }
-}
-
-async function translateInvalidPdf<T>(operation: () => Promise<T>): Promise<T> {
-  try {
-    return await operation();
-  } catch (error) {
-    if (error instanceof InvalidPdfError) {
-      throw new BadRequestException(error.message);
-    }
-    throw error;
   }
 }

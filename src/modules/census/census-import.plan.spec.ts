@@ -93,7 +93,7 @@ describe('planCensusImport', () => {
       context({ platformEmails: new Set(['root@zewa.co']) }),
     );
     expect(messages(errors)).toEqual([
-      '2: El inmueble 1 - 999 no existe; regístralo primero en Inmuebles.',
+      '2: El inmueble 1 - 999 no está en la estructura del conjunto.',
       '4: La misma persona y relación ya aparece en la fila 3 para este inmueble.',
       '5: El correo pertenece a un usuario de la plataforma; usa otro correo.',
     ]);

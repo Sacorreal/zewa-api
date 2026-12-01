@@ -41,6 +41,12 @@ import {
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import { MembershipStatus } from '../users/entities/membership.entity';
 import type { User } from '../users/entities/user.entity';
+import type {
+  ImportResultView,
+  TowerView,
+} from '../properties/properties.views';
+import type { PropertyUnit } from '../properties/property-key';
+import { PropertyStructureService } from '../properties/property-structure.service';
 import { MembershipsService } from '../users/memberships.service';
 import { UsersService } from '../users/users.service';
 import { AdminClientsQueryService } from './admin-clients-query.service';
@@ -85,6 +91,7 @@ export class AdminClientsService {
     private readonly profiles: TenantProfileService,
     private readonly queries: AdminClientsQueryService,
     private readonly eventBus: EventBusService,
+    private readonly structure: PropertyStructureService,
   ) {}
 
   /**
@@ -98,6 +105,7 @@ export class AdminClientsService {
     meta: RequestMeta,
   ): Promise<ClientCreatedView> {
     const documents = nameDocuments(dto.documentNames, files.documents);
+    const units = files.structure ? this.structure.parse(files.structure) : [];
     const taxId = this.normalizeTaxId(dto.taxId);
     await this.assertTaxIdAvailable(taxId);
 
@@ -118,6 +126,7 @@ export class AdminClientsService {
                 taxId,
                 logoKey,
                 documents: uploaded,
+                units,
                 email: dto.administratorEmail,
               },
               actor,
@@ -130,6 +139,44 @@ export class AdminClientsService {
     );
 
     return this.announceCreation(created, actor);
+  }
+
+  structureTemplate(): Buffer {
+    return this.structure.template();
+  }
+
+  async towers(id: string): Promise<TowerView[]> {
+    const tenant = await this.queries.findTenantOrFail(id);
+    return this.structure.towers(tenant.id);
+  }
+
+  /** Agrega unidades a la estructura del conjunto; las existentes se conservan. */
+  async importStructure(
+    id: string,
+    content: Buffer,
+    actor: AuthPrincipal,
+    meta: RequestMeta,
+  ): Promise<ImportResultView> {
+    const tenant = await this.queries.findTenantOrFail(id);
+    return this.structure.importCsv(
+      tenant.id,
+      content,
+      auditActorOf(actor, meta),
+    );
+  }
+
+  async removeUnit(
+    id: string,
+    propertyId: string,
+    actor: AuthPrincipal,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const tenant = await this.queries.findTenantOrFail(id);
+    await this.structure.remove(
+      tenant.id,
+      propertyId,
+      auditActorOf(actor, meta),
+    );
   }
 
   async addDocument(
@@ -313,6 +360,7 @@ export class AdminClientsService {
       taxId: string;
       logoKey: string | null;
       documents: UploadedTenantDocument[];
+      units: PropertyUnit[];
       email: string;
     },
     actor: AuthPrincipal,
@@ -337,6 +385,15 @@ export class AdminClientsService {
       actor.userId,
       manager,
     );
+
+    if (params.units.length > 0) {
+      await this.structure.register(
+        tenant.id,
+        params.units,
+        auditActorOf(actor, meta),
+        manager,
+      );
+    }
 
     const administrator = await this.users.findOrCreatePending(
       params.email,
@@ -375,6 +432,7 @@ export class AdminClientsService {
           status: tenant.status,
           hasLogo: tenant.logoKey !== null,
           documents: params.documents.map(({ name }) => name),
+          units: params.units.length,
         },
         meta,
       },

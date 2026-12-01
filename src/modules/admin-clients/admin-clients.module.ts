@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from '../audit/audit.module';
 import { InvitationsModule } from '../invitations/invitations.module';
+import { PropertiesModule } from '../properties/properties.module';
 import { Tenant } from '../tenants/entities/tenant.entity';
 import { TenantsModule } from '../tenants/tenants.module';
 import { User } from '../users/entities/user.entity';
@@ -18,6 +19,7 @@ import { AdminClientsService } from './admin-clients.service';
     InvitationsModule,
     AuditModule,
     TenantsModule,
+    PropertiesModule,
   ],
   controllers: [AdminClientsController],
   providers: [AdminClientsService, AdminClientsQueryService],
