@@ -10,6 +10,7 @@ import { EmailService } from '../email.service';
 import { EMAIL_OPTIONS } from '../email.tokens';
 import { councilMemberAppointedTemplate } from '../templates/council-member-appointed.template';
 import { councilMemberRemovedTemplate } from '../templates/council-member-removed.template';
+import { councilNotificationEmailRegisteredTemplate } from '../templates/council-notification-email-registered.template';
 import { invitationCreatedTemplate } from '../templates/invitation-created.template';
 import { passwordResetRequestedTemplate } from '../templates/password-reset-requested.template';
 
@@ -101,6 +102,19 @@ export class EmailNotificationListener {
     );
     await this.email.send(payload.email, rendered, {
       idempotencyKey: `council-member-removed/${payload.councilMemberId}`,
+    });
+  }
+
+  @OnAppEvent('council.notification-email-registered', { channel: 'email' })
+  async sendCouncilNotificationEmailRegistered(
+    payload: AppEventPayload<'council.notification-email-registered'>,
+  ): Promise<void> {
+    const rendered = councilNotificationEmailRegisteredTemplate(
+      payload,
+      this.templateContext,
+    );
+    await this.email.send(payload.email, rendered, {
+      idempotencyKey: `council-notification-email/${payload.tenantId}/${payload.registeredAt.getTime()}`,
     });
   }
 }

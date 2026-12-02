@@ -5,7 +5,10 @@ import { AuditModule } from '../audit/audit.module';
 import { RoleAssignmentsModule } from '../role-assignments/role-assignments.module';
 import { CouncilAcceptanceController } from './council-acceptance.controller';
 import { CouncilAcceptanceService } from './council-acceptance.service';
+import { CouncilNotificationRecipient } from './council-notification-recipient';
 import { CouncilQueryService } from './council-query.service';
+import { CouncilSettingsController } from './council-settings.controller';
+import { CouncilSettingsService } from './council-settings.service';
 import {
   buildCouncilOptions,
   COUNCIL_OPTIONS,
@@ -14,6 +17,7 @@ import {
 import { CouncilController } from './council.controller';
 import { CouncilService } from './council.service';
 import { CouncilMember } from './entities/council-member.entity';
+import { CouncilSettings } from './entities/council-settings.entity';
 
 const councilOptionsProvider: Provider = {
   provide: COUNCIL_OPTIONS,
@@ -22,19 +26,29 @@ const councilOptionsProvider: Provider = {
     buildCouncilOptions((key) => config.get<unknown>(key)),
 };
 
-/** Consejo de administración: nombramientos con aceptación por correo e historial. */
+/**
+ * Consejo de administración: nombramientos con aceptación por correo,
+ * historial y correo colectivo de notificaciones (`CouncilNotificationRecipient`).
+ */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([CouncilMember]),
+    TypeOrmModule.forFeature([CouncilMember, CouncilSettings]),
     AuditModule,
     RoleAssignmentsModule,
   ],
-  controllers: [CouncilController, CouncilAcceptanceController],
+  controllers: [
+    CouncilSettingsController,
+    CouncilController,
+    CouncilAcceptanceController,
+  ],
   providers: [
     councilOptionsProvider,
     CouncilService,
     CouncilQueryService,
     CouncilAcceptanceService,
+    CouncilSettingsService,
+    CouncilNotificationRecipient,
   ],
+  exports: [CouncilNotificationRecipient],
 })
 export class CouncilModule {}

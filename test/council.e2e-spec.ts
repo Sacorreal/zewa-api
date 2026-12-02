@@ -353,4 +353,62 @@ describe('Consejo de administración (e2e)', () => {
       .expect(200);
     expect(body).toEqual([]);
   });
+
+  describe('correo de notificaciones del consejo', () => {
+    const settingsPath = `${API}/tenant/council/settings`;
+    const COUNCIL_EMAIL = 'consejo@pinos.test';
+
+    const saveEmail = (notificationEmail: string | null, token = pinos) =>
+      http().put(settingsPath).set(bearer(token)).send({ notificationEmail });
+
+    it('empieza sin correo registrado', async () => {
+      const { body } = await http()
+        .get(settingsPath)
+        .set(bearer(pinos))
+        .expect(200);
+      expect(body).toEqual({ notificationEmail: null, updatedAt: null });
+    });
+
+    it('rechaza un correo no válido', async () => {
+      await saveEmail('no-es-correo').expect(400);
+    });
+
+    it('registra el correo, lo confirma a esa dirección y lo audita', async () => {
+      const sent = email.sent.length;
+      const { body } = await saveEmail('  Consejo@Pinos.test ').expect(200);
+      expect(body).toMatchObject({ notificationEmail: COUNCIL_EMAIL });
+
+      await email.waitForSent(sent + 1);
+      expect(email.sent.at(-1)).toMatchObject({ to: [COUNCIL_EMAIL] });
+
+      const audits = await dataSource.getRepository(AuditLog).findBy({
+        action: AuditAction.CouncilSettingsUpdated,
+      });
+      expect(audits).toHaveLength(1);
+      expect(audits[0].newValues).toEqual({ notificationEmail: COUNCIL_EMAIL });
+    });
+
+    it('no reenvía la confirmación ni audita si el correo no cambia', async () => {
+      const sent = email.sent.length;
+      await saveEmail(COUNCIL_EMAIL).expect(200);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(email.sent).toHaveLength(sent);
+      expect(
+        await dataSource.getRepository(AuditLog).countBy({
+          action: AuditAction.CouncilSettingsUpdated,
+        }),
+      ).toBe(1);
+    });
+
+    it('aísla el correo por conjunto y permite quitarlo', async () => {
+      const { body: other } = await http()
+        .get(settingsPath)
+        .set(bearer(robles))
+        .expect(200);
+      expect(other).toMatchObject({ notificationEmail: null });
+
+      const { body } = await saveEmail('').expect(200);
+      expect(body).toMatchObject({ notificationEmail: null });
+    });
+  });
 });

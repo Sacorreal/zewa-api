@@ -81,3 +81,10 @@ export function toCouncilMemberView(member: CouncilMember): CouncilMemberView {
     updatedAt: member.updatedAt,
   };
 }
+
+/** Configuración del consejo; `updatedAt` es `null` si nunca se ha guardado. */
+export interface CouncilSettingsView {
+  /** Correo colectivo al que se notifica al consejo como órgano. */
+  notificationEmail: string | null;
+  updatedAt: Date | null;
+}

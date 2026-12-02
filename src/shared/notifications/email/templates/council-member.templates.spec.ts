@@ -2,6 +2,7 @@ import type { AppEventPayload } from '../../../events';
 import type { EmailTemplateContext } from '../contracts/email-template';
 import { councilMemberAppointedTemplate } from './council-member-appointed.template';
 import { councilMemberRemovedTemplate } from './council-member-removed.template';
+import { councilNotificationEmailRegisteredTemplate } from './council-notification-email-registered.template';
 
 const appointed: AppEventPayload<'council-member.appointed'> = {
   councilMemberId: 'member-1',
@@ -54,5 +55,23 @@ describe('councilMemberRemovedTemplate', () => {
 
     expect(text).toContain('retiro como secretario del consejo');
     expect(text).toContain('ya no es válido');
+  });
+});
+
+describe('councilNotificationEmailRegisteredTemplate', () => {
+  it('confirma el registro del correo colectivo y escapa el nombre del conjunto', () => {
+    const { subject, html, text } = councilNotificationEmailRegisteredTemplate(
+      {
+        tenantId: 'tenant-1',
+        tenantName: '<i>Los Pinos</i>',
+        email: 'consejo@pinos.test',
+        registeredAt: new Date('2026-12-02T15:00:00Z'),
+      },
+      context,
+    );
+
+    expect(subject).toContain('correo del consejo de administración');
+    expect(text).toContain('correo de notificaciones del consejo');
+    expect(html).not.toContain('<i>Los Pinos</i>');
   });
 });

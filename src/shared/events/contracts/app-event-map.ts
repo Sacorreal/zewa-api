@@ -75,6 +75,14 @@ export interface AppEventMap {
     role: 'PRESIDENTE' | 'SECRETARIO' | 'MIEMBRO';
   };
 
+  /** Nuevo correo colectivo del consejo: se le confirma que quedó registrado. */
+  'council.notification-email-registered': {
+    tenantId: string;
+    tenantName: string;
+    email: string;
+    registeredAt: Date;
+  };
+
   // 🤖 AGENTES DE IA
 
   /** Análisis de descargos reservado (`RUNNING`); el agente corre fuera de la petición HTTP. */

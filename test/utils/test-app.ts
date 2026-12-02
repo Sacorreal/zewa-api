@@ -23,6 +23,7 @@ const TABLES = [
   'defense_analysis_revisions',
   'defense_analyses',
   'council_members',
+  'council_settings',
   'auth_sessions',
   'invitations',
   'password_reset_tokens',

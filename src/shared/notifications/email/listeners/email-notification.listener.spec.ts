@@ -90,6 +90,12 @@ describe('EmailNotificationListener', () => {
         provider: 'EmailNotificationListener',
         handler: 'sendCouncilRemoval',
       },
+      {
+        event: 'council.notification-email-registered',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendCouncilNotificationEmailRegistered',
+      },
     ]);
   });
 
