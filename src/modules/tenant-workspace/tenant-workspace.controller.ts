@@ -6,12 +6,13 @@ import {
   type RequestMeta,
 } from '../../shared/http/request-meta.decorator';
 import { AuditAction } from '../audit/audit-action';
+import { Capability } from '../authorization/capability-keys';
+import { RequireCapability } from '../authorization/decorators/require-capability.decorator';
 import { AuthScope } from '../auth/auth-scope';
 import type { AuthPrincipal, TenantContext } from '../auth/auth.types';
 import {
   CurrentPrincipal,
   CurrentTenant,
-  RequireMembershipRole,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
 import { locationSchemeOf, Tenant } from '../tenants/entities/tenant.entity';
@@ -22,7 +23,6 @@ import {
   type ValidatedLogo,
 } from '../tenants/tenant-logo';
 import { TenantProfileService } from '../tenants/tenant-profile.service';
-import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import { UpdateTenantProfileDto } from './dto/tenant-profile.dto';
 
 /**
@@ -51,17 +51,21 @@ export class TenantWorkspaceController {
       status: tenant.status,
       logoUrl: await this.logos.urlFor(tenant.id, tenant.logoKey),
       roles: context.roles,
+      capabilities: context.capabilities,
     };
   }
 
   @Get('profile')
-  @RequireMembershipRole(MembershipRoleName.Administrador)
+  @RequireCapability(
+    Capability.TenantProfileView,
+    Capability.TenantProfileManage,
+  )
   async profile(@CurrentTenant() context: TenantContext) {
     return this.profileView(await this.findTenant(context));
   }
 
   @Patch('profile')
-  @RequireMembershipRole(MembershipRoleName.Administrador)
+  @RequireCapability(Capability.TenantProfileManage)
   @LogoUpload()
   async updateProfile(
     @CurrentTenant() context: TenantContext,

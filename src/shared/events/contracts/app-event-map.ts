@@ -74,6 +74,14 @@ export interface AppEventMap {
     tenantName: string;
     role: 'PRESIDENTE' | 'SECRETARIO' | 'MIEMBRO';
   };
+
+  // 🤖 AGENTES DE IA
+
+  /** Análisis de descargos reservado (`RUNNING`); el agente corre fuera de la petición HTTP. */
+  'defense-analysis.requested': {
+    analysisId: string;
+    tenantId: string;
+  };
 }
 
 export type AppEventName = keyof AppEventMap;

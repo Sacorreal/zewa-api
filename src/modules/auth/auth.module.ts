@@ -4,6 +4,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { SecurityModule } from '../../shared/security/security.module';
+import { CapabilityGuard } from '../authorization/guards/capability.guard';
 import { AuditModule } from '../audit/audit.module';
 import { UsersModule } from '../users/users.module';
 import { AuthSessionsService } from './auth-sessions.service';
@@ -17,7 +18,6 @@ import { AuthService } from './auth.service';
 import { CredentialsVerifier } from './credentials-verifier';
 import { AuthSession } from './entities/auth-session.entity';
 import { AccessTokenGuard } from './guards/access-token.guard';
-import { MembershipRoleGuard } from './guards/membership-role.guard';
 import { ScopeGuard } from './guards/scope.guard';
 import { PasswordResetToken } from './password-reset/entities/password-reset-token.entity';
 import {
@@ -47,8 +47,9 @@ const authOptionsProvider: Provider = {
 };
 
 /**
- * Autenticación global: registra `AccessTokenGuard` y `ScopeGuard` como
- * guards de aplicación (en ese orden), así toda ruta nueva nace protegida.
+ * Autenticación global: registra `AccessTokenGuard`, `ScopeGuard` y
+ * `CapabilityGuard` como guards de aplicación (en ese orden), así toda ruta
+ * nueva nace protegida.
  */
 @Module({
   imports: [
@@ -81,7 +82,7 @@ const authOptionsProvider: Provider = {
     PasswordResetService,
     { provide: APP_GUARD, useClass: AccessTokenGuard },
     { provide: APP_GUARD, useClass: ScopeGuard },
-    { provide: APP_GUARD, useClass: MembershipRoleGuard },
+    { provide: APP_GUARD, useClass: CapabilityGuard },
   ],
 })
 export class AuthModule {}

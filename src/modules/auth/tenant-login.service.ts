@@ -10,7 +10,7 @@ import { AuditService } from '../audit/audit.service';
 import type { Tenant } from '../tenants/entities/tenant.entity';
 import {
   MembershipRoleName,
-  RESIDENT_ROLES,
+  PERSON_ROLES,
 } from '../users/entities/membership-role.entity';
 import type { Membership } from '../users/entities/membership.entity';
 import type { User } from '../users/entities/user.entity';
@@ -99,7 +99,7 @@ export class TenantLoginService {
 
     const memberships = await this.memberships.findOperableForUserWithRoles(
       user.id,
-      RESIDENT_ROLES,
+      PERSON_ROLES,
     );
     const tenants = memberships.map(({ tenant }) =>
       toTenantOption(tenant as Tenant),

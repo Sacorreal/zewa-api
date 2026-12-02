@@ -125,9 +125,9 @@ describe('Contexto documental del agente de IA (e2e)', () => {
     it('admite varios documentos y los lista en orden de carga', async () => {
       await addPlatformDocument(rootToken, {
         title: 'Decreto reglamentario',
-        bytes: Buffer.from('decreto'),
-        name: 'decreto.docx',
-        type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        bytes: Buffer.from('%PDF-1.7 decreto'),
+        name: 'decreto.pdf',
+        type: 'application/pdf',
       }).expect(201);
 
       expect((await listPlatformDocuments()).map(({ name }) => name)).toEqual([
@@ -228,7 +228,7 @@ describe('Contexto documental del agente de IA (e2e)', () => {
         .post(`${API}/tenant/documents`)
         .set(bearer(tenantToken))
         .field('name', 'Reglamento de propiedad horizontal')
-        .attach('file', Buffer.from('reglamento'), {
+        .attach('file', Buffer.from('%PDF-1.7 reglamento'), {
           filename: 'reglamento.pdf',
           contentType: 'application/pdf',
         })
@@ -248,7 +248,7 @@ describe('Contexto documental del agente de IA (e2e)', () => {
         [ContextLayerScope.Tenant, ['Reglamento de propiedad horizontal']],
       ]);
       await expect(layers[1].documents[0].read()).resolves.toEqual(
-        Buffer.from('reglamento'),
+        Buffer.from('%PDF-1.7 reglamento'),
       );
     });
   });

@@ -1,12 +1,12 @@
 import { Controller, Get } from '@nestjs/common';
+import { Capability } from '../authorization/capability-keys';
+import { RequireCapability } from '../authorization/decorators/require-capability.decorator';
 import { AuthScope } from '../auth/auth-scope';
 import type { TenantContext } from '../auth/auth.types';
 import {
   CurrentTenant,
-  RequireMembershipRole,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
-import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import { PropertyStructureService } from './property-structure.service';
 
 /**
@@ -14,7 +14,7 @@ import { PropertyStructureService } from './property-structure.service';
  * unidades. Es la fuente de todo selector de unidad de la UI.
  */
 @RequireScope(AuthScope.Tenant)
-@RequireMembershipRole(MembershipRoleName.Administrador)
+@RequireCapability(Capability.StructureView)
 @Controller('tenant/structure')
 export class TenantStructureController {
   constructor(private readonly structure: PropertyStructureService) {}

@@ -13,15 +13,15 @@ import {
   type RequestMeta,
 } from '../../shared/http/request-meta.decorator';
 import { auditActorOf } from '../audit/audit-actor';
+import { Capability } from '../authorization/capability-keys';
+import { RequireCapability } from '../authorization/decorators/require-capability.decorator';
 import { AuthScope } from '../auth/auth-scope';
 import type { AuthPrincipal, TenantContext } from '../auth/auth.types';
 import {
   CurrentPrincipal,
   CurrentTenant,
-  RequireMembershipRole,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
-import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import { AssemblyProxiesService } from './assembly-proxies.service';
 import { RequestProxyUploadDto } from './dto/assembly.dto';
 
@@ -30,7 +30,7 @@ import { RequestProxyUploadDto } from './dto/assembly.dto';
  * no hay edición ni borrado de un poder registrado.
  */
 @RequireScope(AuthScope.Tenant)
-@RequireMembershipRole(MembershipRoleName.Administrador)
+@RequireCapability(Capability.AssembliesManage)
 @Controller('tenant/assemblies/:id/proxies')
 export class AssemblyProxiesController {
   constructor(private readonly proxies: AssemblyProxiesService) {}

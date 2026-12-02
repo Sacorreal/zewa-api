@@ -16,12 +16,13 @@ import {
   type RequestMeta,
 } from '../../shared/http/request-meta.decorator';
 import { auditActorOf } from '../audit/audit-actor';
+import { Capability } from '../authorization/capability-keys';
+import { RequireCapability } from '../authorization/decorators/require-capability.decorator';
 import { AuthScope } from '../auth/auth-scope';
 import type { AuthPrincipal, TenantContext } from '../auth/auth.types';
 import {
   CurrentPrincipal,
   CurrentTenant,
-  RequireMembershipRole,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
 import { AddContextDocumentDto } from '../context-documents/dto/add-context-document.dto';
@@ -33,19 +34,22 @@ import {
 } from '../context-documents/document-file';
 import { UpdateContextDocumentDto } from '../context-documents/dto/update-context-document.dto';
 import { TenantDocumentsService } from '../tenants/tenant-documents.service';
-import { MembershipRoleName } from '../users/entities/membership-role.entity';
 
 /**
  * Documentos de contexto del agente de IA, administrados por el propio
  * conjunto. El tenant sale de la membresía (`@CurrentTenant()`), nunca del cliente.
  */
 @RequireScope(AuthScope.Tenant)
-@RequireMembershipRole(MembershipRoleName.Administrador)
+@RequireCapability(Capability.TenantDocumentsManage)
 @Controller('tenant/documents')
 export class TenantDocumentsController {
   constructor(private readonly documents: TenantDocumentsService) {}
 
   @Get()
+  @RequireCapability(
+    Capability.TenantDocumentsView,
+    Capability.TenantDocumentsManage,
+  )
   list(@CurrentTenant() { tenantId }: TenantContext) {
     return this.documents.listViews(tenantId);
   }

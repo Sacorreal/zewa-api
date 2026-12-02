@@ -19,6 +19,10 @@ import {
   EMAIL_PROVIDER_NAMES,
   type EmailProviderName,
 } from '../notifications/email/contracts/email.types';
+import {
+  LLM_PROVIDER_NAMES,
+  type LlmProviderName,
+} from '../ai/contracts/llm.types';
 import { NodeEnv, usesHostConnection } from './environment';
 
 const usesHostDb = (env: EnvironmentVariables) =>
@@ -29,6 +33,9 @@ const MIN_JWT_SECRET_LENGTH = 32;
 const isRemote = (env: EnvironmentVariables) => !usesHostDb(env);
 const usesResend = (env: EnvironmentVariables) =>
   (env.EMAIL_PROVIDER ?? DEFAULT_EMAIL_PROVIDER) === 'resend';
+const usesAiProvider =
+  (provider: LlmProviderName) => (env: EnvironmentVariables) =>
+    env.AI_PROVIDER === provider;
 
 /**
  * Catálogo único de variables de entorno. Si falta una requerida para el
@@ -184,6 +191,32 @@ export class EnvironmentVariables {
   @IsOptional()
   @IsString()
   TRUST_PROXY?: string;
+
+  /** Sin valor, la API arranca pero los análisis con IA responden 503. */
+  @IsOptional()
+  @IsIn(LLM_PROVIDER_NAMES)
+  AI_PROVIDER?: LlmProviderName;
+
+  @ValidateIf(usesAiProvider('openai'))
+  @IsString()
+  @IsNotEmpty()
+  AI_MODEL?: string;
+
+  @ValidateIf(usesAiProvider('anthropic'))
+  @IsString()
+  @IsNotEmpty()
+  ANTHROPIC_API_KEY?: string;
+
+  @ValidateIf(usesAiProvider('openai'))
+  @IsString()
+  @IsNotEmpty()
+  OPENAI_API_KEY?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @IsPositive()
+  AI_REQUEST_TIMEOUT_MS?: number;
 }
 
 const describeError = (error: ValidationError): string =>

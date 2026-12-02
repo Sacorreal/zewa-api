@@ -63,6 +63,7 @@ export class CensusService {
             profile: toMemberProfile(dto),
           },
         ],
+        actor,
         manager,
       );
       const occupant = registered.find(
@@ -100,7 +101,7 @@ export class CensusService {
     await this.dataSource.transaction(async (manager) => {
       const occupant = await this.queries.findOrFail(tenantId, id, manager);
       await assertNotSeatedOnCouncil(manager, occupant);
-      await this.writer.unregister(occupant, manager);
+      await this.writer.unregister(occupant, actor, manager);
       await this.record(manager, actor, tenantId, occupant, {
         action: AuditAction.OccupantRemoved,
         previousValues: relationValues(occupant),

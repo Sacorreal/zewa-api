@@ -30,15 +30,24 @@ describe('assertCanAdd', () => {
     ).not.toThrow();
   });
 
-  it('el acta solo admite PDF o Word', () => {
-    expect(() =>
-      assertCanAdd(
-        Type.Minutes,
-        [],
-        pdf({ fileName: 'acta.png', contentType: 'image/png' }),
-      ),
-    ).toThrow('solo admite PDF o Word');
-  });
+  it.each([Type.Convocation, Type.Minutes, Type.AuditReport])(
+    '%s solo admite PDF (ni Word ni imagen)',
+    (type) => {
+      for (const file of [
+        { fileName: 'doc.png', contentType: 'image/png' },
+        {
+          fileName: 'doc.docx',
+          contentType:
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        },
+      ]) {
+        expect(() => assertCanAdd(type, [], pdf(file))).toThrow(
+          'solo admite PDF.',
+        );
+      }
+      expect(() => assertCanAdd(type, [], pdf())).not.toThrow();
+    },
+  );
 
   it('reconoce el formato por extensión si el navegador no informa el MIME', () => {
     expect(() =>

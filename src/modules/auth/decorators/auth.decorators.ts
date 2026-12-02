@@ -4,7 +4,6 @@ import {
   InternalServerErrorException,
   SetMetadata,
 } from '@nestjs/common';
-import type { MembershipRoleName } from '../../users/entities/membership-role.entity';
 import type { AuthScope } from '../auth-scope';
 import type {
   AuthenticatedRequest,
@@ -22,15 +21,6 @@ export const REQUIRED_SCOPES_KEY = 'auth:requiredScopes';
  */
 export const RequireScope = (...scopes: AuthScope[]) =>
   SetMetadata(REQUIRED_SCOPES_KEY, scopes);
-
-export const REQUIRED_MEMBERSHIP_ROLES_KEY = 'auth:requiredMembershipRoles';
-
-/**
- * Exige alguno de los roles en el conjunto de la sesión. Va junto a
- * `@RequireScope(AuthScope.Tenant)`, que resuelve la membresía.
- */
-export const RequireMembershipRole = (...roles: MembershipRoleName[]) =>
-  SetMetadata(REQUIRED_MEMBERSHIP_ROLES_KEY, roles);
 
 const requestOf = (context: ExecutionContext): AuthenticatedRequest =>
   context.switchToHttp().getRequest<AuthenticatedRequest>();

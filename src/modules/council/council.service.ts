@@ -15,17 +15,18 @@ import { AuditAction, AuditEntityType } from '../audit/audit-action';
 import type { AuditActor } from '../audit/audit-actor';
 import { AuditService } from '../audit/audit.service';
 import type { AuditValues } from '../audit/entities/audit-log.entity';
-import {
-  PropertyOccupant,
-  PropertyRelation,
-} from '../properties/entities/property-occupant.entity';
+import { findTenantOwner } from '../properties/find-tenant-owner';
 import { Property } from '../properties/entities/property.entity';
+import { RoleAssignments } from '../role-assignments/role-assignments';
 import { formatUnitLocation } from '../tenants/unit-location-scheme';
+import { MembershipRoleName } from '../users/entities/membership-role.entity';
+import { todayInColombia } from '../../utils/colombia-date';
 import { locationSchemeOf, Tenant } from '../tenants/entities/tenant.entity';
 import { isSeated, memberValues } from './council-member-rules';
 import { CouncilQueryService } from './council-query.service';
 import { COUNCIL_OPTIONS, type CouncilOptions } from './council.config';
-import { type CouncilMemberView, memberDisplayName } from './council.views';
+import type { CouncilMemberView } from './council.views';
+import { memberDisplayName } from '../users/member-display-name';
 import type { AppointCouncilMemberDto } from './dto/council-member.dto';
 import {
   COUNCIL_MEMBERSHIP_UNIQUE,
@@ -35,8 +36,6 @@ import {
   CouncilRole,
 } from './entities/council-member.entity';
 
-const NOT_AN_OWNER =
-  'La persona elegida no está registrada como propietaria en el censo del conjunto.';
 const NOT_SEATED =
   'El nombramiento ya fue rechazado o retirado; queda solo en el historial.';
 
@@ -65,16 +64,22 @@ export class CouncilService {
     private readonly queries: CouncilQueryService,
     private readonly audit: AuditService,
     private readonly eventBus: EventBusService,
+    private readonly roles: RoleAssignments,
     @Inject(COUNCIL_OPTIONS) private readonly options: CouncilOptions,
   ) {}
 
   async appoint(
     tenantId: string,
-    { occupantId, role }: AppointCouncilMemberDto,
+    { occupantId, role, termEndsOn }: AppointCouncilMemberDto,
     actor: AuditActor,
   ): Promise<CouncilMemberView> {
+    if (termEndsOn && termEndsOn < todayInColombia()) {
+      throw new BadRequestException(
+        'La fecha de fin del periodo no puede ser anterior a hoy.',
+      );
+    }
     const notifiable = await this.seatTransaction(async (manager) => {
-      const owner = await findOwner(manager, tenantId, occupantId);
+      const owner = await findTenantOwner(manager, tenantId, occupantId);
       const email = owner.membership!.user!.email;
       const link = this.newLink();
       const repository = manager.getRepository(CouncilMember);
@@ -89,6 +94,7 @@ export class CouncilService {
           status: CouncilMemberStatus.Pending,
           tokenHash: hashToken(link.token),
           tokenExpiresAt: link.expiresAt,
+          termEndsOn: termEndsOn ?? null,
           createdById: actor.actorUserId,
         }),
       );
@@ -98,6 +104,7 @@ export class CouncilService {
           ...memberValues(member),
           propertyId: member.propertyId,
           membershipId: member.membershipId,
+          termEndsOn: member.termEndsOn,
         },
       });
       return this.notifiable(manager, member, link);
@@ -171,6 +178,16 @@ export class CouncilService {
     const notifiable = await this.dataSource.transaction(async (manager) => {
       const member = await this.lockSeated(manager, tenantId, id);
       const previous = memberValues(member);
+      if (member.membershipId) {
+        await this.roles.revokeRole(
+          tenantId,
+          member.membershipId,
+          MembershipRoleName.ConsejoAdministracion,
+          'Retiro del consejo de administración.',
+          actor,
+          manager,
+        );
+      }
       Object.assign(member, {
         status: CouncilMemberStatus.Removed,
         tokenHash: null,
@@ -296,17 +313,4 @@ export class CouncilService {
       manager,
     );
   }
-}
-
-async function findOwner(
-  manager: EntityManager,
-  tenantId: string,
-  occupantId: string,
-): Promise<PropertyOccupant> {
-  const owner = await manager.getRepository(PropertyOccupant).findOne({
-    where: { tenantId, id: occupantId, relation: PropertyRelation.Owner },
-    relations: { membership: { user: true } },
-  });
-  if (!owner?.membership?.user) throw new BadRequestException(NOT_AN_OWNER);
-  return owner;
 }

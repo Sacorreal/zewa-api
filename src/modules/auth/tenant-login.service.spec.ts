@@ -4,7 +4,7 @@ import type { AuditService } from '../audit/audit.service';
 import type { Tenant } from '../tenants/entities/tenant.entity';
 import {
   MembershipRoleName,
-  RESIDENT_ROLES,
+  PERSON_ROLES,
 } from '../users/entities/membership-role.entity';
 import type { Membership } from '../users/entities/membership.entity';
 import type { User } from '../users/entities/user.entity';
@@ -136,7 +136,7 @@ describe('TenantLoginService', () => {
 
       expect(memberships.findOperableForUserWithRoles).toHaveBeenCalledWith(
         RESIDENT.id,
-        RESIDENT_ROLES,
+        PERSON_ROLES,
       );
       expect(sessions.issue).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -169,7 +169,7 @@ describe('TenantLoginService', () => {
       ]);
     });
 
-    it('sin rol de residente o propietario responde 403', async () => {
+    it('sin roles vigentes de persona responde 403', async () => {
       memberships.findOperableForUserWithRoles.mockResolvedValue([]);
 
       await expect(

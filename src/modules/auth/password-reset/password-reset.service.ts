@@ -21,7 +21,7 @@ import { AuditService } from '../../audit/audit.service';
 import type { Tenant } from '../../tenants/entities/tenant.entity';
 import {
   MembershipRoleName,
-  RESIDENT_ROLES,
+  PERSON_ROLES,
 } from '../../users/entities/membership-role.entity';
 import { User, UserStatus } from '../../users/entities/user.entity';
 import { MembershipsService } from '../../users/memberships.service';
@@ -104,14 +104,14 @@ export class PasswordResetService {
     }
   }
 
-  /** Solo cuentas con acceso operable como residente o propietario. */
+  /** Solo cuentas con acceso operable por el acceso de personas (cualquier rol salvo administrador). */
   async requestForResident(email: string, meta: RequestMeta): Promise<void> {
     const user = await this.users.findByEmail(email);
     if (!user) return;
 
     const memberships = await this.memberships.findOperableForUserWithRoles(
       user.id,
-      RESIDENT_ROLES,
+      PERSON_ROLES,
     );
     if (memberships.length === 0) return;
 

@@ -15,9 +15,9 @@ import {
 import {
   type CouncilCandidateView,
   type CouncilMemberView,
-  memberDisplayName,
   toCouncilMemberView,
 } from './council.views';
+import { memberDisplayName } from '../users/member-display-name';
 
 const MEMBER_NOT_FOUND = 'El nombramiento no existe en este conjunto.';
 

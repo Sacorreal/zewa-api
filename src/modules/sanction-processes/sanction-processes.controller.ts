@@ -13,15 +13,15 @@ import {
   type RequestMeta,
 } from '../../shared/http/request-meta.decorator';
 import { auditActorOf } from '../audit/audit-actor';
+import { Capability } from '../authorization/capability-keys';
+import { RequireCapability } from '../authorization/decorators/require-capability.decorator';
 import { AuthScope } from '../auth/auth-scope';
 import type { AuthPrincipal, TenantContext } from '../auth/auth.types';
 import {
   CurrentPrincipal,
   CurrentTenant,
-  RequireMembershipRole,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
-import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import {
   ConfigureSanctionNumberingDto,
   CreateSanctionProcessDto,
@@ -32,9 +32,9 @@ import { SanctionProcessNumbering } from './sanction-process-numbering';
 import { SanctionProcessesQueryService } from './sanction-processes-query.service';
 import { SanctionProcessesService } from './sanction-processes.service';
 
-/** Procesos sancionatorios del conjunto de la sesión; solo para su administrador. */
+/** Procesos sancionatorios del conjunto de la sesión; requiere las capacidades indicadas. */
 @RequireScope(AuthScope.Tenant)
-@RequireMembershipRole(MembershipRoleName.Administrador)
+@RequireCapability(Capability.SanctionsManage)
 @Controller('tenant/sanction-processes')
 export class SanctionProcessesController {
   constructor(
@@ -44,6 +44,7 @@ export class SanctionProcessesController {
   ) {}
 
   @Get()
+  @RequireCapability(Capability.SanctionsView, Capability.SanctionsManage)
   list(
     @CurrentTenant() { tenantId }: TenantContext,
     @Query() query: ListSanctionProcessesQueryDto,
@@ -63,11 +64,16 @@ export class SanctionProcessesController {
   }
 
   @Get('numbering')
+  @RequireCapability(
+    Capability.SanctionsView,
+    Capability.SanctionNumberingManage,
+  )
   numberingOverview(@CurrentTenant() { tenantId }: TenantContext) {
     return this.numbering.overview(tenantId);
   }
 
   @Put('numbering/:type')
+  @RequireCapability(Capability.SanctionNumberingManage)
   configureNumbering(
     @CurrentTenant() { tenantId }: TenantContext,
     @Param() { type }: SanctionTypeParamDto,
@@ -84,6 +90,7 @@ export class SanctionProcessesController {
   }
 
   @Get(':id')
+  @RequireCapability(Capability.SanctionsView, Capability.SanctionsManage)
   detail(
     @CurrentTenant() { tenantId }: TenantContext,
     @Param('id', ParseUUIDPipe) id: string,

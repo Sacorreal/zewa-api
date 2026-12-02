@@ -1,10 +1,8 @@
 import { Controller, Get } from '@nestjs/common';
+import { Capability } from '../authorization/capability-keys';
+import { RequireCapability } from '../authorization/decorators/require-capability.decorator';
 import { AuthScope } from '../auth/auth-scope';
-import {
-  RequireMembershipRole,
-  RequireScope,
-} from '../auth/decorators/auth.decorators';
-import { MembershipRoleName } from '../users/entities/membership-role.entity';
+import { RequireScope } from '../auth/decorators/auth.decorators';
 import { PlatformDocumentsService } from './platform-documents.service';
 
 /**
@@ -12,7 +10,10 @@ import { PlatformDocumentsService } from './platform-documents.service';
  * del conjunto: le muestra qué marco general consulta el agente de IA.
  */
 @RequireScope(AuthScope.Tenant)
-@RequireMembershipRole(MembershipRoleName.Administrador)
+@RequireCapability(
+  Capability.TenantDocumentsView,
+  Capability.TenantDocumentsManage,
+)
 @Controller('tenant/platform-documents')
 export class TenantPlatformDocumentsController {
   constructor(private readonly documents: PlatformDocumentsService) {}

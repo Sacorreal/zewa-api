@@ -66,6 +66,7 @@ describe('ScopeGuard', () => {
             tenantId,
             membershipId: 'membership-a',
             roles: [MembershipRoleName.Administrador],
+            capabilities: ['census.view'],
           })
         : Promise.reject(new ForbiddenException()),
     );
@@ -123,6 +124,7 @@ describe('ScopeGuard', () => {
         tenantId: TENANT_A,
         membershipId: 'membership-a',
         roles: [MembershipRoleName.Administrador],
+        capabilities: ['census.view'],
       });
     });
   });

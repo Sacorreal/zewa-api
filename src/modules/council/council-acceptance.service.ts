@@ -4,9 +4,12 @@ import type { RequestMeta } from '../../shared/http/request-meta.decorator';
 import { hashToken } from '../../utils/crypto/secure-token';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
 import { AuditService } from '../audit/audit.service';
+import { RoleAssignments } from '../role-assignments/role-assignments';
 import { locationSchemeOf } from '../tenants/entities/tenant.entity';
 import { formatUnitLocation } from '../tenants/unit-location-scheme';
+import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import { Membership } from '../users/entities/membership.entity';
+import { todayInColombia } from '../../utils/colombia-date';
 import {
   ACCEPTANCE_UNUSABLE_MESSAGES,
   acceptanceUnusableReason,
@@ -47,6 +50,7 @@ export class CouncilAcceptanceService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly audit: AuditService,
+    private readonly roles: RoleAssignments,
   ) {}
 
   async preview(token: string): Promise<CouncilAcceptancePreview> {
@@ -71,15 +75,22 @@ export class CouncilAcceptanceService {
     return this.dataSource.transaction(async (manager) => {
       const member = await this.findUsable(token, manager, true);
       const previous = memberValues(member);
+      const accepted = status === CouncilMemberStatus.Active;
       Object.assign(member, {
         status,
         tokenHash: null,
         respondedAt: new Date(),
+        ...(accepted && !member.termStartsOn
+          ? { termStartsOn: todayInColombia() }
+          : {}),
       });
       await manager.getRepository(CouncilMember).save(member);
+      const actorUserId = await memberUserId(manager, member);
+      if (accepted)
+        await this.grantCouncilRole(member, actorUserId, meta, manager);
       await this.audit.record(
         {
-          actorUserId: await memberUserId(manager, member),
+          actorUserId,
           tenantId: member.tenantId,
           action,
           entityType: AuditEntityType.CouncilMember,
@@ -92,6 +103,37 @@ export class CouncilAcceptanceService {
       );
       return { status: displayStatus(member) };
     });
+  }
+
+  /**
+   * Aceptar otorga el rol del consejo con el periodo del nombramiento. Si la
+   * persona ya lo tenía (p. ej. aceptó un cambio de cargo), se conserva.
+   */
+  private async grantCouncilRole(
+    member: CouncilMember,
+    actorUserId: string | null,
+    meta: RequestMeta,
+    manager: EntityManager,
+  ): Promise<void> {
+    if (!member.membershipId) return;
+    const role = MembershipRoleName.ConsejoAdministracion;
+    const current = await this.roles.findCurrent(
+      member.membershipId,
+      role,
+      manager,
+    );
+    if (current) return;
+    await this.roles.grant(
+      member.tenantId,
+      {
+        membershipId: member.membershipId,
+        role,
+        startsOn: member.termStartsOn ?? todayInColombia(),
+        endsOn: member.termEndsOn,
+      },
+      { actorUserId, meta },
+      manager,
+    );
   }
 
   private async findUsable(

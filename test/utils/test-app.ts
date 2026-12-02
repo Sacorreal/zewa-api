@@ -1,11 +1,17 @@
 import { type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
+import { ROLE_SEED } from '../../src/migrations/1797100000000-RolesAndCapabilities';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
+import { LLM_OPTIONS, LlmProvider } from '../../src/shared/ai';
 import { EmailProvider } from '../../src/shared/notifications/email/contracts/email-provider';
 import { StorageProvider } from '../../src/shared/storage/contracts/storage-provider';
-import { InMemoryEmailProvider, InMemoryStorageProvider } from './fakes';
+import {
+  FakeLlmProvider,
+  InMemoryEmailProvider,
+  InMemoryStorageProvider,
+} from './fakes';
 
 /** Tablas del módulo, en orden seguro para vaciarlas entre suites. */
 const TABLES = [
@@ -13,11 +19,16 @@ const TABLES = [
   'assembly_proxies',
   'assemblies',
   'audit_logs',
+  'defense_decisions',
+  'defense_analysis_revisions',
+  'defense_analyses',
   'council_members',
   'auth_sessions',
   'invitations',
   'password_reset_tokens',
   'platform_documents',
+  'proxy_authorizations',
+  'role_assignment_contracts',
   'property_occupants',
   'sanction_processes',
   'sanction_process_sequences',
@@ -34,11 +45,12 @@ export interface TestApp {
   dataSource: DataSource;
   email: InMemoryEmailProvider;
   storage: InMemoryStorageProvider;
+  llm: FakeLlmProvider;
 }
 
 /**
  * Levanta la API completa contra la BD del ambiente `test` (`.env.test`),
- * con storage y correo en memoria. Las migraciones se aplican al arrancar.
+ * con storage, correo y modelo de lenguaje en memoria. Las migraciones se aplican al arrancar.
  */
 export async function createTestApp(): Promise<TestApp> {
   if (process.env.NODE_ENV !== 'test') {
@@ -48,11 +60,20 @@ export async function createTestApp(): Promise<TestApp> {
 
   const email = new InMemoryEmailProvider();
   const storage = new InMemoryStorageProvider();
+  const llm = new FakeLlmProvider();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(EmailProvider)
     .useValue(email)
     .overrideProvider(StorageProvider)
     .useValue(storage)
+    .overrideProvider(LlmProvider)
+    .useValue(llm)
+    .overrideProvider(LLM_OPTIONS)
+    .useValue({
+      provider: 'anthropic',
+      model: 'modelo-de-prueba',
+      requestTimeoutMs: 1_000,
+    })
     .compile();
 
   const app = moduleRef.createNestApplication();
@@ -61,12 +82,34 @@ export async function createTestApp(): Promise<TestApp> {
 
   const dataSource = app.get(DataSource);
   await resetDatabase(dataSource);
-  return { app, dataSource, email, storage };
+  return { app, dataSource, email, storage, llm };
 }
 
-/** TRUNCATE no dispara el trigger por fila que protege `audit_logs`. */
+/**
+ * TRUNCATE no dispara los triggers por fila que protegen `audit_logs` ni las
+ * asignaciones de roles. El catálogo de roles y capacidades es semilla de la
+ * migración: no se trunca, se restaura.
+ */
 export async function resetDatabase(dataSource: DataSource): Promise<void> {
   await dataSource.query(
     `TRUNCATE ${TABLES.map((table) => `"${table}"`).join(', ')} CASCADE`,
+  );
+  await restoreAuthorizationSeed(dataSource);
+}
+
+/** Deja roles, capacidades y sus vínculos como los siembra la migración. */
+export async function restoreAuthorizationSeed(
+  dataSource: DataSource,
+): Promise<void> {
+  await dataSource.query(`DELETE FROM "role_capabilities"`);
+  await dataSource.query(`DELETE FROM "capabilities" WHERE NOT "is_system"`);
+  for (const { code, name, description } of ROLE_SEED) {
+    await dataSource.query(
+      `UPDATE "roles" SET "name" = $2, "description" = $3, "is_active" = true WHERE "code" = $1`,
+      [code, name, description],
+    );
+  }
+  await dataSource.query(
+    `INSERT INTO "role_capabilities" ("role_code", "capability_id") SELECT 'ADMINISTRADOR', "id" FROM "capabilities" WHERE "is_system"`,
   );
 }

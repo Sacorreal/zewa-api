@@ -23,11 +23,15 @@ export interface AuthPrincipal {
   platformRole: PlatformRole | null;
 }
 
-/** Tenant en el que opera la petición, validado contra la membresía. */
+/**
+ * Tenant en el que opera la petición, validado contra la membresía: roles
+ * vigentes y unión de las capacidades que otorgan.
+ */
 export interface TenantContext {
   tenantId: string;
   membershipId: string;
   roles: MembershipRoleName[];
+  capabilities: string[];
 }
 
 export interface AuthenticatedRequest extends Request {

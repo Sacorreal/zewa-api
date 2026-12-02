@@ -7,37 +7,48 @@ import {
   validateDocumentFile,
 } from './document-file';
 
+const PDF_BODY = Buffer.from('%PDF-1.7 reglamento');
+
 const file = (overrides: Partial<UploadedFileData> = {}): UploadedFileData => ({
-  originalname: 'reglamento.docx',
-  mimetype:
-    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  buffer: Buffer.from('contenido'),
-  size: 9,
+  originalname: 'reglamento.pdf',
+  mimetype: 'application/pdf',
+  buffer: PDF_BODY,
+  size: PDF_BODY.length,
   ...overrides,
 });
 
 describe('validateDocumentFile', () => {
-  it('acepta cualquier formato y conserva el tipo declarado', () => {
-    expect(validateDocumentFile(file({ mimetype: 'Image/JPEG' }))).toEqual({
-      fileName: 'reglamento.docx',
-      body: Buffer.from('contenido'),
-      contentType: 'image/jpeg',
+  it('acepta un PDF aunque el navegador no declare su tipo', () => {
+    expect(validateDocumentFile(file({ mimetype: '' }))).toEqual({
+      fileName: 'reglamento.pdf',
+      body: PDF_BODY,
+      contentType: 'application/pdf',
     });
   });
 
-  it('usa application/octet-stream si no se declara tipo', () => {
-    expect(validateDocumentFile(file({ mimetype: '' })).contentType).toBe(
-      'application/octet-stream',
-    );
+  it('rechaza lo que no es PDF, aunque se declare como tal', () => {
+    expect(() =>
+      validateDocumentFile(
+        file({
+          originalname: 'reglamento.docx',
+          mimetype:
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          buffer: Buffer.from('PK contenido'),
+        }),
+      ),
+    ).toThrow('El documento «reglamento.docx» debe ser un PDF.');
+    expect(() =>
+      validateDocumentFile(file({ buffer: Buffer.from('no es pdf') })),
+    ).toThrow('debe ser un PDF');
   });
 
   it('rechaza archivos vacíos o mayores a 20 MB', () => {
     expect(() => validateDocumentFile(file({ size: 0 }))).toThrow(
-      'El documento «reglamento.docx» está vacío.',
+      'El documento «reglamento.pdf» está vacío.',
     );
     expect(() =>
       validateDocumentFile(file({ size: MAX_DOCUMENT_BYTES + 1 })),
-    ).toThrow('El documento «reglamento.docx» supera 20 MB.');
+    ).toThrow('El documento «reglamento.pdf» supera 20 MB.');
   });
 });
 

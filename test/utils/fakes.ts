@@ -1,3 +1,8 @@
+import {
+  LlmProvider,
+  type LlmStructuredRequest,
+  type LlmStructuredResult,
+} from '../../src/shared/ai';
 import type {
   EmailDeliveryResult,
   EmailMessage,
@@ -100,5 +105,31 @@ export class InMemoryEmailProvider extends EmailProvider {
       }
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+  }
+}
+
+/** Modelo de lenguaje simulado: guarda las peticiones y responde lo configurado. */
+export class FakeLlmProvider extends LlmProvider {
+  readonly requests: LlmStructuredRequest[] = [];
+  private reply: () => Promise<unknown> = () => Promise.resolve({});
+
+  respondWith(output: unknown): void {
+    this.reply = () => Promise.resolve(output);
+  }
+
+  failWith(error: Error): void {
+    this.reply = () => Promise.reject(error);
+  }
+
+  async generateStructured(
+    request: LlmStructuredRequest,
+  ): Promise<LlmStructuredResult> {
+    this.requests.push(request);
+    return {
+      output: await this.reply(),
+      provider: 'anthropic',
+      model: 'modelo-de-prueba',
+      usage: { inputTokens: 100, outputTokens: 50 },
+    };
   }
 }

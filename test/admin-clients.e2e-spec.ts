@@ -47,9 +47,9 @@ const REGULATION: ContextDocument = {
 };
 const HANDBOOK: ContextDocument = {
   title: 'Manual de convivencia',
-  bytes: Buffer.from('PK\u0003\u0004 contenido docx'),
-  name: 'manual.docx',
-  type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  bytes: Buffer.from('%PDF-1.7 manual de convivencia'),
+  name: 'manual.pdf',
+  type: 'application/pdf',
 };
 
 describe('Administración global de clientes (e2e)', () => {

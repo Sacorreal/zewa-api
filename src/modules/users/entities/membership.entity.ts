@@ -13,9 +13,14 @@ import { Tenant } from '../../tenants/entities/tenant.entity';
 import { MembershipRole } from './membership-role.entity';
 import { User } from './user.entity';
 
+/**
+ * `SUSPENDED` impide operar sin perder los roles; `REVOKED` finaliza la
+ * vinculación con el conjunto (definitivo) y conserva el historial.
+ */
 export enum MembershipStatus {
   Pending = 'PENDING',
   Active = 'ACTIVE',
+  Suspended = 'SUSPENDED',
   Revoked = 'REVOKED',
 }
 

@@ -6,12 +6,18 @@ import { TenantStatus } from '../tenants/entities/tenant.entity';
 import {
   MembershipRole,
   MembershipRoleName,
+  RoleAssignmentStatus,
 } from './entities/membership-role.entity';
 import {
   type MemberProfile,
   Membership,
   MembershipStatus,
 } from './entities/membership.entity';
+import {
+  effectiveOnParams,
+  effectiveRoleExistsSql,
+  isEffective,
+} from './role-assignment-rules';
 
 const PROFILE_COLUMNS = [
   'first_name',
@@ -57,68 +63,91 @@ export class MembershipsService {
     );
   }
 
-  /** Membresías del usuario con su tenant y roles (para elegir dónde operar). */
-  findForUser(userId: string): Promise<Membership[]> {
-    return this.memberships.find({
+  /**
+   * Membresías del usuario con su tenant y sus roles vigentes (para elegir
+   * dónde operar).
+   */
+  async findForUser(userId: string): Promise<Membership[]> {
+    const memberships = await this.memberships.find({
       where: { userId },
       relations: { tenant: true, roles: true },
       order: { createdAt: 'ASC' },
     });
+    return memberships.map(withEffectiveRoles);
   }
 
   /** Única fuente de autorización operativa: membresía y tenant activos. */
   findOperable(userId: string, tenantId: string): Promise<Membership | null> {
     return this.memberships.findOne({
       where: { userId, tenantId, ...OPERABLE },
-      relations: { tenant: true, roles: true },
+      relations: { tenant: true },
     });
   }
 
-  /** Membresías operables con el rol dado en el tenant de ese NIT normalizado. */
+  /** Membresías operables con el rol vigente dado en el tenant de ese NIT normalizado. */
   findOperableByTenantTaxId(
     taxId: string,
     role: MembershipRoleName,
   ): Promise<Membership[]> {
-    return this.memberships.find({
-      where: {
-        ...OPERABLE,
-        tenant: { ...OPERABLE.tenant, taxId },
-        roles: { role },
-      },
-      relations: { user: true, tenant: true, roles: true },
-      order: { createdAt: 'ASC' },
-    });
+    return this.operableWithRoles([role])
+      .innerJoinAndSelect('membership.user', 'user')
+      .andWhere('tenant.taxId = :taxId', { taxId })
+      .getMany();
   }
 
-  /** Membresías operables del usuario con alguno de los roles dados. */
+  /** Membresías operables del usuario con alguno de los roles dados vigente. */
   findOperableForUserWithRoles(
     userId: string,
     roles: readonly MembershipRoleName[],
   ): Promise<Membership[]> {
-    return this.memberships.find({
-      where: { userId, ...OPERABLE, roles: { role: In([...roles]) } },
-      relations: { tenant: true, roles: true },
-      order: { createdAt: 'ASC' },
-    });
+    return this.operableWithRoles(roles)
+      .andWhere('membership.userId = :userId', { userId })
+      .getMany();
   }
 
-  findByTenantAndRole(
+  /** Membresías del conjunto con el rol vigente dado. */
+  async findByTenantAndRole(
     tenantId: string,
     role: MembershipRoleName,
   ): Promise<Membership[]> {
-    return this.memberships.find({
-      where: { tenantId, roles: { role } },
-      relations: { user: true, roles: true },
-      order: { createdAt: 'ASC' },
-    });
+    const memberships = await this.memberships
+      .createQueryBuilder('membership')
+      .innerJoinAndSelect('membership.user', 'user')
+      .leftJoinAndSelect('membership.roles', 'roles')
+      .where('membership.tenantId = :tenantId', { tenantId })
+      .andWhere(effectiveRoleExistsSql('membership', 'roleFilter'), {
+        roleFilter: [role],
+        ...effectiveOnParams(),
+      })
+      .orderBy('membership.createdAt', 'ASC')
+      .getMany();
+    return memberships.map(withEffectiveRoles);
   }
 
-  findByTenant(tenantId: string): Promise<Membership[]> {
-    return this.memberships.find({
+  async findByTenant(tenantId: string): Promise<Membership[]> {
+    const memberships = await this.memberships.find({
       where: { tenantId },
       relations: { user: true, roles: true },
       order: { createdAt: 'ASC' },
     });
+    return memberships.map(withEffectiveRoles);
+  }
+
+  private operableWithRoles(roles: readonly MembershipRoleName[]) {
+    return this.memberships
+      .createQueryBuilder('membership')
+      .innerJoinAndSelect('membership.tenant', 'tenant')
+      .where('membership.status = :membershipStatus', {
+        membershipStatus: MembershipStatus.Active,
+      })
+      .andWhere('tenant.status = :tenantStatus', {
+        tenantStatus: TenantStatus.Active,
+      })
+      .andWhere(effectiveRoleExistsSql('membership', 'roleFilter'), {
+        roleFilter: [...roles],
+        ...effectiveOnParams(),
+      })
+      .orderBy('membership.createdAt', 'ASC');
   }
 
   /**
@@ -163,31 +192,11 @@ export class MembershipsService {
     await manager.getRepository(Membership).update(membershipId, profile);
   }
 
-  /** Agrega los roles que falten (idempotente). */
-  async grantRoles(
-    grants: readonly { membershipId: string; role: MembershipRoleName }[],
-    manager: EntityManager,
-  ): Promise<void> {
-    for (const chunk of chunked(grants)) {
-      await manager
-        .getRepository(MembershipRole)
-        .createQueryBuilder()
-        .insert()
-        .values(chunk.map(({ membershipId, role }) => ({ membershipId, role })))
-        .orIgnore()
-        .execute();
-    }
-  }
-
-  async revokeRole(
-    membershipId: string,
-    role: MembershipRoleName,
-    manager: EntityManager,
-  ): Promise<void> {
-    await manager.getRepository(MembershipRole).delete({ membershipId, role });
-  }
-
-  /** Borra las membresías pendientes que se quedaron sin ningún rol. */
+  /**
+   * Borra las membresías pendientes (nunca usadas) que se quedaron sin roles
+   * activos; con ellas se van las asignaciones revocadas que no llegaron a
+   * otorgar acceso.
+   */
   async removePendingWithoutRoles(
     membershipIds: readonly string[],
     manager: EntityManager,
@@ -200,8 +209,20 @@ export class MembershipsService {
       .where('id IN (:...membershipIds)', { membershipIds })
       .andWhere('status = :status', { status: MembershipStatus.Pending })
       .andWhere(
-        'NOT EXISTS (SELECT 1 FROM membership_roles r WHERE r.membership_id = memberships.id)',
+        `NOT EXISTS (SELECT 1 FROM membership_roles r WHERE r.membership_id = memberships.id AND r.status = :activeRole)`,
+        { activeRole: RoleAssignmentStatus.Active },
+      )
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM proxy_authorizations p WHERE p.attorney_membership_id = memberships.id)',
       )
       .execute();
   }
+}
+
+/** Deja en `roles` solo las asignaciones que otorgan permisos hoy. */
+function withEffectiveRoles(membership: Membership): Membership {
+  membership.roles = (membership.roles ?? []).filter((role) =>
+    isEffective(role),
+  );
+  return membership;
 }

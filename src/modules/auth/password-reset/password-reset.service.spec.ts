@@ -8,7 +8,7 @@ import type { AuditService } from '../../audit/audit.service';
 import type { Tenant } from '../../tenants/entities/tenant.entity';
 import {
   MembershipRoleName,
-  RESIDENT_ROLES,
+  PERSON_ROLES,
 } from '../../users/entities/membership-role.entity';
 import type { Membership } from '../../users/entities/membership.entity';
 import {
@@ -160,7 +160,7 @@ describe('PasswordResetService', () => {
 
       expect(memberships.findOperableForUserWithRoles).toHaveBeenCalledWith(
         resident.id,
-        RESIDENT_ROLES,
+        PERSON_ROLES,
       );
       expect(eventBus.emit).toHaveBeenCalledWith(
         'password-reset.requested',
@@ -180,7 +180,7 @@ describe('PasswordResetService', () => {
       expect(resetRepository.save).not.toHaveBeenCalled();
     });
 
-    it('sin acceso de residente o propietario: no emite nada', async () => {
+    it('sin roles vigentes de persona: no emite nada', async () => {
       users.findByEmail.mockResolvedValue(activeUser());
       memberships.findOperableForUserWithRoles.mockResolvedValue([]);
 

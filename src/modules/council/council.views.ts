@@ -1,6 +1,5 @@
 import type { OccupantStatus } from '../properties/entities/property-occupant.entity';
 import type { Property } from '../properties/entities/property.entity';
-import type { Membership } from '../users/entities/membership.entity';
 import {
   type CouncilMemberDisplayStatus,
   displayStatus,
@@ -26,6 +25,8 @@ export interface CouncilMemberView {
   acceptanceExpiresAt: Date | null;
   respondedAt: Date | null;
   removedAt: Date | null;
+  termStartsOn: string | null;
+  termEndsOn: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,18 +55,6 @@ export interface CouncilAcceptanceResult {
   status: CouncilMemberDisplayStatus;
 }
 
-/** Nombre para mostrar de una persona del censo; el correo si no tiene nombre. */
-export function memberDisplayName(
-  membership: Pick<Membership, 'firstName' | 'lastName'>,
-  email: string,
-): string {
-  const name = [membership.firstName, membership.lastName]
-    .filter(Boolean)
-    .join(' ')
-    .trim();
-  return name || email;
-}
-
 const toPropertyRef = ({ id, section, unit }: Property): PropertyRef => ({
   id,
   section,
@@ -86,6 +75,8 @@ export function toCouncilMemberView(member: CouncilMember): CouncilMemberView {
     acceptanceExpiresAt: member.tokenExpiresAt,
     respondedAt: member.respondedAt,
     removedAt: member.removedAt,
+    termStartsOn: member.termStartsOn,
+    termEndsOn: member.termEndsOn,
     createdAt: member.createdAt,
     updatedAt: member.updatedAt,
   };

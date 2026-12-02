@@ -6,11 +6,17 @@ import { AssembliesModule } from './modules/assemblies/assemblies.module';
 import { SanctionProcessesModule } from './modules/sanction-processes/sanction-processes.module';
 import { AdminClientsModule } from './modules/admin-clients/admin-clients.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { AuthorizationModule } from './modules/authorization/authorization.module';
+import { AdminAuthorizationModule } from './modules/admin-authorization/admin-authorization.module';
+import { MembersModule } from './modules/members/members.module';
+import { ProxyAuthorizationsModule } from './modules/proxy-authorizations/proxy-authorizations.module';
 import { InvitationsModule } from './modules/invitations/invitations.module';
 import { PropertiesModule } from './modules/properties/properties.module';
 import { CensusModule } from './modules/census/census.module';
 import { CouncilModule } from './modules/council/council.module';
+import { DefenseAnalysisModule } from './modules/defense-analysis/defense-analysis.module';
 import { TenantWorkspaceModule } from './modules/tenant-workspace/tenant-workspace.module';
+import { AiModule } from './shared/ai';
 import { AppConfigModule, DatabaseModule } from './shared/config';
 import { EventBusModule } from './shared/events';
 import { HealthModule } from './shared/health';
@@ -24,10 +30,12 @@ import { StorageDevModule, StorageModule } from './shared/storage';
     DatabaseModule,
     EventBusModule,
     EmailNotificationsModule,
+    AiModule,
     StorageModule,
     StorageDevModule.forEnvironment(process.env.NODE_ENV),
     RateLimitModule,
     HealthModule,
+    AuthorizationModule,
     AuthModule,
     InvitationsModule,
     AdminClientsModule,
@@ -38,6 +46,10 @@ import { StorageDevModule, StorageModule } from './shared/storage';
     SanctionProcessesModule,
     CouncilModule,
     AiContextModule,
+    DefenseAnalysisModule,
+    MembersModule,
+    ProxyAuthorizationsModule,
+    AdminAuthorizationModule,
   ],
   controllers: [AppController],
   providers: [AppService],

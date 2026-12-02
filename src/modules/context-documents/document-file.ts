@@ -16,7 +16,9 @@ export const MAX_DOCUMENTS_TOTAL_BYTES = 50 * 1024 * 1024;
 export const DOCUMENT_UPLOAD_LIMIT_BYTES = MAX_DOCUMENT_BYTES + 1024 * 1024;
 export const DOCUMENT_FIELD = 'file';
 
-const FALLBACK_CONTENT_TYPE = 'application/octet-stream';
+export const DOCUMENT_CONTENT_TYPE = 'application/pdf';
+/** Todo PDF empieza con esta firma, sin importar lo que declare el navegador. */
+const PDF_SIGNATURE = Buffer.from('%PDF-');
 
 export interface ValidatedDocumentFile {
   fileName: string;
@@ -37,7 +39,10 @@ export const DocumentUpload = () =>
     }),
   );
 
-/** Se acepta cualquier formato: solo se valida que no esté vacío y su tamaño. */
+const isPdf = (body: Buffer): boolean =>
+  body.subarray(0, PDF_SIGNATURE.length).equals(PDF_SIGNATURE);
+
+/** Solo PDF: el agente de IA los lee de forma nativa. Se validan firma, tamaño y que no esté vacío. */
 export function validateDocumentFile(
   file: UploadedFileData,
 ): ValidatedDocumentFile {
@@ -51,10 +56,15 @@ export function validateDocumentFile(
       `El documento «${file.originalname}» supera 20 MB.`,
     );
   }
+  if (!isPdf(file.buffer)) {
+    throw new BadRequestException(
+      `El documento «${file.originalname}» debe ser un PDF.`,
+    );
+  }
   return {
     fileName: file.originalname.slice(-CONTEXT_DOCUMENT_LIMITS.fileName),
     body: file.buffer,
-    contentType: normalizeContentType(file.mimetype),
+    contentType: DOCUMENT_CONTENT_TYPE,
   };
 }
 
@@ -105,11 +115,4 @@ export class OptionalDocumentFilePipe implements PipeTransform<
   ): ValidatedDocumentFile | undefined {
     return file ? validateDocumentFile(file) : undefined;
   }
-}
-
-function normalizeContentType(mime: string): string {
-  const normalized = mime.trim().toLowerCase();
-  return normalized
-    ? normalized.slice(0, CONTEXT_DOCUMENT_LIMITS.contentType)
-    : FALLBACK_CONTENT_TYPE;
 }

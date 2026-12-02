@@ -8,6 +8,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { ToBoolean } from '../../../shared/http/transforms';
+import { IsCalendarDate } from '../../../shared/http/validators/is-calendar-date.validator';
 import { ACCEPTANCE_UNUSABLE_MESSAGES } from '../council-member-rules';
 import { CouncilRole } from '../entities/council-member.entity';
 
@@ -22,6 +23,13 @@ export class AppointCouncilMemberDto {
 
   @IsEnum(CouncilRole, { message: ROLE_MESSAGE })
   role: CouncilRole;
+
+  /** Último día del periodo (AAAA-MM-DD); sin él, el nombramiento no tiene término. */
+  @IsOptional()
+  @IsCalendarDate({
+    message: 'La fecha de fin del periodo debe tener el formato AAAA-MM-DD.',
+  })
+  termEndsOn?: string;
 }
 
 export class ChangeCouncilRoleDto {

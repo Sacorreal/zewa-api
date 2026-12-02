@@ -145,7 +145,7 @@ export class CensusImportService {
           .getRepository(Property)
           .update({ tenantId, id: In(propertyIds) }, { occupancy });
       }
-      await this.writer.register(tenantId, plan.entries, manager);
+      await this.writer.register(tenantId, plan.entries, actor, manager);
 
       const created = (await occupants.countBy({ tenantId })) - before;
       const result = { created, updated: plan.entries.length - created };

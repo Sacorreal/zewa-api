@@ -6,23 +6,10 @@ import {
   type FileSpec,
   GB,
   MB,
+  PDF,
 } from './assembly-file-rules';
 import { AssemblyDocumentType } from './entities/assembly-document.entity';
 
-const WORD_MIME = [
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-];
-const PDF_OR_WORD: FileFormat = {
-  description: 'PDF o Word',
-  mimeTypes: ['application/pdf', ...WORD_MIME],
-  extensions: ['pdf', 'doc', 'docx'],
-};
-const PDF_WORD_OR_IMAGE: FileFormat = {
-  description: 'PDF, Word o imagen (JPG, PNG)',
-  mimeTypes: ['application/pdf', ...WORD_MIME, 'image/jpeg', 'image/png'],
-  extensions: ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png'],
-};
 const PDF_OR_SPREADSHEET: FileFormat = {
   description: 'PDF, Excel o CSV',
   mimeTypes: [
@@ -63,7 +50,7 @@ export const ASSEMBLY_DOCUMENT_RULES: Readonly<
     required: true,
     multiple: false,
     maxBytes: 20 * MB,
-    format: PDF_WORD_OR_IMAGE,
+    format: PDF,
     requiresName: false,
   },
   [AssemblyDocumentType.Attendance]: {
@@ -79,7 +66,7 @@ export const ASSEMBLY_DOCUMENT_RULES: Readonly<
     required: true,
     multiple: false,
     maxBytes: 20 * MB,
-    format: PDF_OR_WORD,
+    format: PDF,
     requiresName: false,
   },
   [AssemblyDocumentType.AuditReport]: {
@@ -87,7 +74,7 @@ export const ASSEMBLY_DOCUMENT_RULES: Readonly<
     required: false,
     multiple: false,
     maxBytes: 20 * MB,
-    format: PDF_OR_WORD,
+    format: PDF,
     requiresName: false,
   },
   [AssemblyDocumentType.Recording]: {

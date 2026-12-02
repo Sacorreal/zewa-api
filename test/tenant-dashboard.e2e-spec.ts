@@ -265,9 +265,9 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         .post(`${API}/tenant/documents`)
         .set(bearer(token))
         .field('name', name)
-        .attach('file', Buffer.from(`contenido de ${fileName}`), {
+        .attach('file', Buffer.from(`%PDF-1.7 contenido de ${fileName}`), {
           filename: fileName,
-          contentType: 'text/plain',
+          contentType: 'application/pdf',
         });
 
     const listDocuments = async (token: string) =>
@@ -278,17 +278,17 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
           .expect(200)
       ).body as Array<{ id: string; name: string; fileName: string }>;
 
-    it('el administrador agrega documentos de cualquier formato y los lista', async () => {
+    it('el administrador agrega documentos PDF y los lista', async () => {
       const { body } = await addDocument(
         tokens.pinos,
         'Manual de convivencia',
-        'manual.txt',
+        'manual.pdf',
       ).expect(201);
 
       expect(body).toMatchObject({
         name: 'Manual de convivencia',
-        fileName: 'manual.txt',
-        contentType: 'text/plain',
+        fileName: 'manual.pdf',
+        contentType: 'application/pdf',
       });
       expect(body.url).toMatch(/^https:\/\/signed\.test\/tenants\//);
       expect(await listDocuments(tokens.pinos)).toEqual([
@@ -310,7 +310,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
     it('un residente no puede agregar ni eliminar documentos', async () => {
       const [document] = await listDocuments(tokens.pinos);
 
-      await addDocument(tokens.resident, 'Intento', 'x.txt').expect(403);
+      await addDocument(tokens.resident, 'Intento', 'x.pdf').expect(403);
       await http()
         .delete(`${API}/tenant/documents/${document.id}`)
         .set(bearer(tokens.resident))
@@ -330,7 +330,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       expect(renamed.body).toMatchObject({
         id: document.id,
         name: 'Manual de convivencia 2026',
-        fileName: 'manual.txt',
+        fileName: 'manual.pdf',
       });
 
       const replaced = await editDocument(tokens.pinos)
@@ -382,7 +382,21 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         .expect(400);
       expect(withoutFile.body.message).toBe('Adjunta el documento.');
 
-      await addDocument(tokens.pinos, ' ', 'reglamento.txt').expect(400);
+      await addDocument(tokens.pinos, ' ', 'reglamento.pdf').expect(400);
+
+      const word = await http()
+        .post(`${API}/tenant/documents`)
+        .set(bearer(tokens.pinos))
+        .field('name', 'Reglamento')
+        .attach('file', Buffer.from('PK contenido docx'), {
+          filename: 'reglamento.docx',
+          contentType:
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        })
+        .expect(400);
+      expect(word.body.message).toBe(
+        'El documento «reglamento.docx» debe ser un PDF.',
+      );
     });
   });
 

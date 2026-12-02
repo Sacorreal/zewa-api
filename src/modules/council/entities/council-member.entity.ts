@@ -137,6 +137,14 @@ export class CouncilMember extends TenantScopedEntity {
   @Column({ name: 'removed_at', type: 'timestamptz', nullable: true })
   removedAt: Date | null;
 
+  /** Inicio del periodo: el día en que la persona acepta el nombramiento. */
+  @Column({ name: 'term_starts_on', type: 'date', nullable: true })
+  termStartsOn: string | null;
+
+  /** Fin del periodo (inclusivo); `null` si el nombramiento no tiene término. */
+  @Column({ name: 'term_ends_on', type: 'date', nullable: true })
+  termEndsOn: string | null;
+
   @Column({ name: 'created_by', type: 'uuid' })
   createdById: string;
 

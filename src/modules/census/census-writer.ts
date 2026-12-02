@@ -1,16 +1,19 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { type EntityManager, In } from 'typeorm';
 import { chunked } from '../../utils/chunked';
-import { normalizeEmail } from '../../utils/email';
 import {
   OccupantStatus,
   PropertyOccupant,
   PropertyRelation,
 } from '../properties/entities/property-occupant.entity';
+import {
+  type AssignmentActor,
+  RoleAssignments,
+} from '../role-assignments/role-assignments';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import type { MemberProfile } from '../users/entities/membership.entity';
+import { MemberEnrollment } from '../users/member-enrollment';
 import { MembershipsService } from '../users/memberships.service';
-import { UsersService } from '../users/users.service';
 import type { MemberProfileDto } from './dto/occupant.dto';
 
 /** Rol del conjunto que otorga cada relación con un inmueble. */
@@ -19,8 +22,8 @@ export const ROLE_BY_RELATION: Record<PropertyRelation, MembershipRoleName> = {
   [PropertyRelation.Lessee]: MembershipRoleName.Residente,
 };
 
-export const PLATFORM_USER_IN_CENSUS =
-  'El correo pertenece a un usuario de la plataforma; usa otro correo.';
+const LEFT_CENSUS_REASON =
+  'Sin relaciones de ese tipo en el censo del conjunto.';
 
 export interface OccupantEntry {
   propertyId: string;
@@ -41,51 +44,35 @@ export function toMemberProfile(dto: MemberProfileDto): MemberProfile {
 
 /**
  * Única ruta de escritura del censo (alta manual y carga masiva). Por cada
- * persona: usuario pendiente si no existe, membresía del conjunto con sus
- * datos, relación con el inmueble en PENDING y el rol que le corresponde.
- * Es idempotente: repetir una entrada no duplica nada.
+ * persona: vinculación al conjunto (`MemberEnrollment`), relación con el
+ * inmueble en PENDING y el rol que le corresponde. Es idempotente: repetir
+ * una entrada no duplica nada.
  */
 @Injectable()
 export class CensusWriter {
   constructor(
-    private readonly users: UsersService,
+    private readonly enrollment: MemberEnrollment,
     private readonly memberships: MembershipsService,
+    private readonly roles: RoleAssignments,
   ) {}
 
   async register(
     tenantId: string,
     entries: readonly OccupantEntry[],
+    actor: AssignmentActor,
     manager: EntityManager,
   ): Promise<PropertyOccupant[]> {
     if (entries.length === 0) return [];
 
-    const users = await this.users.findOrCreatePendingMany(
-      entries.map(({ email }) => email),
-      manager,
-    );
-    const userOf = (email: string) => {
-      const user = users.get(normalizeEmail(email));
-      if (!user) throw new Error(`Usuario no resuelto para ${email}.`);
-      if (user.platformRole)
-        throw new ConflictException(PLATFORM_USER_IN_CENSUS);
-      return user;
-    };
-
-    const memberships = await this.memberships.upsertMemberProfiles(
+    const membershipOf = await this.enrollment.enroll(
       tenantId,
-      mergeProfilesByUser(entries, (email) => userOf(email).id),
+      entries,
       manager,
     );
-    const membershipIdOf = (email: string) => {
-      const membership = memberships.get(userOf(email).id);
-      if (!membership) throw new Error(`Membresía no resuelta para ${email}.`);
-      return membership.id;
-    };
-
     const relations = entries.map((entry) => ({
       tenantId,
       propertyId: entry.propertyId,
-      membershipId: membershipIdOf(entry.email),
+      membershipId: membershipOf(entry.email).id,
       relation: entry.relation,
       status: OccupantStatus.Pending,
     }));
@@ -99,11 +86,13 @@ export class CensusWriter {
         .execute();
     }
 
-    await this.memberships.grantRoles(
+    await this.roles.grantMany(
+      tenantId,
       relations.map(({ membershipId, relation }) => ({
         membershipId,
         role: ROLE_BY_RELATION[relation],
       })),
+      actor,
       manager,
     );
 
@@ -128,12 +117,13 @@ export class CensusWriter {
   }
 
   /**
-   * Retira la relación. Si la persona ya no tiene relaciones de ese tipo
-   * pierde el rol, y si su membresía seguía pendiente y sin roles, se borra
-   * (el usuario se conserva).
+   * Retira la relación. Si la persona ya no tiene relaciones de ese tipo se
+   * le revoca el rol (queda en el historial), y si su membresía seguía
+   * pendiente y sin roles activos, se borra (el usuario se conserva).
    */
   async unregister(
     occupant: PropertyOccupant,
+    actor: AssignmentActor,
     manager: EntityManager,
   ): Promise<void> {
     const repository = manager.getRepository(PropertyOccupant);
@@ -144,9 +134,12 @@ export class CensusWriter {
       relation: occupant.relation,
     });
     if (!stillRelated) {
-      await this.memberships.revokeRole(
+      await this.roles.revokeRole(
+        occupant.tenantId,
         occupant.membershipId,
         ROLE_BY_RELATION[occupant.relation],
+        LEFT_CENSUS_REASON,
+        actor,
         manager,
       );
       await this.memberships.removePendingWithoutRoles(
@@ -155,32 +148,4 @@ export class CensusWriter {
       );
     }
   }
-}
-
-/**
- * Una persona puede aparecer en varias filas (p. ej. dueña de dos
- * apartamentos): sus datos se toman de la primera fila y las siguientes solo
- * completan los campos vacíos.
- */
-function mergeProfilesByUser(
-  entries: readonly OccupantEntry[],
-  userIdOf: (email: string) => string,
-): { userId: string; profile: MemberProfile }[] {
-  const byUser = new Map<string, MemberProfile>();
-  for (const { email, profile } of entries) {
-    const userId = userIdOf(email);
-    const current = byUser.get(userId);
-    byUser.set(userId, current ? fillBlanks(current, profile) : { ...profile });
-  }
-  return [...byUser].map(([userId, profile]) => ({ userId, profile }));
-}
-
-function fillBlanks(base: MemberProfile, extra: MemberProfile): MemberProfile {
-  return {
-    firstName: base.firstName ?? extra.firstName,
-    lastName: base.lastName ?? extra.lastName,
-    documentType: base.documentType ?? extra.documentType,
-    documentNumber: base.documentNumber ?? extra.documentNumber,
-    phone: base.phone ?? extra.phone,
-  };
 }

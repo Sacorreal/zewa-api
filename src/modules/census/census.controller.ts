@@ -19,15 +19,15 @@ import {
   type RequestMeta,
 } from '../../shared/http/request-meta.decorator';
 import { auditActorOf } from '../audit/audit-actor';
+import { Capability } from '../authorization/capability-keys';
+import { RequireCapability } from '../authorization/decorators/require-capability.decorator';
 import { AuthScope } from '../auth/auth-scope';
 import type { AuthPrincipal, TenantContext } from '../auth/auth.types';
 import {
   CurrentPrincipal,
   CurrentTenant,
-  RequireMembershipRole,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
-import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import { CensusImportService } from './census-import.service';
 import { CensusQueryService } from './census-query.service';
 import { CensusService } from './census.service';
@@ -37,9 +37,9 @@ import {
   UpdateOccupantDto,
 } from './dto/occupant.dto';
 
-/** Censo de propietarios y arrendatarios; solo para el administrador del conjunto. */
+/** Censo de propietarios y arrendatarios; requiere las capacidades indicadas. */
 @RequireScope(AuthScope.Tenant)
-@RequireMembershipRole(MembershipRoleName.Administrador)
+@RequireCapability(Capability.CensusManage)
 @Controller('tenant')
 export class CensusController {
   constructor(
@@ -49,6 +49,7 @@ export class CensusController {
   ) {}
 
   @Get('census')
+  @RequireCapability(Capability.CensusView, Capability.CensusManage)
   list(
     @CurrentTenant() { tenantId }: TenantContext,
     @Query() query: ListCensusQueryDto,

@@ -16,15 +16,15 @@ import {
   type RequestMeta,
 } from '../../shared/http/request-meta.decorator';
 import { auditActorOf } from '../audit/audit-actor';
+import { Capability } from '../authorization/capability-keys';
+import { RequireCapability } from '../authorization/decorators/require-capability.decorator';
 import { AuthScope } from '../auth/auth-scope';
 import type { AuthPrincipal, TenantContext } from '../auth/auth.types';
 import {
   CurrentPrincipal,
   CurrentTenant,
-  RequireMembershipRole,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
-import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import { CouncilQueryService } from './council-query.service';
 import { CouncilService } from './council.service';
 import {
@@ -34,9 +34,9 @@ import {
   ListCouncilQueryDto,
 } from './dto/council-member.dto';
 
-/** Consejo de administración del conjunto de la sesión; solo para su administrador. */
+/** Consejo de administración del conjunto de la sesión; requiere las capacidades indicadas. */
 @RequireScope(AuthScope.Tenant)
-@RequireMembershipRole(MembershipRoleName.Administrador)
+@RequireCapability(Capability.CouncilManage)
 @Controller('tenant/council')
 export class CouncilController {
   constructor(
@@ -45,6 +45,7 @@ export class CouncilController {
   ) {}
 
   @Get()
+  @RequireCapability(Capability.CouncilView, Capability.CouncilManage)
   list(
     @CurrentTenant() { tenantId }: TenantContext,
     @Query() { history }: ListCouncilQueryDto,
