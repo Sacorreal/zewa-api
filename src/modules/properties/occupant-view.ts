@@ -11,7 +11,7 @@ export const OCCUPANT_VIEW_RELATIONS = {
 export function toOccupantView(
   occupant: PropertyOccupant,
   property:
-    Pick<Property, 'id' | 'tower' | 'unit'> | undefined = occupant.property,
+    Pick<Property, 'id' | 'section' | 'unit'> | undefined = occupant.property,
 ): OccupantView {
   const { membership } = occupant;
   if (!membership?.user || !property) {
@@ -29,6 +29,10 @@ export function toOccupantView(
     documentType: membership.documentType,
     documentNumber: membership.documentNumber,
     phone: membership.phone,
-    property: { id: property.id, tower: property.tower, unit: property.unit },
+    property: {
+      id: property.id,
+      section: property.section,
+      unit: property.unit,
+    },
   };
 }

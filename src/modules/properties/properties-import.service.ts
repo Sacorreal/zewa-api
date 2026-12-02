@@ -15,23 +15,22 @@ import { AuditService } from '../audit/audit.service';
 import { PropertyCoefficientRowDto } from './dto/property.dto';
 import { Property } from './entities/property.entity';
 import type { ImportResultView } from './properties.views';
-import {
-  duplicatedPropertyRows,
-  propertyKey,
-  propertyLabel,
-} from './property-key';
-import { STRUCTURE_CSV_COLUMNS } from './property-structure.service';
+import { propertyKey } from './property-key';
+import type { UnitLocationCsv } from './unit-location/unit-location-csv';
+import { UnitLocationSchemes } from './unit-location/unit-location-schemes';
 
-type PropertyColumn = 'torre' | 'apartamento' | 'coeficiente';
+const COEFFICIENT_COLUMN: CsvColumn = {
+  key: 'coeficiente',
+  required: false,
+  description:
+    'Opcional. Coeficiente de copropiedad en porcentaje, con coma o punto decimal (p. ej. 0,4523); vacío conserva el valor actual.',
+};
 
-export const PROPERTY_CSV_COLUMNS: readonly CsvColumn<PropertyColumn>[] = [
-  ...STRUCTURE_CSV_COLUMNS,
-  {
-    key: 'coeficiente',
-    required: false,
-    description:
-      'Opcional. Coeficiente de copropiedad en porcentaje, con coma o punto decimal (p. ej. 0,4523); vacío conserva el valor actual.',
-  },
+const LOCATION_PURPOSE = 'tal como está en la estructura del conjunto';
+
+const columnsOf = (location: UnitLocationCsv): CsvColumn[] => [
+  ...location.columns(LOCATION_PURPOSE),
+  COEFFICIENT_COLUMN,
 ];
 
 /**
@@ -43,10 +42,11 @@ export class PropertiesImportService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly audit: AuditService,
+    private readonly schemes: UnitLocationSchemes,
   ) {}
 
-  template(): Buffer {
-    return buildCsvTemplate(PROPERTY_CSV_COLUMNS);
+  async template(tenantId: string): Promise<Buffer> {
+    return buildCsvTemplate(columnsOf(await this.schemes.csvOf(tenantId)));
   }
 
   async import(
@@ -54,33 +54,29 @@ export class PropertiesImportService {
     content: Buffer,
     actor: AuditActor,
   ): Promise<ImportResultView> {
-    const rows = parseCsv(content, PROPERTY_CSV_COLUMNS);
-    const { valid, errors } = validateCsvRows(rows, {
+    const location = await this.schemes.csvOf(tenantId);
+    const rows = parseCsv(content, columnsOf(location));
+    const validated = validateCsvRows(rows, {
       dto: PropertyCoefficientRowDto,
-      columns: {
-        tower: 'torre',
-        unit: 'apartamento',
-        coefficient: 'coeficiente',
-      },
+      columns: { ...location.mapping, coefficient: COEFFICIENT_COLUMN.key },
     });
-    errors.push(...duplicatedPropertyRows(valid));
+    const { valid, errors } = location.normalize(validated.valid, {
+      unique: true,
+    });
+    errors.unshift(...validated.errors);
     if (errors.length > 0) throw new CsvValidationException(errors);
 
     return this.dataSource.transaction(async (manager) => {
       const repository = manager.getRepository(Property);
       const existing = await repository.findBy({
         tenantId,
-        tower: In([...new Set(valid.map(({ value }) => value.tower))]),
+        unit: In([...new Set(valid.map(({ value }) => value.unit))]),
       });
       const byKey = new Map(existing.map((p) => [propertyKey(p), p]));
 
       const outsideStructure: CsvRowError[] = valid
         .filter(({ value }) => !byKey.has(propertyKey(value)))
-        .map(({ line, value }) => ({
-          line,
-          column: 'apartamento',
-          message: `${propertyLabel(value)} no está en la estructura del conjunto.`,
-        }));
+        .map(({ line, value }) => location.outsideStructure(line, value));
       if (outsideStructure.length > 0) {
         throw new CsvValidationException(outsideStructure);
       }

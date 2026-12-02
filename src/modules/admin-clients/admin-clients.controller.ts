@@ -49,6 +49,7 @@ import {
   ChangeClientStatusDto,
   CreateClientDto,
   ListClientsQueryDto,
+  UnitLocationSchemeDto,
   UpdateClientDto,
 } from './dto/client.dto';
 
@@ -82,10 +83,11 @@ export class AdminClientsController {
     return this.queries.stats();
   }
 
+  /** Plantilla con las columnas del esquema elegido en el formulario (`?unitSectionLabel=&unitLabel=`). */
   @Get('structure-template')
-  structureTemplate(): StreamableFile {
+  structureTemplate(@Query() scheme: UnitLocationSchemeDto): StreamableFile {
     return csvAttachment(
-      this.clients.structureTemplate(),
+      this.clients.structureTemplate(scheme),
       'plantilla-estructura.csv',
     );
   }
@@ -107,10 +109,20 @@ export class AdminClientsController {
     return this.clients.update(id, dto, logo, actor, meta);
   }
 
-  /** Torres y apartamentos del conjunto: la única fuente de esos valores. */
+  /** Esquema de ubicación y unidades del conjunto: la única fuente de esos valores. */
   @Get(':id/structure')
   structure(@Param('id', ParseUUIDPipe) id: string) {
-    return this.clients.towers(id);
+    return this.clients.structureOf(id);
+  }
+
+  @Get(':id/structure-template')
+  async clientStructureTemplate(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<StreamableFile> {
+    return csvAttachment(
+      await this.clients.clientStructureTemplate(id),
+      'plantilla-estructura.csv',
+    );
   }
 
   @Post(':id/structure/import')

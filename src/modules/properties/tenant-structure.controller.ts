@@ -10,8 +10,8 @@ import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import { PropertyStructureService } from './property-structure.service';
 
 /**
- * Torres y apartamentos del conjunto de la sesión (solo lectura). Es la fuente
- * de todo selector de torre y apartamento de la UI.
+ * Estructura del conjunto de la sesión (solo lectura): esquema de ubicación y
+ * unidades. Es la fuente de todo selector de unidad de la UI.
  */
 @RequireScope(AuthScope.Tenant)
 @RequireMembershipRole(MembershipRoleName.Administrador)
@@ -20,7 +20,7 @@ export class TenantStructureController {
   constructor(private readonly structure: PropertyStructureService) {}
 
   @Get()
-  towers(@CurrentTenant() { tenantId }: TenantContext) {
-    return this.structure.towers(tenantId);
+  structureOf(@CurrentTenant() { tenantId }: TenantContext) {
+    return this.structure.structureOf(tenantId);
   }
 }

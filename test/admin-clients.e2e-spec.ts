@@ -15,6 +15,7 @@ import type {
   InMemoryStorageProvider,
 } from './utils/fakes';
 import { createTestApp } from './utils/test-app';
+import type { StructureBody } from './utils/structure';
 
 const ROOT = { email: 'root@zewa.test', password: 'clave-superadmin-segura' };
 const ADMIN_PASSWORD = 'clave-administrador-1';
@@ -64,7 +65,13 @@ describe('Administración global de clientes (e2e)', () => {
     http().post(`${API}/auth/login`).send({ email: user, password });
 
   const createClient = (
-    fields: { name: string; taxId: string; administratorEmail: string },
+    fields: {
+      name: string;
+      taxId: string;
+      administratorEmail: string;
+      unitSectionLabel?: string;
+      unitLabel?: string;
+    },
     files: {
       logo?: Attachment;
       documents?: ContextDocument[];
@@ -78,6 +85,12 @@ describe('Administración global de clientes (e2e)', () => {
       .field('name', fields.name)
       .field('taxId', fields.taxId)
       .field('administratorEmail', fields.administratorEmail);
+    if (fields.unitSectionLabel !== undefined) {
+      void call.field('unitSectionLabel', fields.unitSectionLabel);
+    }
+    if (fields.unitLabel !== undefined) {
+      void call.field('unitLabel', fields.unitLabel);
+    }
     const attach = (field: string, file: Attachment) =>
       call.attach(field, file.bytes, {
         filename: file.name,
@@ -339,14 +352,14 @@ describe('Administración global de clientes (e2e)', () => {
         { structure: 'torre;apartamento\n1;101\n1;102\nb;201\n' },
       ).expect(201);
 
-      const { body: towers } = await http()
+      const { body: structure } = await http()
         .get(`${API}/admin/clients/${body.client.id as string}/structure`)
         .set('Authorization', `Bearer ${rootToken}`)
         .expect(200);
       expect(
-        (towers as { tower: string; units: { unit: string }[] }[]).map(
-          ({ tower, units }) =>
-            `${tower}:${units.map(({ unit }) => unit).join(',')}`,
+        (structure as StructureBody).sections.map(
+          ({ section, units }) =>
+            `${section}:${units.map(({ unit }) => unit).join(',')}`,
         ),
       ).toEqual(['1:101,102', 'B:201']);
     });
@@ -366,6 +379,133 @@ describe('Administración global de clientes (e2e)', () => {
         `SELECT COUNT(*)::int AS count FROM tenants WHERE tax_id = '901234568-4'`,
       );
       expect(count).toBe(0);
+    });
+  });
+
+  describe('esquema de ubicación de las unidades', () => {
+    const structureOf = async (clientId: string) =>
+      (
+        await http()
+          .get(`${API}/admin/clients/${clientId}/structure`)
+          .set('Authorization', `Bearer ${rootToken}`)
+          .expect(200)
+      ).body as StructureBody;
+
+    const updateClient = (clientId: string, fields: Record<string, string>) =>
+      http()
+        .patch(`${API}/admin/clients/${clientId}`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .send(fields);
+
+    it('usa los nombres del conjunto en el CSV (manzana y casa)', async () => {
+      const template = await http()
+        .get(`${API}/admin/clients/structure-template`)
+        .query({ unitSectionLabel: 'Manzana', unitLabel: 'Casa' })
+        .set('Authorization', `Bearer ${rootToken}`)
+        .expect(200);
+      expect(template.text).toContain('manzana;casa');
+
+      const { body } = await createClient(
+        {
+          name: 'Conjunto Manzanas',
+          taxId: '901234571-7',
+          administratorEmail: 'manzanas@conjunto.test',
+          unitSectionLabel: 'Manzana',
+          unitLabel: 'Casa',
+        },
+        { structure: 'manzana;casa\n3;12\n3;2\n' },
+      ).expect(201);
+      expect(body.client.locationScheme).toEqual({
+        sectionLabel: 'Manzana',
+        unitLabel: 'Casa',
+      });
+
+      const structure = await structureOf(body.client.id as string);
+      expect(structure.scheme).toEqual({
+        sectionLabel: 'Manzana',
+        unitLabel: 'Casa',
+      });
+      expect(
+        structure.sections.map(
+          ({ section, units }) =>
+            `${section}:${units.map(({ unit }) => unit).join(',')}`,
+        ),
+      ).toEqual(['3:2,12']);
+    });
+
+    it('admite conjuntos sin agrupación: la unidad es única en el conjunto', async () => {
+      const { body } = await createClient(
+        {
+          name: 'Conjunto Casas',
+          taxId: '901234572-4',
+          administratorEmail: 'casas@conjunto.test',
+          unitSectionLabel: '',
+          unitLabel: 'Casa',
+        },
+        { structure: 'casa\n1\n2\n' },
+      ).expect(201);
+      const clientId = body.client.id as string;
+
+      const structure = await structureOf(clientId);
+      expect(structure.scheme).toEqual({
+        sectionLabel: null,
+        unitLabel: 'Casa',
+      });
+      expect(structure.sections).toEqual([
+        {
+          section: null,
+          units: [
+            { id: expect.any(String) as string, unit: '1' },
+            { id: expect.any(String) as string, unit: '2' },
+          ],
+        },
+      ]);
+
+      const { body: repeated } = await http()
+        .post(`${API}/admin/clients/${clientId}/structure/import`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .attach('file', Buffer.from('casa\n2\n3\n'), {
+          filename: 'estructura.csv',
+          contentType: 'text/csv',
+        })
+        .expect(200);
+      expect(repeated).toEqual({ created: 1, updated: 0 });
+
+      const template = await http()
+        .get(`${API}/admin/clients/${clientId}/structure-template`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .expect(200);
+      expect(template.text.trim()).toBe('casa');
+    });
+
+    it('con unidades registradas cambia los nombres, pero no la cantidad de niveles', async () => {
+      const { body } = await createClient(
+        {
+          name: 'Conjunto Bloques',
+          taxId: '901234573-1',
+          administratorEmail: 'bloques@conjunto.test',
+        },
+        { structure: 'torre;apartamento\n1;101\n' },
+      ).expect(201);
+      const clientId = body.client.id as string;
+      expect(body.client.locationScheme).toEqual({
+        sectionLabel: 'Torre',
+        unitLabel: 'Apartamento',
+      });
+
+      const { body: renamed } = await updateClient(clientId, {
+        unitSectionLabel: 'Bloque',
+      }).expect(200);
+      expect(renamed.locationScheme).toEqual({
+        sectionLabel: 'Bloque',
+        unitLabel: 'Apartamento',
+      });
+
+      await updateClient(clientId, { unitSectionLabel: '' }).expect(409);
+      await updateClient(clientId, {
+        unitSectionLabel: 'Apartamento',
+      }).expect(400);
+      await updateClient(clientId, { unitLabel: 'Ca$a' }).expect(400);
     });
   });
 

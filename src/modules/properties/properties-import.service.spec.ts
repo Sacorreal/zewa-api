@@ -1,7 +1,13 @@
 import type { DataSource } from 'typeorm';
 import { CsvValidationException } from '../../shared/csv';
 import type { AuditService } from '../audit/audit.service';
+import {
+  DEFAULT_UNIT_LOCATION_SCHEME,
+  type UnitLocationScheme,
+} from '../tenants/unit-location-scheme';
 import { PropertiesImportService } from './properties-import.service';
+import { UnitLocationCsv } from './unit-location/unit-location-csv';
+import type { UnitLocationSchemes } from './unit-location/unit-location-schemes';
 
 const ACTOR = {
   actorUserId: 'admin-1',
@@ -24,16 +30,22 @@ describe('PropertiesImportService', () => {
     ),
   };
   const audit = { record: jest.fn() };
+  let scheme: UnitLocationScheme = DEFAULT_UNIT_LOCATION_SCHEME;
+  const schemes = {
+    csvOf: jest.fn(() => Promise.resolve(new UnitLocationCsv(scheme))),
+  };
   const service = new PropertiesImportService(
     dataSource as unknown as DataSource,
     audit as unknown as AuditService,
+    schemes as unknown as UnitLocationSchemes,
   );
 
   beforeEach(() => {
     jest.clearAllMocks();
+    scheme = DEFAULT_UNIT_LOCATION_SCHEME;
     repository.findBy.mockResolvedValue([
-      { id: 'p-101', tower: '1', unit: '101', coefficient: null },
-      { id: 'p-102', tower: 'TORRE A', unit: '102', coefficient: 0.3 },
+      { id: 'p-101', section: '1', unit: '101', coefficient: null },
+      { id: 'p-102', section: 'TORRE A', unit: '102', coefficient: 0.3 },
     ]);
   });
 
@@ -48,8 +60,8 @@ describe('PropertiesImportService', () => {
 
     expect(result).toEqual({ created: 0, updated: 2 });
     expect(repository.save).toHaveBeenCalledWith([
-      { id: 'p-101', tower: '1', unit: '101', coefficient: 0.5 },
-      { id: 'p-102', tower: 'TORRE A', unit: '102', coefficient: 1.25 },
+      { id: 'p-101', section: '1', unit: '101', coefficient: 0.5 },
+      { id: 'p-102', section: 'TORRE A', unit: '102', coefficient: 1.25 },
     ]);
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -94,7 +106,7 @@ describe('PropertiesImportService', () => {
       .catch((e: unknown) => e);
 
     expect(validationErrors(error)).toEqual([
-      '3:apartamento:Torre 9 - Apto 901 no está en la estructura del conjunto.',
+      '3:apartamento:Torre 9 - Apartamento 901 no está en la estructura del conjunto.',
     ]);
     expect(repository.save).not.toHaveBeenCalled();
   });
@@ -116,10 +128,49 @@ describe('PropertiesImportService', () => {
 
     expect(validationErrors(error)).toEqual([
       '4:coeficiente:El coeficiente debe ser un número con máximo 6 decimales.',
-      '4:apartamento:El apartamento es obligatorio.',
+      '4:apartamento:La unidad es obligatoria.',
       '5:coeficiente:El coeficiente es un porcentaje y no puede superar 100.',
-      '3:apartamento:El inmueble Torre 1 - Apto 101 ya aparece en la fila 2.',
+      '3:apartamento:Torre 1 - Apartamento 101 ya aparece en la fila 2.',
     ]);
     expect(dataSource.transaction).not.toHaveBeenCalled();
+  });
+
+  it('exige la agrupación cuando el conjunto agrupa sus unidades', async () => {
+    const error: unknown = await service
+      .import(
+        'tenant-1',
+        Buffer.from('torre;apartamento;coeficiente\n;101;0,5\n'),
+        ACTOR,
+      )
+      .catch((e: unknown) => e);
+
+    expect(validationErrors(error)).toEqual([
+      '2:torre:Falta el valor de «Torre».',
+    ]);
+  });
+
+  it('usa las columnas del esquema del conjunto (un solo nivel: casa)', async () => {
+    scheme = { sectionLabel: null, unitLabel: 'Casa' };
+    repository.findBy.mockResolvedValue([
+      { id: 'c-12', section: null, unit: '12', coefficient: null },
+    ]);
+
+    const result = await service.import(
+      'tenant-1',
+      Buffer.from('casa;coeficiente\n12;0,8\n'),
+      ACTOR,
+    );
+
+    expect(result).toEqual({ created: 0, updated: 1 });
+    expect(repository.save).toHaveBeenCalledWith([
+      { id: 'c-12', section: null, unit: '12', coefficient: 0.8 },
+    ]);
+
+    const error: unknown = await service
+      .import('tenant-1', Buffer.from('casa;coeficiente\n99;1\n'), ACTOR)
+      .catch((e: unknown) => e);
+    expect(validationErrors(error)).toEqual([
+      '2:casa:Casa 99 no está en la estructura del conjunto.',
+    ]);
   });
 });

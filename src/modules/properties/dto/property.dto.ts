@@ -24,7 +24,7 @@ const MAX_COEFFICIENT = 100;
 const COEFFICIENT_DECIMALS = 6;
 const SEARCH_MAX_LENGTH = 50;
 
-/** `torre 1` → `TORRE 1`: torre y apartamento se comparan sin importar mayúsculas ni espacios. */
+/** `torre 1` → `TORRE 1`: agrupación y unidad se comparan sin importar mayúsculas ni espacios. */
 const normalizeCode = (value: unknown): unknown =>
   typeof value === 'string'
     ? value.trim().replace(/\s+/g, ' ').toUpperCase()
@@ -38,17 +38,17 @@ const toDecimal = (value: unknown): unknown => {
 };
 
 const CODE_MESSAGES = {
-  tower: {
-    required: 'La torre es obligatoria.',
-    tooLong: `La torre no puede superar ${PROPERTY_CODE_MAX_LENGTH} caracteres.`,
+  section: {
+    required: 'La agrupación es obligatoria.',
+    tooLong: `La agrupación no puede superar ${PROPERTY_CODE_MAX_LENGTH} caracteres.`,
   },
   unit: {
-    required: 'El apartamento es obligatorio.',
-    tooLong: `El apartamento no puede superar ${PROPERTY_CODE_MAX_LENGTH} caracteres.`,
+    required: 'La unidad es obligatoria.',
+    tooLong: `La unidad no puede superar ${PROPERTY_CODE_MAX_LENGTH} caracteres.`,
   },
 } as const;
 
-/** Torre o número de la unidad (lo reutiliza la fila del censo). */
+/** Agrupación o número de la unidad (lo reutiliza la fila del censo). */
 export const PropertyCode = (field: keyof typeof CODE_MESSAGES) =>
   applyDecorators(
     Transform(({ value }) => normalizeCode(value)),
@@ -81,10 +81,14 @@ const Coefficient = () =>
     Transform(({ value }) => toDecimal(value)),
   );
 
-/** Unidad de la estructura del conjunto (fila del CSV del SUPERADMIN). */
+/**
+ * Unidad de la estructura del conjunto (fila del CSV del SUPERADMIN). La
+ * agrupación es opcional aquí: `UnitLocationCsv` la exige según el esquema.
+ */
 export class PropertyUnitDto {
-  @PropertyCode('tower')
-  tower: string;
+  @IsOptional()
+  @PropertyCode('section')
+  section: string | null;
 
   @PropertyCode('unit')
   unit: string;
@@ -96,7 +100,7 @@ export class PropertyCoefficientRowDto extends PropertyUnitDto {
   coefficient?: number | null;
 }
 
-/** El administrador solo completa coeficiente y ocupación; torre y apartamento no cambian. */
+/** El administrador solo completa coeficiente y ocupación; la ubicación no cambia. */
 export class UpdatePropertyDto {
   /** Sin enviar no cambia; `null` lo borra. */
   @Coefficient()
@@ -111,7 +115,7 @@ export class UpdatePropertyDto {
 }
 
 export class ListPropertiesQueryDto extends PaginationQueryDto {
-  /** Coincide con la torre, el apartamento o «torre apartamento». */
+  /** Coincide con la agrupación, la unidad o «agrupación unidad». */
   @IsOptional()
   @Trim()
   @IsString()

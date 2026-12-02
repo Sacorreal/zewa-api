@@ -60,8 +60,13 @@ export class PropertiesController {
   }
 
   @Get('import-template')
-  template(): StreamableFile {
-    return csvAttachment(this.importer.template(), 'plantilla-inmuebles.csv');
+  async template(
+    @CurrentTenant() { tenantId }: TenantContext,
+  ): Promise<StreamableFile> {
+    return csvAttachment(
+      await this.importer.template(tenantId),
+      'plantilla-inmuebles.csv',
+    );
   }
 
   @Post('import')

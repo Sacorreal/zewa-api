@@ -4,6 +4,7 @@ import { normalizeEmail } from '../../utils/email';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
 import type { AuditActor } from '../audit/audit-actor';
 import { AuditService } from '../audit/audit.service';
+import { assertNotSeatedOnCouncil } from '../council/council-seat-guard';
 import type { AuditValues } from '../audit/entities/audit-log.entity';
 import {
   PropertyOccupant,
@@ -98,6 +99,7 @@ export class CensusService {
   async remove(tenantId: string, id: string, actor: AuditActor): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       const occupant = await this.queries.findOrFail(tenantId, id, manager);
+      await assertNotSeatedOnCouncil(manager, occupant);
       await this.writer.unregister(occupant, manager);
       await this.record(manager, actor, tenantId, occupant, {
         action: AuditAction.OccupantRemoved,

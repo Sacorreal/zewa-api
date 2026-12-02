@@ -19,10 +19,20 @@ import {
   type IssuedInvitation,
 } from '../invitations/invitations.service';
 import {
+  locationSchemeOf,
   Tenant,
+  TENANT_CODE_UNIQUE,
   TENANT_TAX_ID_UNIQUE,
   TenantStatus,
 } from '../tenants/entities/tenant.entity';
+import {
+  DEFAULT_UNIT_LOCATION_SCHEME,
+  hasSections,
+  mergeUnitLocationScheme,
+  type UnitLocationScheme,
+  type UnitLocationSchemeChanges,
+  unitLocationSchemeError,
+} from '../tenants/unit-location-scheme';
 import {
   TenantDocumentsService,
   type TenantDocumentView,
@@ -43,7 +53,7 @@ import { MembershipStatus } from '../users/entities/membership.entity';
 import type { User } from '../users/entities/user.entity';
 import type {
   ImportResultView,
-  TowerView,
+  UnitStructureView,
 } from '../properties/properties.views';
 import type { PropertyUnit } from '../properties/property-key';
 import { PropertyStructureService } from '../properties/property-structure.service';
@@ -65,6 +75,25 @@ import type {
 const duplicateTaxIdError = (taxId?: string) =>
   new ConflictException(
     `Ya existe un cliente registrado con ${taxId ? `el NIT ${taxId}` : 'ese NIT'}.`,
+  );
+
+const LEVELS_LOCKED =
+  'El conjunto ya tiene unidades registradas: no se puede agregar ni quitar la agrupación. Solo se pueden cambiar los nombres.';
+
+/** Esquema resultante de aplicar los cambios del DTO; 400 si los nombres chocan. */
+function resolveScheme(
+  base: UnitLocationScheme,
+  changes: UnitLocationSchemeChanges,
+): UnitLocationScheme {
+  const scheme = mergeUnitLocationScheme(base, changes);
+  const error = unitLocationSchemeError(scheme);
+  if (error) throw new BadRequestException(error);
+  return scheme;
+}
+
+const duplicateCodeError = (code?: string) =>
+  new ConflictException(
+    `Ya existe un cliente con ${code ? `la sigla ${code}` : 'esa sigla'}.`,
   );
 
 interface CreatedClient {
@@ -105,16 +134,20 @@ export class AdminClientsService {
     meta: RequestMeta,
   ): Promise<ClientCreatedView> {
     const documents = nameDocuments(dto.documentNames, files.documents);
-    const units = files.structure ? this.structure.parse(files.structure) : [];
+    const scheme = resolveScheme(DEFAULT_UNIT_LOCATION_SCHEME, dto);
+    const units = files.structure
+      ? this.structure.parse(files.structure, scheme)
+      : [];
     const taxId = this.normalizeTaxId(dto.taxId);
     await this.assertTaxIdAvailable(taxId);
+    if (dto.code) await this.assertCodeAvailable(dto.code);
 
     const tenantId = randomUUID();
     const logoKey = files.logo
       ? await this.logos.upload(tenantId, files.logo)
       : null;
 
-    const created = await this.translateTaxIdConflict(() =>
+    const created = await this.translateUniqueConflicts(() =>
       this.logos.withUploadRollback(tenantId, logoKey, async () => {
         const uploaded = await this.documents.uploadAll(tenantId, documents);
         return this.documents.withUploadRollback(tenantId, uploaded, () =>
@@ -124,6 +157,8 @@ export class AdminClientsService {
                 tenantId,
                 name: dto.name,
                 taxId,
+                code: dto.code ?? null,
+                scheme,
                 logoKey,
                 documents: uploaded,
                 units,
@@ -141,13 +176,21 @@ export class AdminClientsService {
     return this.announceCreation(created, actor);
   }
 
-  structureTemplate(): Buffer {
-    return this.structure.template();
+  /** Plantilla para un esquema aún no guardado (formulario de creación). */
+  structureTemplate(changes: UnitLocationSchemeChanges): Buffer {
+    return this.structure.template(
+      resolveScheme(DEFAULT_UNIT_LOCATION_SCHEME, changes),
+    );
   }
 
-  async towers(id: string): Promise<TowerView[]> {
+  async clientStructureTemplate(id: string): Promise<Buffer> {
     const tenant = await this.queries.findTenantOrFail(id);
-    return this.structure.towers(tenant.id);
+    return this.structure.template(locationSchemeOf(tenant));
+  }
+
+  async structureOf(id: string): Promise<UnitStructureView> {
+    const tenant = await this.queries.findTenantOrFail(id);
+    return this.structure.structureOf(tenant.id);
   }
 
   /** Agrega unidades a la estructura del conjunto; las existentes se conservan. */
@@ -240,8 +283,15 @@ export class AdminClientsService {
         fields.taxId = taxId;
       }
     }
+    if (dto.code !== undefined && dto.code !== tenant.code) {
+      await this.assertCodeAvailable(dto.code);
+      fields.code = dto.code;
+    }
+    const scheme = await this.nextScheme(tenant, dto);
+    fields.unitSectionLabel = scheme.sectionLabel;
+    fields.unitLabel = scheme.unitLabel;
 
-    await this.translateTaxIdConflict(() =>
+    await this.translateUniqueConflicts(() =>
       this.profiles.update(
         tenant,
         { fields, logo, removeLogo: dto.removeLogo },
@@ -358,6 +408,8 @@ export class AdminClientsService {
       tenantId: string;
       name: string;
       taxId: string;
+      code: string | null;
+      scheme: UnitLocationScheme;
       logoKey: string | null;
       documents: UploadedTenantDocument[];
       units: PropertyUnit[];
@@ -373,6 +425,9 @@ export class AdminClientsService {
         id: params.tenantId,
         name: params.name,
         taxId: params.taxId,
+        code: params.code,
+        unitSectionLabel: params.scheme.sectionLabel,
+        unitLabel: params.scheme.unitLabel,
         logoKey: params.logoKey,
         status: TenantStatus.PendingActivation,
         createdById: actor.userId,
@@ -428,6 +483,9 @@ export class AdminClientsService {
         newValues: {
           name: tenant.name,
           taxId: tenant.taxId,
+          code: tenant.code,
+          unitSectionLabel: tenant.unitSectionLabel,
+          unitLabel: tenant.unitLabel,
           administratorEmail: administrator.email,
           status: tenant.status,
           hasLogo: tenant.logoKey !== null,
@@ -473,8 +531,8 @@ export class AdminClientsService {
     return { email, deliveryStatus, expiresAt: issued.invitation.expiresAt };
   }
 
-  /** Una carrera por el mismo NIT la resuelve la restricción UNIQUE: se responde 409. */
-  private async translateTaxIdConflict<T>(
+  /** Una carrera por el mismo NIT o sigla la resuelve la restricción UNIQUE: se responde 409. */
+  private async translateUniqueConflicts<T>(
     operation: () => Promise<T>,
   ): Promise<T> {
     try {
@@ -483,8 +541,31 @@ export class AdminClientsService {
       if (isUniqueViolation(error, TENANT_TAX_ID_UNIQUE)) {
         throw duplicateTaxIdError();
       }
+      if (isUniqueViolation(error, TENANT_CODE_UNIQUE)) {
+        throw duplicateCodeError();
+      }
       throw error;
     }
+  }
+
+  /**
+   * Los nombres se pueden cambiar siempre; agregar o quitar la agrupación
+   * solo mientras el conjunto no tenga unidades, para que no convivan
+   * unidades con y sin agrupación.
+   */
+  private async nextScheme(
+    tenant: Tenant,
+    changes: UnitLocationSchemeChanges,
+  ): Promise<UnitLocationScheme> {
+    const current = locationSchemeOf(tenant);
+    const next = resolveScheme(current, changes);
+    if (
+      hasSections(next) !== hasSections(current) &&
+      (await this.structure.hasUnits(tenant.id))
+    ) {
+      throw new ConflictException(LEVELS_LOCKED);
+    }
+    return next;
   }
 
   private normalizeTaxId(raw: string): string {
@@ -497,6 +578,12 @@ export class AdminClientsService {
   private async assertTaxIdAvailable(taxId: string): Promise<void> {
     if (await this.tenants.existsBy({ taxId })) {
       throw duplicateTaxIdError(taxId);
+    }
+  }
+
+  private async assertCodeAvailable(code: string): Promise<void> {
+    if (await this.tenants.existsBy({ code })) {
+      throw duplicateCodeError(code);
     }
   }
 }

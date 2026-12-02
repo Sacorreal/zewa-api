@@ -19,6 +19,7 @@ import type {
   PropertyDetailView,
   PropertyView,
 } from './properties.views';
+import { propertyLocationSearchSql } from './property-location-sql';
 import {
   IS_CONFIRMED_SQL,
   joinOccupantCounts,
@@ -30,7 +31,7 @@ import {
 
 interface PropertyRow {
   id: string;
-  tower: string;
+  section: string | null;
   unit: string;
   coefficient: string | null;
   occupancy: PropertyOccupancy | null;
@@ -64,10 +65,9 @@ export class PropertiesQueryService {
   ): Promise<PaginatedView<PropertyView>> {
     const builder = this.withCounts(tenantId);
     if (query.search) {
-      builder.andWhere(
-        "(property.tower ILIKE :search OR property.unit ILIKE :search OR (property.tower || ' ' || property.unit) ILIKE :search)",
-        { search: containsPattern(query.search) },
-      );
+      builder.andWhere(propertyLocationSearchSql(), {
+        search: containsPattern(query.search),
+      });
     }
     if (query.status) {
       builder.andWhere(
@@ -79,8 +79,8 @@ export class PropertiesQueryService {
 
     const total = await builder.getCount();
     const rows = await this.selectView(builder)
-      .orderBy('LENGTH(property.tower)', 'ASC')
-      .addOrderBy('property.tower', 'ASC')
+      .orderBy('LENGTH(property.section)', 'ASC', 'NULLS FIRST')
+      .addOrderBy('property.section', 'ASC', 'NULLS FIRST')
       .addOrderBy('LENGTH(property.unit)', 'ASC')
       .addOrderBy('property.unit', 'ASC')
       .offset(pageOffset(query))
@@ -160,7 +160,7 @@ export class PropertiesQueryService {
   ): SelectQueryBuilder<Property> {
     return builder
       .select('property.id', 'id')
-      .addSelect('property.tower', 'tower')
+      .addSelect('property.section', 'section')
       .addSelect('property.unit', 'unit')
       .addSelect('property.coefficient', 'coefficient')
       .addSelect('property.occupancy', 'occupancy')
@@ -173,7 +173,7 @@ export class PropertiesQueryService {
 function toPropertyView(row: PropertyRow): PropertyView {
   return {
     id: row.id,
-    tower: row.tower,
+    section: row.section,
     unit: row.unit,
     coefficient: row.coefficient === null ? null : Number(row.coefficient),
     occupancy: row.occupancy,

@@ -1,3 +1,4 @@
+import type { UnitLocationScheme } from '../tenants/unit-location-scheme';
 import type { DocumentType } from '../users/entities/membership.entity';
 import type { PropertyOccupancy } from './entities/property.entity';
 import type {
@@ -9,7 +10,7 @@ import type { PropertyStatus } from './property-status';
 /** Respuestas de inmuebles y censo: nunca se exponen entidades. */
 export interface PropertyView {
   id: string;
-  tower: string;
+  section: string | null;
   unit: string;
   coefficient: number | null;
   occupancy: PropertyOccupancy | null;
@@ -20,7 +21,7 @@ export interface PropertyView {
 
 export interface PropertyReferenceView {
   id: string;
-  tower: string;
+  section: string | null;
   unit: string;
 }
 
@@ -49,10 +50,16 @@ export interface PropertiesSummaryView {
   withoutOwners: number;
 }
 
-/** Estructura del conjunto: torres con sus apartamentos, en orden natural. */
-export interface TowerView {
-  tower: string;
+/** Agrupación (`null` sin agrupación) con sus unidades, en orden natural. */
+export interface UnitSectionView {
+  section: string | null;
   units: { id: string; unit: string }[];
+}
+
+/** Estructura del conjunto: su esquema de ubicación y las unidades agrupadas. */
+export interface UnitStructureView {
+  scheme: UnitLocationScheme;
+  sections: UnitSectionView[];
 }
 
 export interface ImportResultView {

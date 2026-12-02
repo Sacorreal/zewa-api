@@ -32,6 +32,14 @@ export enum AuditAction {
   AssemblyDocumentAdded = 'ASSEMBLY_DOCUMENT_ADDED',
   AssemblyProxyAdded = 'ASSEMBLY_PROXY_ADDED',
   AssemblyClosed = 'ASSEMBLY_CLOSED',
+  SanctionProcessCreated = 'SANCTION_PROCESS_CREATED',
+  SanctionNumberingConfigured = 'SANCTION_NUMBERING_CONFIGURED',
+  CouncilMemberAppointed = 'COUNCIL_MEMBER_APPOINTED',
+  CouncilMemberRoleChanged = 'COUNCIL_MEMBER_ROLE_CHANGED',
+  CouncilMemberInvitationResent = 'COUNCIL_MEMBER_INVITATION_RESENT',
+  CouncilMemberAccepted = 'COUNCIL_MEMBER_ACCEPTED',
+  CouncilMemberDeclined = 'COUNCIL_MEMBER_DECLINED',
+  CouncilMemberRemoved = 'COUNCIL_MEMBER_REMOVED',
 }
 
 export enum AuditEntityType {
@@ -43,4 +51,7 @@ export enum AuditEntityType {
   Property = 'PROPERTY',
   PropertyOccupant = 'PROPERTY_OCCUPANT',
   Assembly = 'ASSEMBLY',
+  SanctionProcess = 'SANCTION_PROCESS',
+  SanctionNumbering = 'SANCTION_NUMBERING',
+  CouncilMember = 'COUNCIL_MEMBER',
 }

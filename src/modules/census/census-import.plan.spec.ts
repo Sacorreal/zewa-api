@@ -6,6 +6,8 @@ import {
   PropertyOccupancy,
 } from '../properties/entities/property.entity';
 import { propertyKey } from '../properties/property-key';
+import { UnitLocationCsv } from '../properties/unit-location/unit-location-csv';
+import { DEFAULT_UNIT_LOCATION_SCHEME } from '../tenants/unit-location-scheme';
 import {
   type CensusImportContext,
   planCensusImport,
@@ -14,10 +16,10 @@ import { CensusRowDto } from './dto/occupant.dto';
 
 const property = (
   id: string,
-  tower: string,
+  section: string,
   unit: string,
   occupancy: PropertyOccupancy | null = null,
-) => ({ id, tower, unit, occupancy }) as Property;
+) => ({ id, section, unit, occupancy }) as Property;
 
 const P101 = property('p-101', '1', '101');
 const P102 = property('p-102', '1', '102', PropertyOccupancy.Vacant);
@@ -26,6 +28,7 @@ const context = (
   overrides: Partial<CensusImportContext> = {},
 ): CensusImportContext => ({
   properties: new Map([P101, P102].map((p) => [propertyKey(p), p])),
+  location: new UnitLocationCsv(DEFAULT_UNIT_LOCATION_SCHEME),
   platformEmails: new Set(),
   propertiesWithLessees: new Set(),
   ...overrides,
@@ -37,7 +40,7 @@ const row = (
 ): ValidatedCsvRow<CensusRowDto> => ({
   line: nextLine++,
   value: plainToInstance(CensusRowDto, {
-    tower: '1',
+    section: '1',
     unit: '101',
     firstName: 'Ana',
     lastName: 'Pérez',
@@ -93,7 +96,7 @@ describe('planCensusImport', () => {
       context({ platformEmails: new Set(['root@zewa.co']) }),
     );
     expect(messages(errors)).toEqual([
-      '2: El inmueble 1 - 999 no está en la estructura del conjunto.',
+      '2: Torre 1 - Apartamento 999 no está en la estructura del conjunto.',
       '4: La misma persona y relación ya aparece en la fila 3 para este inmueble.',
       '5: El correo pertenece a un usuario de la plataforma; usa otro correo.',
     ]);

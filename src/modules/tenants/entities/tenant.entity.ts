@@ -10,6 +10,10 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { User } from '../../users/entities/user.entity';
+import {
+  UNIT_LOCATION_LABEL_LENGTH,
+  type UnitLocationScheme,
+} from '../unit-location-scheme';
 
 export enum TenantStatus {
   PendingActivation = 'PENDING_ACTIVATION',
@@ -18,6 +22,8 @@ export enum TenantStatus {
 }
 
 export const TENANT_TAX_ID_UNIQUE = 'UQ_tenants_tax_id';
+export const TENANT_CODE_UNIQUE = 'UQ_tenants_code';
+export const TENANT_CODE_MAX_LENGTH = 10;
 
 /** Longitudes máximas de los datos básicos del conjunto (columna y DTO). */
 export const TENANT_PROFILE_LIMITS = {
@@ -34,6 +40,10 @@ export const TENANT_PROFILE_LIMITS = {
  */
 @Entity('tenants')
 @Unique(TENANT_TAX_ID_UNIQUE, ['taxId'])
+@Index(TENANT_CODE_UNIQUE, ['code'], {
+  unique: true,
+  where: '"code" IS NOT NULL',
+})
 export class Tenant {
   /** Lo genera la aplicación para poder ubicar el logo antes de persistir. */
   @PrimaryColumn('uuid')
@@ -45,6 +55,34 @@ export class Tenant {
   /** NIT normalizado `<base>-<dv>`. */
   @Column({ name: 'tax_id', type: 'varchar', length: 30 })
   taxId: string;
+
+  /**
+   * Sigla del conjunto (NDP) que encabeza el código de sus procesos. La asigna
+   * el SUPERADMIN; los conjuntos registrados antes de existir pueden no tenerla.
+   */
+  @Column({ type: 'varchar', length: TENANT_CODE_MAX_LENGTH, nullable: true })
+  code: string | null;
+
+  /**
+   * Nombre de la agrupación de las unidades (Torre, Bloque, Manzana...);
+   * `null` si el conjunto no las agrupa. Ver `UnitLocationScheme`.
+   */
+  @Column({
+    name: 'unit_section_label',
+    type: 'varchar',
+    length: UNIT_LOCATION_LABEL_LENGTH.max,
+    nullable: true,
+  })
+  unitSectionLabel: string | null;
+
+  /** Nombre de la unidad privada (Apartamento, Casa, Local...). */
+  @Column({
+    name: 'unit_label',
+    type: 'varchar',
+    length: UNIT_LOCATION_LABEL_LENGTH.max,
+    default: 'Apartamento',
+  })
+  unitLabel: string;
 
   /** Key del logo en el storage (categoría `branding`, visibilidad pública). */
   @Column({ name: 'logo_key', type: 'text', nullable: true })
@@ -105,3 +143,11 @@ export class Tenant {
   @JoinColumn({ name: 'created_by' })
   createdBy?: User;
 }
+
+export const locationSchemeOf = ({
+  unitSectionLabel,
+  unitLabel,
+}: Pick<Tenant, 'unitSectionLabel' | 'unitLabel'>): UnitLocationScheme => ({
+  sectionLabel: unitSectionLabel,
+  unitLabel,
+});

@@ -32,7 +32,7 @@ export interface ClientFiles {
   logo?: ValidatedLogo;
   /** Sin nombre todavía: se emparejan con `documentNames` del cuerpo. */
   documents: ValidatedDocumentFile[];
-  /** CSV `torre;apartamento` con la estructura del conjunto. */
+  /** CSV con la estructura del conjunto (columnas según su esquema de ubicación). */
   structure?: Buffer;
 }
 

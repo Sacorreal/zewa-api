@@ -14,7 +14,7 @@ import type { PropertyDetailView } from './properties.views';
 
 /**
  * Datos del inmueble que completa el administrador: coeficiente y ocupación.
- * Torre y apartamento pertenecen a la estructura (`PropertyStructureService`).
+ * La ubicación (agrupación y unidad) pertenece a la estructura (`PropertyStructureService`).
  */
 @Injectable()
 export class PropertiesService {

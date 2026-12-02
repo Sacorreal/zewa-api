@@ -12,6 +12,7 @@ import { User, UserStatus } from '../src/modules/users/entities/user.entity';
 import { PasswordHasher } from '../src/shared/security/password-hasher';
 import type { InMemoryEmailProvider } from './utils/fakes';
 import { createTestApp } from './utils/test-app';
+import type { StructureBody } from './utils/structure';
 
 const API = '/api/v1';
 const ROOT = { email: 'root@zewa.test', password: 'clave-superadmin-segura' };
@@ -56,7 +57,7 @@ const CENSUS_CSV = [
 
 interface PropertyBody {
   id: string;
-  tower: string;
+  section: string;
   unit: string;
   coefficient: number | null;
   occupancy: string | null;
@@ -407,19 +408,22 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         .get(`${API}/tenant/structure`)
         .set(bearer(tokens.pinos))
         .expect(200);
-      expect(body).toEqual([
-        {
-          tower: '1',
-          units: [
-            { id: expect.any(String) as string, unit: '101' },
-            { id: expect.any(String) as string, unit: '102' },
-          ],
-        },
-        {
-          tower: 'TORRE 2',
-          units: [{ id: expect.any(String) as string, unit: '201' }],
-        },
-      ]);
+      expect(body).toEqual({
+        scheme: { sectionLabel: 'Torre', unitLabel: 'Apartamento' },
+        sections: [
+          {
+            section: '1',
+            units: [
+              { id: expect.any(String) as string, unit: '101' },
+              { id: expect.any(String) as string, unit: '102' },
+            ],
+          },
+          {
+            section: 'TORRE 2',
+            units: [{ id: expect.any(String) as string, unit: '201' }],
+          },
+        ],
+      });
     });
 
     it('la carga masiva completa los coeficientes (idempotente)', async () => {
@@ -441,7 +445,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
 
       const { items, total } = await listProperties(tokens.pinos);
       expect(total).toBe(3);
-      expect(items.map(({ tower, unit }) => `${tower}-${unit}`)).toEqual([
+      expect(items.map(({ section, unit }) => `${section}-${unit}`)).toEqual([
         '1-101',
         '1-102',
         'TORRE 2-201',
@@ -469,7 +473,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         'inmuebles.csv',
       ).expect(400);
       expect(body.message[1]).toBe(
-        'Fila 3, «apartamento»: Torre 9 - Apto 901 no está en la estructura del conjunto.',
+        'Fila 3, «apartamento»: Torre 9 - Apartamento 901 no está en la estructura del conjunto.',
       );
       expect((await propertyByUnit('101')).coefficient).toBe(0.55);
     });
@@ -528,7 +532,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       await http()
         .post(`${API}/tenant/properties`)
         .set(bearer(tokens.pinos))
-        .send({ tower: '5', unit: '501', coefficient: '0,3' })
+        .send({ section: '5', unit: '501', coefficient: '0,3' })
         .expect(404);
       await http()
         .delete(`${API}/tenant/properties/${property.id}`)
@@ -537,7 +541,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       await http()
         .patch(`${API}/tenant/properties/${property.id}`)
         .set(bearer(tokens.pinos))
-        .send({ tower: '5', unit: '501' })
+        .send({ section: '5', unit: '501' })
         .expect(400);
     });
 
@@ -572,13 +576,13 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         .expect(200);
       expect(body).toEqual({ created: 1, updated: 0 });
 
-      const { body: towers } = await http()
+      const { body: structure } = await http()
         .get(structurePath())
         .set(bearer(rootToken))
         .expect(200);
-      expect((towers as { tower: string }[]).map(({ tower }) => tower)).toEqual(
-        ['1', '3', 'TORRE 2'],
-      );
+      expect(
+        (structure as StructureBody).sections.map(({ section }) => section),
+      ).toEqual(['1', '3', 'TORRE 2']);
     });
 
     it('retira una unidad libre y solo el SUPERADMIN gestiona la estructura', async () => {
@@ -666,7 +670,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         'censo.csv',
       ).expect(400);
       expect(body.message[1]).toBe(
-        'Fila 2, «apartamento»: El inmueble 9 - 901 no está en la estructura del conjunto.',
+        'Fila 2, «apartamento»: Torre 9 - Apartamento 901 no está en la estructura del conjunto.',
       );
     });
 
@@ -678,7 +682,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       expect(body.total).toBe(1);
       expect(body.items[0]).toMatchObject({
         firstName: 'Luis',
-        property: { tower: '1', unit: '102' },
+        property: { section: '1', unit: '102' },
       });
     });
 

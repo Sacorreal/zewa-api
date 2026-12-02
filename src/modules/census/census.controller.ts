@@ -57,8 +57,13 @@ export class CensusController {
   }
 
   @Get('census/import-template')
-  template(): StreamableFile {
-    return csvAttachment(this.importer.template(), 'plantilla-censo.csv');
+  async template(
+    @CurrentTenant() { tenantId }: TenantContext,
+  ): Promise<StreamableFile> {
+    return csvAttachment(
+      await this.importer.template(tenantId),
+      'plantilla-censo.csv',
+    );
   }
 
   @Post('census/import')

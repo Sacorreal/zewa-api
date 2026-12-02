@@ -1,5 +1,6 @@
 import type { CsvRowError, ValidatedCsvRow } from '../../shared/csv';
 import { propertyKey } from '../properties/property-key';
+import type { UnitLocationCsv } from '../properties/unit-location/unit-location-csv';
 import { PropertyRelation } from '../properties/entities/property-occupant.entity';
 import {
   type Property,
@@ -12,6 +13,8 @@ import type { CensusRowDto } from './dto/occupant.dto';
 export interface CensusImportContext {
   /** Inmuebles del conjunto por `propertyKey`. */
   properties: ReadonlyMap<string, Property>;
+  /** Columnas de ubicación del conjunto (para reportar unidades inexistentes). */
+  location: Pick<UnitLocationCsv, 'outsideStructure'>;
   /** Correos que pertenecen a usuarios de la plataforma (no pueden ir al censo). */
   platformEmails: ReadonlySet<string>;
   /** Inmuebles que ya tienen arrendatarios registrados. */
@@ -51,11 +54,7 @@ export function planCensusImport(
     const { line, value } = row;
     const property = context.properties.get(propertyKey(value));
     if (!property) {
-      errors.push({
-        line,
-        column: 'apartamento',
-        message: `El inmueble ${value.tower} - ${value.unit} no está en la estructura del conjunto.`,
-      });
+      errors.push(context.location.outsideStructure(line, value));
       continue;
     }
     if (context.platformEmails.has(value.email)) {

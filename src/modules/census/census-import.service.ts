@@ -19,6 +19,8 @@ import {
   type PropertyOccupancy,
 } from '../properties/entities/property.entity';
 import { propertyKey } from '../properties/property-key';
+import type { UnitLocationCsv } from '../properties/unit-location/unit-location-csv';
+import { UnitLocationSchemes } from '../properties/unit-location/unit-location-schemes';
 import type { ImportResultView } from '../properties/properties.views';
 import { UsersService } from '../users/users.service';
 import {
@@ -29,8 +31,6 @@ import { CensusWriter } from './census-writer';
 import { CensusRowDto } from './dto/occupant.dto';
 
 type CensusColumn =
-  | 'torre'
-  | 'apartamento'
   | 'relacion'
   | 'nombres'
   | 'apellidos'
@@ -40,17 +40,8 @@ type CensusColumn =
   | 'correo'
   | 'ocupacion';
 
-export const CENSUS_CSV_COLUMNS: readonly CsvColumn<CensusColumn>[] = [
-  {
-    key: 'torre',
-    required: true,
-    description: 'Torre del inmueble, como se registró en Inmuebles.',
-  },
-  {
-    key: 'apartamento',
-    required: true,
-    description: 'Apartamento o casa, como se registró en Inmuebles.',
-  },
+/** Columnas de la persona; las de ubicación salen del esquema del conjunto. */
+const PERSON_CSV_COLUMNS: readonly CsvColumn<CensusColumn>[] = [
   {
     key: 'relacion',
     required: true,
@@ -83,9 +74,10 @@ export const CENSUS_CSV_COLUMNS: readonly CsvColumn<CensusColumn>[] = [
   },
 ];
 
-const CENSUS_ROW_COLUMNS: Record<keyof CensusRowDto, CensusColumn> = {
-  tower: 'torre',
-  unit: 'apartamento',
+const PERSON_ROW_COLUMNS: Record<
+  Exclude<keyof CensusRowDto, 'section' | 'unit'>,
+  CensusColumn
+> = {
   relation: 'relacion',
   firstName: 'nombres',
   lastName: 'apellidos',
@@ -108,10 +100,11 @@ export class CensusImportService {
     private readonly audit: AuditService,
     private readonly users: UsersService,
     private readonly writer: CensusWriter,
+    private readonly schemes: UnitLocationSchemes,
   ) {}
 
-  template(): Buffer {
-    return buildCsvTemplate(CENSUS_CSV_COLUMNS);
+  async template(tenantId: string): Promise<Buffer> {
+    return buildCsvTemplate(columnsOf(await this.schemes.csvOf(tenantId)));
   }
 
   async import(
@@ -119,15 +112,21 @@ export class CensusImportService {
     content: Buffer,
     actor: AuditActor,
   ): Promise<ImportResultView> {
-    const rows = parseCsv(content, CENSUS_CSV_COLUMNS);
-    const { valid, errors } = validateCsvRows(rows, {
+    const location = await this.schemes.csvOf(tenantId);
+    const rows = parseCsv(content, columnsOf(location));
+    const validated = validateCsvRows(rows, {
       dto: CensusRowDto,
-      columns: CENSUS_ROW_COLUMNS,
+      columns: { ...location.mapping, ...PERSON_ROW_COLUMNS },
     });
+    const { valid, errors } = location.normalize(validated.valid, {
+      unique: false,
+    });
+    errors.unshift(...validated.errors);
     const { plan, errors: planErrors } = planCensusImport(
       valid,
       await this.loadContext(
         tenantId,
+        location,
         valid.map(({ value }) => value.email),
       ),
     );
@@ -167,6 +166,7 @@ export class CensusImportService {
 
   private async loadContext(
     tenantId: string,
+    location: UnitLocationCsv,
     emails: string[],
   ): Promise<CensusImportContext> {
     const properties = await this.dataSource
@@ -184,6 +184,7 @@ export class CensusImportService {
 
     return {
       properties: new Map(properties.map((p) => [propertyKey(p), p])),
+      location,
       platformEmails: await this.users.findPlatformUserEmails(emails),
       propertiesWithLessees: new Set(
         lessees.map(({ propertyId }) => propertyId),
@@ -191,6 +192,11 @@ export class CensusImportService {
     };
   }
 }
+
+const columnsOf = (location: UnitLocationCsv): CsvColumn[] => [
+  ...location.columns('del inmueble, como está en la estructura del conjunto'),
+  ...PERSON_CSV_COLUMNS,
+];
 
 function groupByOccupancy(
   occupancy: ReadonlyMap<string, PropertyOccupancy>,

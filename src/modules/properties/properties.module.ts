@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from '../audit/audit.module';
+import { Tenant } from '../tenants/entities/tenant.entity';
 import { PropertyOccupant } from './entities/property-occupant.entity';
 import { Property } from './entities/property.entity';
 import { PropertiesImportService } from './properties-import.service';
@@ -9,11 +10,12 @@ import { PropertiesController } from './properties.controller';
 import { PropertiesService } from './properties.service';
 import { PropertyStructureService } from './property-structure.service';
 import { TenantStructureController } from './tenant-structure.controller';
+import { UnitLocationSchemes } from './unit-location/unit-location-schemes';
 
 /** Inmuebles (estructura del conjunto) y sus relaciones con las personas del censo. */
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Property, PropertyOccupant]),
+    TypeOrmModule.forFeature([Property, PropertyOccupant, Tenant]),
     AuditModule,
   ],
   controllers: [PropertiesController, TenantStructureController],
@@ -22,7 +24,12 @@ import { TenantStructureController } from './tenant-structure.controller';
     PropertiesQueryService,
     PropertiesImportService,
     PropertyStructureService,
+    UnitLocationSchemes,
   ],
-  exports: [PropertiesQueryService, PropertyStructureService],
+  exports: [
+    PropertiesQueryService,
+    PropertyStructureService,
+    UnitLocationSchemes,
+  ],
 })
 export class PropertiesModule {}

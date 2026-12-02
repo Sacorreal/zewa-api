@@ -78,6 +78,18 @@ describe('EmailNotificationListener', () => {
         provider: 'EmailNotificationListener',
         handler: 'sendPasswordReset',
       },
+      {
+        event: 'council-member.appointed',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendCouncilAppointment',
+      },
+      {
+        event: 'council-member.removed',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendCouncilRemoval',
+      },
     ]);
   });
 

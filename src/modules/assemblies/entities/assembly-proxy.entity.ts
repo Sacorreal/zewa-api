@@ -9,7 +9,7 @@ import { Assembly } from './assembly.entity';
 export const ASSEMBLY_PROXY_UNIQUE = 'UQ_assembly_proxies_property';
 
 /**
- * Poder con el que se representó un inmueble (torre y apartamento) en la
+ * Poder con el que se representó un inmueble (unidad de la estructura) en la
  * asamblea. Una vez verificado es de solo lectura: no se edita ni se elimina.
  */
 @Entity('assembly_proxies')

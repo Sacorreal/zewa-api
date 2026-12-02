@@ -51,6 +51,29 @@ export interface AppEventMap {
     /** Conjunto del acceso, si se conoce (administrador o residente de un solo conjunto). */
     tenantName: string | null;
   };
+
+  // 🏛️ CONSEJO DE ADMINISTRACIÓN
+
+  /** Nombramiento (o cambio de rol, o reenvío) que el propietario debe aceptar. */
+  'council-member.appointed': {
+    councilMemberId: string;
+    email: string;
+    memberName: string;
+    tenantName: string;
+    role: 'PRESIDENTE' | 'SECRETARIO' | 'MIEMBRO';
+    propertyLabel: string;
+    /** Token en claro: solo viaja en el correo; en BD se guarda su hash. */
+    acceptanceToken: string;
+    expiresAt: Date;
+  };
+
+  'council-member.removed': {
+    councilMemberId: string;
+    email: string;
+    memberName: string;
+    tenantName: string;
+    role: 'PRESIDENTE' | 'SECRETARIO' | 'MIEMBRO';
+  };
 }
 
 export type AppEventName = keyof AppEventMap;

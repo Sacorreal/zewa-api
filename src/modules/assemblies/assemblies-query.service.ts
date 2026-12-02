@@ -105,7 +105,7 @@ export class AssembliesQueryService {
     };
   }
 
-  /** Poderes de la asamblea (con su inmueble), en orden de torre y apartamento. */
+  /** Poderes de la asamblea (con su inmueble), en orden de agrupación y unidad. */
   async proxiesOf(
     tenantId: string,
     assemblyId: string,
@@ -159,7 +159,7 @@ export class AssembliesQueryService {
     return {
       ...(await this.toFileView(tenantId, proxy)),
       propertyId: proxy.propertyId,
-      tower: proxy.property!.tower,
+      section: proxy.property!.section,
       unit: proxy.property!.unit,
     };
   }

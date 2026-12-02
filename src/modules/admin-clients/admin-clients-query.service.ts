@@ -7,7 +7,11 @@ import { AuditService } from '../audit/audit.service';
 import type { Invitation } from '../invitations/entities/invitation.entity';
 import { unusableReason } from '../invitations/invitation-rules';
 import { InvitationsService } from '../invitations/invitations.service';
-import { Tenant, TenantStatus } from '../tenants/entities/tenant.entity';
+import {
+  locationSchemeOf,
+  Tenant,
+  TenantStatus,
+} from '../tenants/entities/tenant.entity';
 import { TenantDocumentsService } from '../tenants/tenant-documents.service';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import type { Membership } from '../users/entities/membership.entity';
@@ -142,6 +146,8 @@ export class AdminClientsQueryService {
       id: tenant.id,
       name: tenant.name,
       taxId: tenant.taxId,
+      code: tenant.code,
+      locationScheme: locationSchemeOf(tenant),
       logoUrl: await this.logos.urlFor(tenant.id, tenant.logoKey),
       administratorEmail,
       status: tenant.status,

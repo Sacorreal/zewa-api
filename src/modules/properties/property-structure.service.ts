@@ -3,7 +3,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, type EntityManager, Repository } from 'typeorm';
 import {
   buildCsvTemplate,
-  type CsvColumn,
   CsvValidationException,
   parseCsv,
   validateCsvRows,
@@ -13,36 +12,29 @@ import { chunked } from '../../utils/chunked';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
 import type { AuditActor } from '../audit/audit-actor';
 import { AuditService } from '../audit/audit.service';
+import {
+  formatUnitLocation,
+  type UnitLocationScheme,
+} from '../tenants/unit-location-scheme';
 import { PropertyUnitDto } from './dto/property.dto';
 import { PropertyOccupant } from './entities/property-occupant.entity';
 import { Property } from './entities/property.entity';
 import { PropertiesQueryService } from './properties-query.service';
-import type { ImportResultView, TowerView } from './properties.views';
-import {
-  compareByProperty,
-  duplicatedPropertyRows,
-  propertyLabel,
-  type PropertyUnit,
-} from './property-key';
+import type {
+  ImportResultView,
+  UnitSectionView,
+  UnitStructureView,
+} from './properties.views';
+import { compareByProperty, type PropertyUnit } from './property-key';
+import { UnitLocationCsv } from './unit-location/unit-location-csv';
+import { UnitLocationSchemes } from './unit-location/unit-location-schemes';
 
-type StructureColumn = 'torre' | 'apartamento';
-
-export const STRUCTURE_CSV_COLUMNS: readonly CsvColumn<StructureColumn>[] = [
-  {
-    key: 'torre',
-    required: true,
-    description: 'Torre, bloque o interior (p. ej. 1, A o Torre 3).',
-  },
-  {
-    key: 'apartamento',
-    required: true,
-    description: 'Número del apartamento o de la casa.',
-  },
-];
+const STRUCTURE_PURPOSE = 'de la unidad (p. ej. 1, A o 101)';
 
 /**
- * Estructura del conjunto (torres y apartamentos): única fuente de verdad de
- * esos valores. La escribe solo el SUPERADMIN; cada unidad es un inmueble.
+ * Estructura del conjunto (agrupaciones y unidades, nombradas según su
+ * esquema de ubicación): única fuente de verdad de esos valores. La escribe
+ * solo el SUPERADMIN; cada unidad es un inmueble.
  */
 @Injectable()
 export class PropertyStructureService {
@@ -52,22 +44,29 @@ export class PropertyStructureService {
     private readonly dataSource: DataSource,
     private readonly audit: AuditService,
     private readonly queries: PropertiesQueryService,
+    private readonly schemes: UnitLocationSchemes,
   ) {}
 
-  template(): Buffer {
-    return buildCsvTemplate(STRUCTURE_CSV_COLUMNS);
+  template(scheme: UnitLocationScheme): Buffer {
+    return buildCsvTemplate(
+      new UnitLocationCsv(scheme).columns(STRUCTURE_PURPOSE),
+    );
   }
 
   /** Valida el CSV completo (todo o nada) y devuelve las unidades normalizadas. */
-  parse(content: Buffer): PropertyUnit[] {
-    const rows = parseCsv(content, STRUCTURE_CSV_COLUMNS);
-    const { valid, errors } = validateCsvRows(rows, {
+  parse(content: Buffer, scheme: UnitLocationScheme): PropertyUnit[] {
+    const location = new UnitLocationCsv(scheme);
+    const rows = parseCsv(content, location.columns(STRUCTURE_PURPOSE));
+    const validated = validateCsvRows(rows, {
       dto: PropertyUnitDto,
-      columns: { tower: 'torre', unit: 'apartamento' },
+      columns: location.mapping,
     });
-    errors.push(...duplicatedPropertyRows(valid));
+    const { valid, errors } = location.normalize(validated.valid, {
+      unique: true,
+    });
+    errors.unshift(...validated.errors);
     if (errors.length > 0) throw new CsvValidationException(errors);
-    return valid.map(({ value: { tower, unit } }) => ({ tower, unit }));
+    return valid.map(({ value: { section, unit } }) => ({ section, unit }));
   }
 
   /** Agrega las unidades que falten; las que ya existen se conservan como están. */
@@ -104,30 +103,37 @@ export class PropertyStructureService {
     return outcome;
   }
 
-  importCsv(
+  async importCsv(
     tenantId: string,
     content: Buffer,
     actor: AuditActor,
   ): Promise<ImportResultView> {
-    const units = this.parse(content);
+    const units = this.parse(content, await this.schemes.of(tenantId));
     return this.dataSource.transaction((manager) =>
       this.register(tenantId, units, actor, manager),
     );
   }
 
-  /** Torres con sus apartamentos, en orden natural (alimenta los selects de la UI). */
-  async towers(tenantId: string): Promise<TowerView[]> {
-    const properties = await this.properties.find({
-      select: { id: true, tower: true, unit: true },
-      where: { tenantId },
-    });
-    const towers = new Map<string, TowerView>();
-    for (const { id, tower, unit } of properties.sort(compareByProperty)) {
-      const entry = towers.get(tower) ?? { tower, units: [] };
+  hasUnits(tenantId: string): Promise<boolean> {
+    return this.properties.existsBy({ tenantId });
+  }
+
+  /** Esquema y unidades por agrupación, en orden natural (alimenta los selects de la UI). */
+  async structureOf(tenantId: string): Promise<UnitStructureView> {
+    const [scheme, properties] = await Promise.all([
+      this.schemes.of(tenantId),
+      this.properties.find({
+        select: { id: true, section: true, unit: true },
+        where: { tenantId },
+      }),
+    ]);
+    const sections = new Map<string | null, UnitSectionView>();
+    for (const { id, section, unit } of properties.sort(compareByProperty)) {
+      const entry = sections.get(section) ?? { section, units: [] };
       entry.units.push({ id, unit });
-      towers.set(tower, entry);
+      sections.set(section, entry);
     }
-    return [...towers.values()];
+    return { scheme, sections: [...sections.values()] };
   }
 
   /** Retira una unidad sin personas ni poderes registrados. */
@@ -147,8 +153,9 @@ export class PropertyStructureService {
           .getRepository(PropertyOccupant)
           .existsBy({ propertyId: property.id });
         if (hasOccupants) {
+          const scheme = await this.schemes.of(tenantId, manager);
           throw new ConflictException(
-            `${propertyLabel(property)} tiene personas registradas en el censo; no se puede retirar.`,
+            `${formatUnitLocation(scheme, property)} tiene personas registradas en el censo; no se puede retirar.`,
           );
         }
         await manager.getRepository(Property).delete(property.id);
@@ -159,7 +166,7 @@ export class PropertyStructureService {
             action: AuditAction.PropertyDeleted,
             entityType: AuditEntityType.Property,
             entityId: property.id,
-            previousValues: { tower: property.tower, unit: property.unit },
+            previousValues: { section: property.section, unit: property.unit },
             meta: actor.meta,
           },
           manager,

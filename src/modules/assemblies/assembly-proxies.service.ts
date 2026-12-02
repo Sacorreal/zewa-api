@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -8,7 +7,7 @@ import { DataSource, type EntityManager } from 'typeorm';
 import { AuditAction } from '../audit/audit-action';
 import type { AuditActor } from '../audit/audit-actor';
 import { Property } from '../properties/entities/property.entity';
-import { propertyLabel } from '../properties/property-key';
+import { findTenantProperty } from '../properties/find-tenant-property';
 import { AssembliesQueryService } from './assemblies-query.service';
 import type { AssemblyDetailView, UploadTargetView } from './assemblies.views';
 import { assertFileAllowed } from './assembly-file-rules';
@@ -21,7 +20,7 @@ import { AssemblyUploadStatus } from './entities/assembly-upload.entity';
 const PROXY_NOT_FOUND = 'El poder no existe.';
 
 /**
- * Poderes de la asamblea, uno por inmueble (torre y apartamento del censo).
+ * Poderes de la asamblea, uno por inmueble (unidad de la estructura).
  * Se registran de a uno con su PDF; una vez verificados son de solo lectura.
  */
 @Injectable()
@@ -42,7 +41,11 @@ export class AssemblyProxiesService {
     return this.uploads.reserve(tenantId, assemblyId, dto, actor, {
       build: async (manager, assembly, base) => {
         assertFileAllowed(ASSEMBLY_PROXY_RULE, base);
-        const property = await findProperty(manager, tenantId, dto.propertyId);
+        const property = await findTenantProperty(
+          manager,
+          tenantId,
+          dto.propertyId,
+        );
         await assertWithoutProxy(manager, assembly.id, property);
         return manager
           .getRepository(AssemblyProxy)
@@ -67,7 +70,7 @@ export class AssemblyProxiesService {
       auditValues: {
         proxyId: proxy.id,
         propertyId: property.id,
-        tower: property.tower,
+        section: property.section,
         unit: property.unit,
       },
     });
@@ -101,23 +104,6 @@ export class AssemblyProxiesService {
   }
 }
 
-/** Unidad de la estructura del conjunto (nunca de otro conjunto). */
-async function findProperty(
-  manager: EntityManager,
-  tenantId: string,
-  id: string,
-): Promise<Property> {
-  const property = await manager
-    .getRepository(Property)
-    .findOneBy({ tenantId, id });
-  if (!property) {
-    throw new BadRequestException(
-      'La torre y el apartamento elegidos no están en la estructura del conjunto.',
-    );
-  }
-  return property;
-}
-
 async function assertWithoutProxy(
   manager: EntityManager,
   assemblyId: string,
@@ -130,7 +116,7 @@ async function assertWithoutProxy(
   });
   if (registered) {
     throw new ConflictException(
-      `El inmueble ${propertyLabel(property)} ya tiene un poder registrado en esta asamblea.`,
+      'La unidad elegida ya tiene un poder registrado en esta asamblea.',
     );
   }
 }

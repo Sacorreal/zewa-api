@@ -12,6 +12,7 @@ import {
   toOccupantView,
 } from '../properties/occupant-view';
 import type { OccupantView } from '../properties/properties.views';
+import { propertyLocationSearchSql } from '../properties/property-location-sql';
 import type { ListCensusQueryDto } from './dto/occupant.dto';
 
 const OCCUPANT_NOT_FOUND = 'La persona no está registrada en este inmueble.';
@@ -42,7 +43,7 @@ export class CensusQueryService {
           OR (membership.first_name || ' ' || membership.last_name) ILIKE :search
           OR user.email ILIKE :search
           OR membership.document_number ILIKE :search
-          OR (property.tower || ' ' || property.unit) ILIKE :search)`,
+          OR ${propertyLocationSearchSql()})`,
         { search: containsPattern(query.search) },
       );
     }
@@ -56,7 +57,7 @@ export class CensusQueryService {
     }
 
     const [occupants, total] = await builder
-      .orderBy('property.tower', 'ASC')
+      .orderBy('property.section', 'ASC', 'NULLS FIRST')
       .addOrderBy('property.unit', 'ASC')
       .addOrderBy('occupant.relation', 'ASC')
       .addOrderBy('membership.last_name', 'ASC')

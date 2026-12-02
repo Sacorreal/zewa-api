@@ -108,8 +108,10 @@ export class UpdateOccupantDto extends MemberProfileDto {}
 
 /** Fila del CSV del censo: la persona, su inmueble y, opcionalmente, la ocupación. */
 export class CensusRowDto extends RegisterOccupantDto {
-  @PropertyCode('tower')
-  tower: string;
+  /** Opcional aquí: `UnitLocationCsv` la exige según el esquema del conjunto. */
+  @IsOptional()
+  @PropertyCode('section')
+  section: string | null;
 
   @PropertyCode('unit')
   unit: string;
@@ -123,7 +125,7 @@ export class CensusRowDto extends RegisterOccupantDto {
 }
 
 export class ListCensusQueryDto extends PaginationQueryDto {
-  /** Coincide con nombre, apellido, correo, documento o «torre apartamento». */
+  /** Coincide con nombre, apellido, correo, documento o «agrupación unidad». */
   @IsOptional()
   @Trim()
   @IsString()

@@ -2,10 +2,10 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
-  Unique,
   UpdateDateColumn,
   type ValueTransformer,
 } from 'typeorm';
@@ -19,7 +19,9 @@ export enum PropertyOccupancy {
   Vacant = 'VACANT',
 }
 
-export const PROPERTY_UNIQUE = 'UQ_properties_tenant_tower_unit';
+/** Unicidad de la unidad: dentro de su agrupación o, sin agrupación, en el conjunto. */
+export const PROPERTY_SECTION_UNIT_UNIQUE = 'UQ_properties_tenant_section_unit';
+export const PROPERTY_UNIT_UNIQUE = 'UQ_properties_tenant_unit';
 export const PROPERTY_CODE_MAX_LENGTH = 20;
 
 /** `numeric` llega como texto desde PostgreSQL; se expone como número. */
@@ -29,13 +31,22 @@ const decimalTransformer: ValueTransformer = {
 };
 
 /**
- * Unidad privada del conjunto (apartamento o casa) identificada por torre y
- * número. Torre y apartamento forman la estructura del conjunto: solo la
- * registra el SUPERADMIN (CSV al crear el cliente) y es la única fuente de
- * esos valores en toda la plataforma. El administrador completa coeficiente y ocupación.
+ * Unidad privada del conjunto ubicada por una agrupación opcional (torre,
+ * bloque, manzana...) y su número; los nombres de cada nivel los define el
+ * esquema del tenant (`UnitLocationScheme`). Agrupación y unidad forman la
+ * estructura del conjunto: solo la registra el SUPERADMIN y es la única fuente
+ * de esos valores en toda la plataforma. El administrador completa
+ * coeficiente y ocupación.
  */
 @Entity('properties')
-@Unique(PROPERTY_UNIQUE, ['tenantId', 'tower', 'unit'])
+@Index(PROPERTY_SECTION_UNIT_UNIQUE, ['tenantId', 'section', 'unit'], {
+  unique: true,
+  where: '"section" IS NOT NULL',
+})
+@Index(PROPERTY_UNIT_UNIQUE, ['tenantId', 'unit'], {
+  unique: true,
+  where: '"section" IS NULL',
+})
 export class Property extends TenantScopedEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -44,8 +55,9 @@ export class Property extends TenantScopedEntity {
   @JoinColumn({ name: 'tenant_id' })
   tenant?: Tenant;
 
-  @Column({ type: 'varchar', length: PROPERTY_CODE_MAX_LENGTH })
-  tower: string;
+  /** Agrupación (torre, bloque, manzana...); `null` si el conjunto no agrupa sus unidades. */
+  @Column({ type: 'varchar', length: PROPERTY_CODE_MAX_LENGTH, nullable: true })
+  section: string | null;
 
   @Column({ type: 'varchar', length: PROPERTY_CODE_MAX_LENGTH })
   unit: string;

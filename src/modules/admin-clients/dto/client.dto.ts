@@ -1,3 +1,4 @@
+import { applyDecorators } from '@nestjs/common';
 import {
   ArrayMaxSize,
   IsArray,
@@ -8,6 +9,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
 } from 'class-validator';
 import {
@@ -15,7 +17,10 @@ import {
   ToBoolean,
   ToTrimmedArray,
   Trim,
+  TrimToNull,
+  TrimUpper,
 } from '../../../shared/http/transforms';
+import { UnitLocationLabel } from '../../tenants/unit-location-scheme';
 import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
 import { IsColombianNit } from '../../../shared/http/validators/is-colombian-nit.validator';
 import { CONTEXT_DOCUMENT_LIMITS } from '../../context-documents/context-document';
@@ -24,12 +29,41 @@ import {
   TenantStatus,
 } from '../../tenants/entities/tenant.entity';
 import { MAX_DOCUMENTS_PER_UPLOAD } from '../../context-documents/document-file';
+import {
+  TENANT_CODE_MESSAGE,
+  TENANT_CODE_PATTERN,
+} from '../../../utils/tenant-code';
 
 export const CLIENT_NAME_MAX_LENGTH = TENANT_PROFILE_LIMITS.name;
 const TAX_ID_MAX_LENGTH = 30;
 const EMAIL_MAX_LENGTH = 254;
 
-export class CreateClientDto {
+/** Sigla del conjunto (NDP), normalizada a mayúsculas. */
+const TenantCodeField = () =>
+  applyDecorators(
+    TrimUpper(),
+    IsString(),
+    IsNotEmpty({ message: 'La sigla del conjunto es obligatoria.' }),
+    Matches(TENANT_CODE_PATTERN, { message: TENANT_CODE_MESSAGE }),
+  );
+
+/**
+ * Esquema de ubicación de las unidades. En multipart, `unitSectionLabel`
+ * vacío significa «sin agrupación» (un solo nivel) y omitirlo, no cambiarlo
+ * (o Torre/Apartamento al crear).
+ */
+export class UnitLocationSchemeDto {
+  @IsOptional()
+  @TrimToNull()
+  @UnitLocationLabel('agrupación')
+  unitSectionLabel?: string | null;
+
+  @IsOptional()
+  @UnitLocationLabel('unidad')
+  unitLabel?: string;
+}
+
+export class CreateClientDto extends UnitLocationSchemeDto {
   @Trim()
   @IsString()
   @IsNotEmpty({ message: 'El nombre del conjunto es obligatorio.' })
@@ -44,6 +78,11 @@ export class CreateClientDto {
   @MaxLength(TAX_ID_MAX_LENGTH)
   @IsColombianNit()
   taxId: string;
+
+  /** Opcional en el API (obligatoria en la UI): sin ella no se crean procesos sancionatorios. */
+  @IsOptional()
+  @TenantCodeField()
+  code?: string;
 
   @NormalizeEmail()
   @IsEmail({}, { message: 'Ingresa un correo electrónico válido.' })
@@ -66,7 +105,7 @@ export class CreateClientDto {
   documentNames?: string[];
 }
 
-export class UpdateClientDto {
+export class UpdateClientDto extends UnitLocationSchemeDto {
   @IsOptional()
   @Trim()
   @IsString()
@@ -83,6 +122,10 @@ export class UpdateClientDto {
   @MaxLength(TAX_ID_MAX_LENGTH)
   @IsColombianNit()
   taxId?: string;
+
+  @IsOptional()
+  @TenantCodeField()
+  code?: string;
 
   /** Quita el logo actual (se usará la imagen institucional de ZEWA). */
   @IsOptional()
@@ -107,7 +150,7 @@ export const CLIENT_SORTS = ['createdAt:desc', 'createdAt:asc'] as const;
 export type ClientSort = (typeof CLIENT_SORTS)[number];
 
 export class ListClientsQueryDto extends PaginationQueryDto {
-  /** Coincide con el nombre o con los dígitos del NIT. */
+  /** Coincide con el nombre, la sigla o los dígitos del NIT. */
   @IsOptional()
   @Trim()
   @IsString()

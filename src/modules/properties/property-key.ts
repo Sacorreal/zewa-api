@@ -1,25 +1,29 @@
 import type { CsvRowError, ValidatedCsvRow } from '../../shared/csv';
-import type { Property } from './entities/property.entity';
+import {
+  formatUnitLocation,
+  type UnitLocation,
+  type UnitLocationScheme,
+} from '../tenants/unit-location-scheme';
 
-export type PropertyUnit = Pick<Property, 'tower' | 'unit'>;
+export type PropertyUnit = UnitLocation;
 
-/** Torre y apartamento ya normalizados identifican el inmueble dentro del conjunto. */
-export const propertyKey = ({ tower, unit }: PropertyUnit): string =>
-  JSON.stringify([tower, unit]);
+/** Agrupación y unidad ya normalizadas identifican el inmueble dentro del conjunto. */
+export const propertyKey = ({ section, unit }: PropertyUnit): string =>
+  JSON.stringify([section, unit]);
 
-export const propertyLabel = ({ tower, unit }: PropertyUnit): string =>
-  `Torre ${tower} - Apto ${unit}`;
-
-/** Torre y apartamento en orden natural (`2` antes que `10`). */
+/** Agrupación y unidad en orden natural (`2` antes que `10`). */
 export const compareByProperty = (a: PropertyUnit, b: PropertyUnit): number =>
-  naturalCompare(a.tower, b.tower) || naturalCompare(a.unit, b.unit);
+  naturalCompare(a.section ?? '', b.section ?? '') ||
+  naturalCompare(a.unit, b.unit);
 
 const naturalCompare = (a: string, b: string): number =>
   a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' });
 
-/** Filas de un CSV que repiten torre y apartamento de una fila anterior. */
+/** Filas de un CSV que repiten la ubicación de una fila anterior. */
 export function duplicatedPropertyRows<T extends PropertyUnit>(
   rows: readonly ValidatedCsvRow<T>[],
+  scheme: UnitLocationScheme,
+  unitColumn: string,
 ): CsvRowError[] {
   const firstLineByKey = new Map<string, number>();
   const errors: CsvRowError[] = [];
@@ -31,8 +35,8 @@ export function duplicatedPropertyRows<T extends PropertyUnit>(
     } else {
       errors.push({
         line,
-        column: 'apartamento',
-        message: `El inmueble ${propertyLabel(value)} ya aparece en la fila ${firstLine}.`,
+        column: unitColumn,
+        message: `${formatUnitLocation(scheme, value)} ya aparece en la fila ${firstLine}.`,
       });
     }
   }

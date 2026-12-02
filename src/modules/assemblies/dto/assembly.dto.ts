@@ -85,8 +85,8 @@ export class RequestDocumentUploadDto extends FileUploadRequestDto {
   name?: string;
 }
 
-/** Poder de un inmueble elegido de la estructura del conjunto (torre y apartamento). */
+/** Poder de un inmueble elegido de la estructura del conjunto (unidad). */
 export class RequestProxyUploadDto extends FileUploadRequestDto {
-  @IsUUID('all', { message: 'Elige la torre y el apartamento.' })
+  @IsUUID('all', { message: 'Elige la unidad.' })
   propertyId: string;
 }

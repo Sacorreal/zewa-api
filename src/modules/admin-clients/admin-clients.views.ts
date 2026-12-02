@@ -3,6 +3,7 @@ import type { AuditValues } from '../audit/entities/audit-log.entity';
 import type { InvitationDeliveryStatus } from '../invitations/entities/invitation.entity';
 import type { TenantStatus } from '../tenants/entities/tenant.entity';
 import type { TenantDocumentView } from '../tenants/tenant-documents.service';
+import type { UnitLocationScheme } from '../tenants/unit-location-scheme';
 import type { MembershipStatus } from '../users/entities/membership.entity';
 
 /** Contratos de respuesta del panel global (nunca se exponen entidades). */
@@ -11,6 +12,10 @@ export interface ClientSummaryView {
   id: string;
   name: string;
   taxId: string;
+  /** Sigla (NDP); `null` en conjuntos registrados antes de existir. */
+  code: string | null;
+  /** Cómo se nombran agrupación y unidad en este conjunto. */
+  locationScheme: UnitLocationScheme;
   logoUrl: string | null;
   administratorEmail: string | null;
   status: TenantStatus;

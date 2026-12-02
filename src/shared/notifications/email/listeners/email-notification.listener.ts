@@ -8,6 +8,8 @@ import type { EmailTemplateContext } from '../contracts/email-template';
 import type { EmailOptions } from '../contracts/email.types';
 import { EmailService } from '../email.service';
 import { EMAIL_OPTIONS } from '../email.tokens';
+import { councilMemberAppointedTemplate } from '../templates/council-member-appointed.template';
+import { councilMemberRemovedTemplate } from '../templates/council-member-removed.template';
 import { invitationCreatedTemplate } from '../templates/invitation-created.template';
 import { passwordResetRequestedTemplate } from '../templates/password-reset-requested.template';
 
@@ -68,6 +70,37 @@ export class EmailNotificationListener {
     );
     await this.email.send(payload.email, rendered, {
       idempotencyKey: `password-reset/${payload.resetId}`,
+    });
+  }
+
+  /**
+   * Enlace para aceptar o rechazar un nombramiento en el consejo. Cada enlace
+   * (nombramiento, cambio de rol o reenvío) es un correo distinto. Si falla,
+   * el administrador puede reenviarlo; el error queda en el log.
+   */
+  @OnAppEvent('council-member.appointed', { channel: 'email' })
+  async sendCouncilAppointment(
+    payload: AppEventPayload<'council-member.appointed'>,
+  ): Promise<void> {
+    const rendered = councilMemberAppointedTemplate(
+      payload,
+      this.templateContext,
+    );
+    await this.email.send(payload.email, rendered, {
+      idempotencyKey: `council-member-appointed/${payload.councilMemberId}/${payload.expiresAt.getTime()}`,
+    });
+  }
+
+  @OnAppEvent('council-member.removed', { channel: 'email' })
+  async sendCouncilRemoval(
+    payload: AppEventPayload<'council-member.removed'>,
+  ): Promise<void> {
+    const rendered = councilMemberRemovedTemplate(
+      payload,
+      this.templateContext,
+    );
+    await this.email.send(payload.email, rendered, {
+      idempotencyKey: `council-member-removed/${payload.councilMemberId}`,
     });
   }
 }

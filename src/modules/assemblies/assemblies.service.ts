@@ -170,7 +170,7 @@ export class AssembliesService {
 
   /**
    * Sella el expediente: exige los obligatorios, descarta subidas pendientes y
-   * agrega un PDF que une los poderes, por torre y apartamento. Los poderes
+   * agrega un PDF que une los poderes, por agrupación y unidad. Los poderes
    * individuales se conservan.
    */
   async close(

@@ -14,7 +14,7 @@ import {
   RequireMembershipRole,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
-import { Tenant } from '../tenants/entities/tenant.entity';
+import { locationSchemeOf, Tenant } from '../tenants/entities/tenant.entity';
 import {
   LogoFilePipe,
   LogoUpload,
@@ -46,6 +46,8 @@ export class TenantWorkspaceController {
       id: tenant.id,
       name: tenant.name,
       taxId: tenant.taxId,
+      code: tenant.code,
+      locationScheme: locationSchemeOf(tenant),
       status: tenant.status,
       logoUrl: await this.logos.urlFor(tenant.id, tenant.logoKey),
       roles: context.roles,
@@ -90,6 +92,8 @@ export class TenantWorkspaceController {
       id: tenant.id,
       name: tenant.name,
       taxId: tenant.taxId,
+      code: tenant.code,
+      locationScheme: locationSchemeOf(tenant),
       address: tenant.address,
       city: tenant.city,
       phone: tenant.phone,

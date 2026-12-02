@@ -10,7 +10,15 @@ import { TenantLogoStorage, type ValidatedLogo } from './tenant-logo';
 /** Datos del conjunto que se editan desde el panel global o desde su perfil. */
 export type TenantProfileFields = Pick<
   Tenant,
-  'name' | 'taxId' | 'address' | 'city' | 'phone' | 'contactEmail'
+  | 'name'
+  | 'taxId'
+  | 'code'
+  | 'address'
+  | 'city'
+  | 'phone'
+  | 'contactEmail'
+  | 'unitSectionLabel'
+  | 'unitLabel'
 >;
 
 export interface TenantProfileUpdate {

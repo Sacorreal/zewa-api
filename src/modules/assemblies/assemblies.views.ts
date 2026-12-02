@@ -33,13 +33,13 @@ export interface AssemblyDocumentView extends UploadedFileView {
 /** Poder de un inmueble; de solo lectura una vez verificado. */
 export interface AssemblyProxyView extends UploadedFileView {
   propertyId: string;
-  tower: string;
+  section: string | null;
   unit: string;
 }
 
 export interface AssemblyDetailView extends AssemblyView {
   documents: AssemblyDocumentView[];
-  /** Ordenados por torre y apartamento. */
+  /** Ordenados por agrupación y unidad. */
   proxies: AssemblyProxyView[];
   /** Etiquetas de los obligatorios que faltan para poder cerrar. */
   missingRequired: string[];

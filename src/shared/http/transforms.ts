@@ -9,6 +9,10 @@ const mapString =
 /** Recorta espacios al inicio y al final. */
 export const Trim = () => Transform(mapString((value) => value.trim()));
 
+/** Recorta espacios y pasa a mayúsculas (siglas y códigos). */
+export const TrimUpper = () =>
+  Transform(mapString((value) => value.trim().toUpperCase()));
+
 /** Normaliza un correo (recorte + minúsculas) antes de validarlo. */
 export const NormalizeEmail = () => Transform(mapString(normalizeEmail));
 
