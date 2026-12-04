@@ -9,7 +9,6 @@ import type { UploadedFileData } from '../../shared/http/uploaded-file';
 import { StorageService } from '../../shared/storage';
 import {
   detectImageType,
-  type ImageType,
   normalizeImageMime,
 } from '../../utils/image/detect-image-type';
 
@@ -20,6 +19,11 @@ export const MAX_LOGO_BYTES = 5 * 1024 * 1024;
  */
 export const LOGO_UPLOAD_LIMIT_BYTES = MAX_LOGO_BYTES + 1024 * 1024;
 export const LOGO_FIELD = 'logo';
+/**
+ * Único formato del logo: PNG se ve en todos los clientes de correo (WEBP no
+ * en Outlook) y es el que acepta el generador de PDF.
+ */
+export const LOGO_CONTENT_TYPE = 'image/png';
 
 /** Recibe el logo opcional del campo multipart `logo`. */
 export const LogoUpload = () =>
@@ -32,7 +36,7 @@ export const LogoUpload = () =>
 export interface ValidatedLogo {
   fileName: string;
   body: Buffer;
-  contentType: ImageType;
+  contentType: typeof LOGO_CONTENT_TYPE;
 }
 
 /** Valida el logo opcional por tamaño y por contenido real (no por extensión). */
@@ -50,13 +54,10 @@ export class LogoFilePipe implements PipeTransform<
       throw new BadRequestException('El logo no puede superar 5 MB.');
     }
 
-    const detected = detectImageType(file.buffer);
-    if (!detected) {
-      throw new BadRequestException(
-        'El logo debe ser una imagen PNG, JPG o WEBP.',
-      );
+    if (detectImageType(file.buffer) !== LOGO_CONTENT_TYPE) {
+      throw new BadRequestException('El logo debe ser una imagen PNG.');
     }
-    if (normalizeImageMime(file.mimetype) !== detected) {
+    if (normalizeImageMime(file.mimetype) !== LOGO_CONTENT_TYPE) {
       throw new BadRequestException(
         'El contenido del logo no corresponde al tipo de archivo declarado.',
       );
@@ -65,7 +66,7 @@ export class LogoFilePipe implements PipeTransform<
     return {
       fileName: file.originalname,
       body: file.buffer,
-      contentType: detected,
+      contentType: LOGO_CONTENT_TYPE,
     };
   }
 }

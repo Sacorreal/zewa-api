@@ -5,7 +5,6 @@ import { normalizeEmail } from '../../utils/email';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
 import type { AuditActor } from '../audit/audit-actor';
 import { AuditService } from '../audit/audit.service';
-import { Tenant } from '../tenants/entities/tenant.entity';
 import { CouncilNotificationRecipient } from './council-notification-recipient';
 import type { CouncilSettingsView } from './council.views';
 import type { UpdateCouncilSettingsDto } from './dto/council-settings.dto';
@@ -38,7 +37,7 @@ export class CouncilSettingsService {
     { actorUserId, meta }: AuditActor,
   ): Promise<CouncilSettingsView> {
     const email = notificationEmail ? normalizeEmail(notificationEmail) : null;
-    const { saved, previous, tenantName } = await this.dataSource.transaction(
+    const { saved, previous } = await this.dataSource.transaction(
       async (manager) => {
         const previous = await this.recipient.emailOf(tenantId, manager);
         const repository = manager.getRepository(CouncilSettings);
@@ -64,17 +63,13 @@ export class CouncilSettingsService {
             manager,
           );
         }
-        const { name } = await manager
-          .getRepository(Tenant)
-          .findOneByOrFail({ id: tenantId });
-        return { saved, previous, tenantName: name };
+        return { saved, previous };
       },
     );
 
     if (email && email !== previous) {
       this.eventBus.emit('council.notification-email-registered', {
         tenantId,
-        tenantName,
         email,
         registeredAt: saved.updatedAt,
       });

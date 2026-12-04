@@ -7,6 +7,11 @@ import {
   EventBusService,
   EventRegistryService,
 } from '../../../events';
+import { Injectable, Module } from '@nestjs/common';
+import {
+  type TenantEmailBrand,
+  TenantEmailBrandSource,
+} from '../contracts/email-branding';
 import { EmailProvider } from '../contracts/email-provider';
 import { EmailNotificationsModule } from '../email-notifications.module';
 
@@ -21,6 +26,25 @@ const invitationPayload: AppEventPayload<'invitation.created'> = {
   activationToken: 'abc',
   expiresAt: new Date('2026-12-01T15:00:00Z'),
 };
+
+const PINOS_BRAND: TenantEmailBrand = {
+  name: 'Conjunto Los Pinos',
+  logoUrl: 'https://cdn.zewa.co/tenants/tenant-1/branding/logo.png',
+  replyTo: 'administracion@lospinos.co',
+};
+
+@Injectable()
+class StubTenantBrands extends TenantEmailBrandSource {
+  brandOf = jest.fn((tenantId: string) =>
+    Promise.resolve({
+      ...PINOS_BRAND,
+      name: `${PINOS_BRAND.name} (${tenantId})`,
+    }),
+  );
+}
+
+@Module({ providers: [StubTenantBrands], exports: [StubTenantBrands] })
+class StubTenantBrandsModule {}
 
 describe('EmailNotificationListener', () => {
   let moduleRef: TestingModule;
@@ -48,7 +72,10 @@ describe('EmailNotificationListener', () => {
           ],
         }),
         EventBusModule,
-        EmailNotificationsModule,
+        EmailNotificationsModule.forRoot({
+          imports: [StubTenantBrandsModule],
+          tenantBrandSource: StubTenantBrands,
+        }),
       ],
     })
       .overrideProvider(EmailProvider)
@@ -134,6 +161,44 @@ describe('EmailNotificationListener', () => {
         text: expect.stringContaining(
           'https://pruebas.zewa.co/activar?token=abc',
         ) as string,
+      }),
+    );
+  });
+
+  it('envía los correos del consejo a nombre del conjunto', async () => {
+    await eventBus.emitAndWait('council-member.removed', {
+      councilMemberId: 'member-1',
+      email: 'ana@lospinos.co',
+      memberName: 'Ana Gómez',
+      tenantId: 'tenant-1',
+      role: 'MIEMBRO',
+    });
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: '"Conjunto Los Pinos (tenant-1)" <no-reply@zewa.co>',
+        replyTo: 'administracion@lospinos.co',
+        to: ['ana@lospinos.co'],
+        subject: expect.stringContaining('Conjunto Los Pinos') as string,
+        idempotencyKey: 'council-member-removed/member-1',
+      }),
+    );
+  });
+
+  it('la recuperación de contraseña sigue saliendo a nombre de ZEWA', async () => {
+    await eventBus.emitAndWait('password-reset.requested', {
+      resetId: 'reset-2',
+      email: 'residente@lospinos.co',
+      resetToken: 'xyz',
+      expiresAt: new Date('2026-12-01T15:00:00Z'),
+      audience: 'RESIDENT',
+      tenantName: 'Conjunto Los Pinos',
+    });
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: 'ZEWA <no-reply@zewa.co>',
+        replyTo: 'soporte@zewa.co',
       }),
     );
   });

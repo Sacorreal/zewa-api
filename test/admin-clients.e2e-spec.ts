@@ -544,7 +544,7 @@ describe('Administración global de clientes (e2e)', () => {
           },
         },
       ).expect(400);
-      expect(body.message).toBe('El logo debe ser una imagen PNG, JPG o WEBP.');
+      expect(body.message).toBe('El logo debe ser una imagen PNG.');
 
       const [{ count }] = await dataSource.query<Array<{ count: string }>>(
         `SELECT count(*) FROM tenants WHERE tax_id = '899999034-1'`,

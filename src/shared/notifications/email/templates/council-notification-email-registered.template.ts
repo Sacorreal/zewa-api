@@ -1,22 +1,27 @@
-import type { EmailTemplate } from '../contracts/email-template';
-import { renderEmailLayout, renderParagraph } from './email-layout';
+import type { TenantEmailTemplate } from '../contracts/email-template';
+import { composeTenantEmail, paragraph } from './email-layout';
 
-export const councilNotificationEmailRegisteredTemplate: EmailTemplate<
+export const councilNotificationEmailRegisteredTemplate: TenantEmailTemplate<
   'council.notification-email-registered'
-> = ({ tenantName }) => {
-  const title = 'Correo del consejo de administración registrado';
-  const lines = {
-    body: `La administración de ${tenantName} registró esta dirección como el correo de notificaciones del consejo de administración.`,
-    scope:
-      'Las comunicaciones dirigidas al consejo como órgano llegarán aquí. Si es una lista o un buzón compartido, todos sus integrantes las recibirán.',
-    contact:
-      'Si no esperabas este correo, comunícate con la administración del conjunto.',
-  };
-  const paragraphs = [lines.body, lines.scope, lines.contact];
+> = (_payload, context) => {
+  const tenantName = context.tenant.name;
 
-  return {
-    subject: `${tenantName}: correo del consejo de administración`,
-    html: renderEmailLayout(title, paragraphs.map(renderParagraph).join('\n')),
-    text: [title, ...paragraphs].join('\n\n'),
-  };
+  return composeTenantEmail(
+    {
+      subject: `${tenantName}: correo del consejo de administración`,
+      title: 'Correo del consejo de administración registrado',
+      blocks: [
+        paragraph(
+          `La administración de ${tenantName} registró esta dirección como el correo de notificaciones del consejo de administración.`,
+        ),
+        paragraph(
+          'Las comunicaciones dirigidas al consejo como órgano llegarán aquí. Si es una lista o un buzón compartido, todos sus integrantes las recibirán.',
+        ),
+        paragraph(
+          'Si no esperabas este correo, comunícate con la administración del conjunto.',
+        ),
+      ],
+    },
+    context,
+  );
 };

@@ -53,13 +53,14 @@ export interface AppEventMap {
   };
 
   // 🏛️ CONSEJO DE ADMINISTRACIÓN
+  // Correos a nombre del conjunto: el canal resuelve su nombre y logo con `tenantId`.
 
   /** Nombramiento (o cambio de rol, o reenvío) que el propietario debe aceptar. */
   'council-member.appointed': {
     councilMemberId: string;
     email: string;
     memberName: string;
-    tenantName: string;
+    tenantId: string;
     role: 'PRESIDENTE' | 'SECRETARIO' | 'MIEMBRO';
     propertyLabel: string;
     /** Token en claro: solo viaja en el correo; en BD se guarda su hash. */
@@ -71,14 +72,13 @@ export interface AppEventMap {
     councilMemberId: string;
     email: string;
     memberName: string;
-    tenantName: string;
+    tenantId: string;
     role: 'PRESIDENTE' | 'SECRETARIO' | 'MIEMBRO';
   };
 
   /** Nuevo correo colectivo del consejo: se le confirma que quedó registrado. */
   'council.notification-email-registered': {
     tenantId: string;
-    tenantName: string;
     email: string;
     registeredAt: Date;
   };

@@ -47,7 +47,6 @@ interface AcceptanceLink {
 /** Nombramiento ya guardado, con lo necesario para notificarlo después del commit. */
 interface Notifiable {
   member: CouncilMember;
-  tenantName: string;
   propertyLabel: string;
   link?: AcceptanceLink;
 }
@@ -175,7 +174,7 @@ export class CouncilService {
 
   /** Retiro lógico: el nombramiento queda en el historial y libera el cupo. */
   async remove(tenantId: string, id: string, actor: AuditActor): Promise<void> {
-    const notifiable = await this.dataSource.transaction(async (manager) => {
+    const member = await this.dataSource.transaction(async (manager) => {
       const member = await this.lockSeated(manager, tenantId, id);
       const previous = memberValues(member);
       if (member.membershipId) {
@@ -200,15 +199,14 @@ export class CouncilService {
         previousValues: previous,
         newValues: memberValues(member),
       });
-      return this.notifiable(manager, member);
+      return member;
     });
 
-    const { member, tenantName } = notifiable;
     this.eventBus.emit('council-member.removed', {
       councilMemberId: member.id,
       email: member.memberEmail,
       memberName: member.memberName,
-      tenantName,
+      tenantId: member.tenantId,
       role: member.role,
     });
   }
@@ -266,7 +264,6 @@ export class CouncilService {
     ]);
     return {
       member,
-      tenantName: tenant.name,
       propertyLabel: formatUnitLocation(locationSchemeOf(tenant), property),
       link,
     };
@@ -274,7 +271,6 @@ export class CouncilService {
 
   private notifyAppointed({
     member,
-    tenantName,
     propertyLabel: label,
     link,
   }: Notifiable): void {
@@ -283,7 +279,7 @@ export class CouncilService {
       councilMemberId: member.id,
       email: member.memberEmail,
       memberName: member.memberName,
-      tenantName,
+      tenantId: member.tenantId,
       role: member.role,
       propertyLabel: label,
       acceptanceToken: link.token,

@@ -1,0 +1,217 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { resolveEnvFilePath } from '../shared/config/environment';
+import type { TenantEmailBrand } from '../shared/notifications/email/contracts/email-branding';
+import type { RenderedEmail } from '../shared/notifications/email/contracts/email-template';
+import { buildEmailOptions } from '../shared/notifications/email/email.config';
+import { EmailService } from '../shared/notifications/email/email.service';
+import { createEmailProvider } from '../shared/notifications/email/providers/email-provider.factory';
+import { escapeHtml } from '../shared/notifications/email/templates/escape-html';
+import { councilMemberAppointedTemplate } from '../shared/notifications/email/templates/council-member-appointed.template';
+import { councilMemberRemovedTemplate } from '../shared/notifications/email/templates/council-member-removed.template';
+import { councilNotificationEmailRegisteredTemplate } from '../shared/notifications/email/templates/council-notification-email-registered.template';
+import { invitationCreatedTemplate } from '../shared/notifications/email/templates/invitation-created.template';
+import { trimTrailingSlash } from '../utils/url';
+import { passwordResetRequestedTemplate } from '../shared/notifications/email/templates/password-reset-requested.template';
+
+/**
+ * Vista previa de los correos con datos de ejemplo (no toca la BD):
+ *   pnpm email:preview                       # HTML en email-previews/
+ *   pnpm email:preview -- --tenant "Conjunto Los Pinos" --logo-url https://.../logo.png
+ *   pnpm email:preview -- --send correo@ejemplo.com   # además los envía con el proveedor de .env.<NODE_ENV>
+ */
+const OUTPUT_DIR = resolve('email-previews');
+const DEFAULT_APP_WEB_URL = 'http://localhost:3000';
+
+/** Logo de muestra embebido: sirve en el navegador, no en clientes de correo. */
+const SAMPLE_LOGO_DATA_URI = `data:image/svg+xml;base64,${Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="112" height="112" viewBox="0 0 112 112"><rect width="112" height="112" rx="24" fill="#2F6B3F"/><path d="M56 20 26 70h18l-14 22h52L68 70h18z" fill="#E8F3E6"/></svg>',
+).toString('base64')}`;
+
+interface PreviewArgs {
+  tenantName: string;
+  logoUrl: string | null;
+  replyTo: string | null;
+  sendTo: string | null;
+}
+
+interface Preview {
+  file: string;
+  label: string;
+  email: RenderedEmail;
+}
+
+function readArgs(): PreviewArgs {
+  const { values } = parseArgs({
+    options: {
+      tenant: { type: 'string' },
+      'logo-url': { type: 'string' },
+      'no-logo': { type: 'boolean' },
+      'reply-to': { type: 'string' },
+      send: { type: 'string' },
+    },
+  });
+  return {
+    tenantName: values.tenant ?? 'Conjunto Residencial Los Pinos',
+    logoUrl: values['no-logo']
+      ? null
+      : (values['logo-url'] ?? (values.send ? null : SAMPLE_LOGO_DATA_URI)),
+    replyTo: values['reply-to'] ?? 'administracion@lospinos.co',
+    sendTo: values.send ?? null,
+  };
+}
+
+function loadEnvironment(): void {
+  const envFile = resolveEnvFilePath(process.env.NODE_ENV);
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+}
+
+function buildPreviews(appWebUrl: string, tenant: TenantEmailBrand): Preview[] {
+  const inOneWeek = new Date(Date.now() + 7 * 24 * 3_600_000);
+  const tenantContext = { appWebUrl, tenant };
+
+  return [
+    {
+      file: 'council-member-appointed.html',
+      label: 'Consejo: nombramiento (a nombre del conjunto)',
+      email: councilMemberAppointedTemplate(
+        {
+          councilMemberId: 'preview',
+          email: 'ana@ejemplo.com',
+          memberName: 'Ana Gómez',
+          tenantId: 'preview',
+          role: 'PRESIDENTE',
+          propertyLabel: 'Torre 2 - Apartamento 1301',
+          acceptanceToken: 'token-de-ejemplo',
+          expiresAt: inOneWeek,
+        },
+        tenantContext,
+      ),
+    },
+    {
+      file: 'council-member-removed.html',
+      label: 'Consejo: retiro (a nombre del conjunto)',
+      email: councilMemberRemovedTemplate(
+        {
+          councilMemberId: 'preview',
+          email: 'ana@ejemplo.com',
+          memberName: 'Ana Gómez',
+          tenantId: 'preview',
+          role: 'SECRETARIO',
+        },
+        tenantContext,
+      ),
+    },
+    {
+      file: 'council-notification-email-registered.html',
+      label: 'Consejo: correo colectivo registrado (a nombre del conjunto)',
+      email: councilNotificationEmailRegisteredTemplate(
+        {
+          tenantId: 'preview',
+          email: 'consejo@ejemplo.com',
+          registeredAt: new Date(),
+        },
+        tenantContext,
+      ),
+    },
+    {
+      file: 'password-reset-requested.html',
+      label: 'Recuperación de contraseña (a nombre de ZEWA)',
+      email: passwordResetRequestedTemplate(
+        {
+          resetId: 'preview',
+          email: 'ana@ejemplo.com',
+          resetToken: 'token-de-ejemplo',
+          expiresAt: inOneWeek,
+          audience: 'RESIDENT',
+          tenantName: tenant.name,
+        },
+        { appWebUrl },
+      ),
+    },
+    {
+      file: 'invitation-created.html',
+      label: 'Invitación del cliente (a nombre de ZEWA)',
+      email: invitationCreatedTemplate(
+        {
+          invitationId: 'preview',
+          tenantId: 'preview',
+          clientName: tenant.name,
+          email: 'admin@ejemplo.com',
+          activationToken: 'token-de-ejemplo',
+          expiresAt: inOneWeek,
+        },
+        { appWebUrl },
+      ),
+    },
+  ];
+}
+
+function senderLabel({ sender }: RenderedEmail): string {
+  return sender
+    ? `${sender.name} (responde a: ${sender.replyTo ?? 'nadie'})`
+    : 'ZEWA (remitente configurado)';
+}
+
+function writePreviews(previews: Preview[]): string {
+  mkdirSync(OUTPUT_DIR, { recursive: true });
+  for (const { file, email } of previews) {
+    writeFileSync(join(OUTPUT_DIR, file), email.html, 'utf8');
+    writeFileSync(
+      join(OUTPUT_DIR, file.replace(/\.html$/, '.txt')),
+      email.text,
+      'utf8',
+    );
+  }
+  const items = previews
+    .map(
+      (preview) =>
+        `<li><a href="${preview.file}">${escapeHtml(preview.label)}</a><br><small>Asunto: ${escapeHtml(preview.email.subject)} · De: ${escapeHtml(senderLabel(preview.email))}</small></li>`,
+    )
+    .join('\n');
+  const index = join(OUTPUT_DIR, 'index.html');
+  writeFileSync(
+    index,
+    `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Vista previa de correos</title></head><body style="font-family:Arial,sans-serif;padding:24px;line-height:1.8;"><h1>Vista previa de correos de ZEWA</h1><ul>${items}</ul></body></html>`,
+    'utf8',
+  );
+  return index;
+}
+
+async function sendPreviews(previews: Preview[], to: string): Promise<void> {
+  const read = (key: string) => process.env[key];
+  const options = buildEmailOptions(read);
+  const email = new EmailService(
+    createEmailProvider(options.provider, read),
+    options,
+  );
+  for (const preview of previews) {
+    await email.send(to, {
+      ...preview.email,
+      subject: `[Prueba] ${preview.email.subject}`,
+    });
+    console.log(`Enviado: ${preview.label}`);
+  }
+}
+
+async function main(): Promise<void> {
+  loadEnvironment();
+  const args = readArgs();
+  const appWebUrl = trimTrailingSlash(
+    process.env.ENDPOINT_APP_WEB ?? DEFAULT_APP_WEB_URL,
+  );
+  const previews = buildPreviews(appWebUrl, {
+    name: args.tenantName,
+    logoUrl: args.logoUrl,
+    replyTo: args.replyTo,
+  });
+
+  console.log(`Vista previa: ${writePreviews(previews)}`);
+  if (args.sendTo) await sendPreviews(previews, args.sendTo);
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+});

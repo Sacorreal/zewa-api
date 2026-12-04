@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { EmailProvider } from './contracts/email-provider';
-import type { RenderedEmail } from './contracts/email-template';
+import type { EmailSender, RenderedEmail } from './contracts/email-template';
+import { withDisplayName } from './email-address';
 import type {
   EmailDeliveryResult,
   EmailOptions,
@@ -11,7 +12,11 @@ export interface SendEmailOptions {
   idempotencyKey?: string;
 }
 
-/** Completa el mensaje con el remitente configurado y lo entrega al proveedor. */
+/**
+ * Completa el mensaje con el remitente y lo entrega al proveedor. Un correo a
+ * nombre de un conjunto sale desde la dirección configurada con el nombre del
+ * conjunto y responde a su correo de contacto (o a ninguno).
+ */
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
@@ -23,13 +28,12 @@ export class EmailService {
 
   async send(
     to: string | string[],
-    email: RenderedEmail,
+    { sender, ...email }: RenderedEmail,
     { idempotencyKey }: SendEmailOptions = {},
   ): Promise<EmailDeliveryResult> {
     const result = await this.provider.send({
       ...email,
-      from: this.options.from,
-      replyTo: this.options.replyTo,
+      ...this.addressing(sender),
       to: [to].flat(),
       idempotencyKey,
     });
@@ -37,5 +41,18 @@ export class EmailService {
       `Correo '${email.subject}' entregado (${result.messageId})`,
     );
     return result;
+  }
+
+  private addressing(sender?: EmailSender): {
+    from: string;
+    replyTo?: string;
+  } {
+    if (!sender) {
+      return { from: this.options.from, replyTo: this.options.replyTo };
+    }
+    return {
+      from: withDisplayName(this.options.from, sender.name),
+      replyTo: sender.replyTo ?? undefined,
+    };
   }
 }

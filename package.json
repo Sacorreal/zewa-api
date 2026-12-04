@@ -26,6 +26,7 @@
     "superadmin:reset-password": "cross-env NODE_ENV=local ts-node src/cli/reset-superadmin-password.ts",
     "superadmin:reset-password:develop": "cross-env NODE_ENV=develop node dist/cli/reset-superadmin-password.js",
     "superadmin:reset-password:prod": "cross-env NODE_ENV=production node dist/cli/reset-superadmin-password.js",
+    "email:preview": "cross-env NODE_ENV=local ts-node src/cli/preview-emails.ts",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch",

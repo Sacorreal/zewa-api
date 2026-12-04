@@ -2,11 +2,7 @@ import { buildUrl } from '../../../../utils/url';
 import type { AppEventPayload } from '../../../events';
 import type { EmailTemplate } from '../contracts/email-template';
 import { formatDateTime } from './email-formatters';
-import {
-  renderButton,
-  renderEmailLayout,
-  renderParagraph,
-} from './email-layout';
+import { button, composePlatformEmail, paragraph } from './email-layout';
 
 /** Ruta del frontend donde se define la contraseña nueva. */
 export const PASSWORD_RESET_PATH = '/restablecer-contrasena';
@@ -29,35 +25,24 @@ export const passwordResetRequestedTemplate: EmailTemplate<
   const resetUrl = buildUrl(appWebUrl, PASSWORD_RESET_PATH, {
     token: resetToken,
   });
-  const title = 'Restablece tu contraseña de ZEWA';
-  const lines = {
-    intro: `Recibimos una solicitud para restablecer la contraseña de tu cuenta de ZEWA, con la que ingresas ${describeAccess(audience, tenantName)}.`,
-    instructions:
-      'Abre el siguiente enlace y define una contraseña nueva. El enlace es personal y solo puede usarse una vez. Al cambiarla, se cerrarán las sesiones abiertas en otros dispositivos.',
-    expiration: `El enlace vence el ${formatDateTime(expiresAt)}. Si expira, solicita uno nuevo desde la página de inicio de sesión.`,
-    ignore:
-      'Si no solicitaste este cambio, ignora este correo: tu contraseña actual seguirá funcionando.',
-  };
 
-  return {
+  return composePlatformEmail({
     subject: 'Restablece tu contraseña de ZEWA',
-    html: renderEmailLayout(
-      title,
-      [
-        renderParagraph(lines.intro),
-        renderParagraph(lines.instructions),
-        `<p style="margin:24px 0;">${renderButton('Restablecer contraseña', resetUrl)}</p>`,
-        renderParagraph(lines.expiration),
-        renderParagraph(lines.ignore),
-      ].join('\n'),
-    ),
-    text: [
-      title,
-      lines.intro,
-      lines.instructions,
-      `Restablecer contraseña: ${resetUrl}`,
-      lines.expiration,
-      lines.ignore,
-    ].join('\n\n'),
-  };
+    title: 'Restablece tu contraseña de ZEWA',
+    blocks: [
+      paragraph(
+        `Recibimos una solicitud para restablecer la contraseña de tu cuenta de ZEWA, con la que ingresas ${describeAccess(audience, tenantName)}.`,
+      ),
+      paragraph(
+        'Abre el siguiente enlace y define una contraseña nueva. El enlace es personal y solo puede usarse una vez. Al cambiarla, se cerrarán las sesiones abiertas en otros dispositivos.',
+      ),
+      button('Restablecer contraseña', resetUrl),
+      paragraph(
+        `El enlace vence el ${formatDateTime(expiresAt)}. Si expira, solicita uno nuevo desde la página de inicio de sesión.`,
+      ),
+      paragraph(
+        'Si no solicitaste este cambio, ignora este correo: tu contraseña actual seguirá funcionando.',
+      ),
+    ],
+  });
 };

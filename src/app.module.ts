@@ -16,6 +16,8 @@ import { CensusModule } from './modules/census/census.module';
 import { CouncilModule } from './modules/council/council.module';
 import { DefenseAnalysisModule } from './modules/defense-analysis/defense-analysis.module';
 import { TenantWorkspaceModule } from './modules/tenant-workspace/tenant-workspace.module';
+import { TenantEmailBrandResolver } from './modules/tenants/tenant-email-brand';
+import { TenantsModule } from './modules/tenants/tenants.module';
 import { AiModule } from './shared/ai';
 import { AppConfigModule, DatabaseModule } from './shared/config';
 import { EventBusModule } from './shared/events';
@@ -29,7 +31,10 @@ import { StorageDevModule, StorageModule } from './shared/storage';
     AppConfigModule,
     DatabaseModule,
     EventBusModule,
-    EmailNotificationsModule,
+    EmailNotificationsModule.forRoot({
+      imports: [TenantsModule],
+      tenantBrandSource: TenantEmailBrandResolver,
+    }),
     AiModule,
     StorageModule,
     StorageDevModule.forEnvironment(process.env.NODE_ENV),

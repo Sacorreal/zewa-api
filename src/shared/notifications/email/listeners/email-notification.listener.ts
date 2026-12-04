@@ -1,10 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  type AppEventName,
   type AppEventPayload,
   EventBusService,
   OnAppEvent,
 } from '../../../events';
-import type { EmailTemplateContext } from '../contracts/email-template';
+import { TenantEmailBrandSource } from '../contracts/email-branding';
+import type {
+  EmailTemplateContext,
+  TenantEmailTemplate,
+} from '../contracts/email-template';
 import type { EmailOptions } from '../contracts/email.types';
 import { EmailService } from '../email.service';
 import { EMAIL_OPTIONS } from '../email.tokens';
@@ -14,7 +19,18 @@ import { councilNotificationEmailRegisteredTemplate } from '../templates/council
 import { invitationCreatedTemplate } from '../templates/invitation-created.template';
 import { passwordResetRequestedTemplate } from '../templates/password-reset-requested.template';
 
-/** Traduce eventos de dominio en correos. Un método por evento notificable. */
+interface TenantEmail<E extends AppEventName> {
+  tenantId: string;
+  to: string;
+  template: TenantEmailTemplate<E>;
+  payload: AppEventPayload<E>;
+  idempotencyKey: string;
+}
+
+/**
+ * Traduce eventos de dominio en correos. Un método por evento notificable.
+ * Los correos a miembros de un conjunto salen a su nombre (`sendForTenant`).
+ */
 @Injectable()
 export class EmailNotificationListener {
   private readonly templateContext: EmailTemplateContext;
@@ -22,6 +38,7 @@ export class EmailNotificationListener {
   constructor(
     private readonly email: EmailService,
     private readonly eventBus: EventBusService,
+    private readonly tenantBrands: TenantEmailBrandSource,
     @Inject(EMAIL_OPTIONS) options: EmailOptions,
   ) {
     this.templateContext = { appWebUrl: options.appWebUrl };
@@ -83,11 +100,11 @@ export class EmailNotificationListener {
   async sendCouncilAppointment(
     payload: AppEventPayload<'council-member.appointed'>,
   ): Promise<void> {
-    const rendered = councilMemberAppointedTemplate(
+    await this.sendForTenant({
+      tenantId: payload.tenantId,
+      to: payload.email,
+      template: councilMemberAppointedTemplate,
       payload,
-      this.templateContext,
-    );
-    await this.email.send(payload.email, rendered, {
       idempotencyKey: `council-member-appointed/${payload.councilMemberId}/${payload.expiresAt.getTime()}`,
     });
   }
@@ -96,11 +113,11 @@ export class EmailNotificationListener {
   async sendCouncilRemoval(
     payload: AppEventPayload<'council-member.removed'>,
   ): Promise<void> {
-    const rendered = councilMemberRemovedTemplate(
+    await this.sendForTenant({
+      tenantId: payload.tenantId,
+      to: payload.email,
+      template: councilMemberRemovedTemplate,
       payload,
-      this.templateContext,
-    );
-    await this.email.send(payload.email, rendered, {
       idempotencyKey: `council-member-removed/${payload.councilMemberId}`,
     });
   }
@@ -109,12 +126,25 @@ export class EmailNotificationListener {
   async sendCouncilNotificationEmailRegistered(
     payload: AppEventPayload<'council.notification-email-registered'>,
   ): Promise<void> {
-    const rendered = councilNotificationEmailRegisteredTemplate(
+    await this.sendForTenant({
+      tenantId: payload.tenantId,
+      to: payload.email,
+      template: councilNotificationEmailRegisteredTemplate,
       payload,
-      this.templateContext,
-    );
-    await this.email.send(payload.email, rendered, {
       idempotencyKey: `council-notification-email/${payload.tenantId}/${payload.registeredAt.getTime()}`,
     });
+  }
+
+  /** Arma el correo con el nombre y el logo del conjunto, y lo envía a su nombre. */
+  private async sendForTenant<E extends AppEventName>({
+    tenantId,
+    to,
+    template,
+    payload,
+    idempotencyKey,
+  }: TenantEmail<E>): Promise<void> {
+    const tenant = await this.tenantBrands.brandOf(tenantId);
+    const rendered = template(payload, { ...this.templateContext, tenant });
+    await this.email.send(to, rendered, { idempotencyKey });
   }
 }

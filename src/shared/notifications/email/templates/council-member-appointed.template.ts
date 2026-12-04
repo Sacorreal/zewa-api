@@ -1,53 +1,41 @@
 import { buildUrl } from '../../../../utils/url';
-import type { EmailTemplate } from '../contracts/email-template';
+import type { TenantEmailTemplate } from '../contracts/email-template';
 import { describeCouncilRole } from './council-formatters';
 import { formatDateTime } from './email-formatters';
-import {
-  renderButton,
-  renderEmailLayout,
-  renderParagraph,
-} from './email-layout';
+import { button, composeTenantEmail, paragraph } from './email-layout';
 
 /** Ruta del frontend donde el propietario acepta o rechaza el nombramiento. */
 export const COUNCIL_ACCEPTANCE_PATH = '/consejo/aceptacion';
 
-export const councilMemberAppointedTemplate: EmailTemplate<
+export const councilMemberAppointedTemplate: TenantEmailTemplate<
   'council-member.appointed'
 > = (
-  { memberName, tenantName, role, propertyLabel, acceptanceToken, expiresAt },
-  { appWebUrl },
+  { memberName, role, propertyLabel, acceptanceToken, expiresAt },
+  context,
 ) => {
-  const acceptanceUrl = buildUrl(appWebUrl, COUNCIL_ACCEPTANCE_PATH, {
+  const acceptanceUrl = buildUrl(context.appWebUrl, COUNCIL_ACCEPTANCE_PATH, {
     token: acceptanceToken,
   });
-  const title = 'Confirma tu nombramiento en el consejo de administración';
-  const lines = {
-    greeting: `Hola, ${memberName}:`,
-    intro: `La administración de ${tenantName} te registró como ${describeCouncilRole(role)}, como propietario de ${propertyLabel}.`,
-    instructions:
-      'El nombramiento queda en firme cuando lo aceptes. Abre el siguiente enlace para aceptarlo o rechazarlo. El enlace es personal y solo puede usarse una vez.',
-    expiration: `El enlace vence el ${formatDateTime(expiresAt)}. Si expira, pide a la administración que te lo envíe de nuevo.`,
-  };
+  const tenantName = context.tenant.name;
 
-  return {
-    subject: `${tenantName}: confirma tu nombramiento en el consejo de administración`,
-    html: renderEmailLayout(
-      title,
-      [
-        renderParagraph(lines.greeting),
-        renderParagraph(lines.intro),
-        renderParagraph(lines.instructions),
-        `<p style="margin:24px 0;">${renderButton('Responder al nombramiento', acceptanceUrl)}</p>`,
-        renderParagraph(lines.expiration),
-      ].join('\n'),
-    ),
-    text: [
-      title,
-      lines.greeting,
-      lines.intro,
-      lines.instructions,
-      `Responder al nombramiento: ${acceptanceUrl}`,
-      lines.expiration,
-    ].join('\n\n'),
-  };
+  return composeTenantEmail(
+    {
+      subject: `${tenantName}: confirma tu nombramiento en el consejo de administración`,
+      title: 'Confirma tu nombramiento en el consejo de administración',
+      blocks: [
+        paragraph(`Hola, ${memberName}:`),
+        paragraph(
+          `La administración de ${tenantName} te registró como ${describeCouncilRole(role)}, como propietario de ${propertyLabel}.`,
+        ),
+        paragraph(
+          'El nombramiento queda en firme cuando lo aceptes. Abre el siguiente enlace para aceptarlo o rechazarlo. El enlace es personal y solo puede usarse una vez.',
+        ),
+        button('Responder al nombramiento', acceptanceUrl),
+        paragraph(
+          `El enlace vence el ${formatDateTime(expiresAt)}. Si expira, pide a la administración que te lo envíe de nuevo.`,
+        ),
+      ],
+    },
+    context,
+  );
 };

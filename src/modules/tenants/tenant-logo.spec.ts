@@ -18,20 +18,24 @@ describe('LogoFilePipe', () => {
     expect(pipe.transform(undefined)).toBeUndefined();
   });
 
-  it('acepta una imagen válida y usa el tipo detectado por contenido', () => {
-    expect(
+  it('acepta un PNG válido', () => {
+    expect(pipe.transform(file({}))).toEqual({
+      fileName: 'logo.png',
+      body: PNG_BYTES,
+      contentType: 'image/png',
+    });
+  });
+
+  it('rechaza otros formatos de imagen, como JPG', () => {
+    expect(() =>
       pipe.transform(
         file({
           originalname: 'logo.jpg',
-          mimetype: 'image/jpg',
+          mimetype: 'image/jpeg',
           buffer: JPEG_BYTES,
         }),
       ),
-    ).toEqual({
-      fileName: 'logo.jpg',
-      body: JPEG_BYTES,
-      contentType: 'image/jpeg',
-    });
+    ).toThrow('El logo debe ser una imagen PNG.');
   });
 
   it('rechaza archivos mayores a 5 MB', () => {
@@ -43,7 +47,7 @@ describe('LogoFilePipe', () => {
   it('rechaza contenido que no es una imagen aunque la extensión lo sea', () => {
     expect(() =>
       pipe.transform(file({ buffer: Buffer.from('<?php echo 1; ?>') })),
-    ).toThrow('El logo debe ser una imagen PNG, JPG o WEBP.');
+    ).toThrow('El logo debe ser una imagen PNG.');
   });
 
   it('rechaza un MIME declarado distinto del contenido real', () => {
