@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { ContextDocumentRecord } from '../../context-documents/context-document';
 
 /** Capas del contexto, de la más general a la más específica. */
@@ -14,6 +15,11 @@ export interface ContextDocumentRef {
   fileName: string;
   contentType: string;
   sizeBytes: number;
+  /**
+   * Huella de la versión del archivo: cambia cuando se reemplaza aunque el id
+   * se conserve. Permite saber si un resultado se apoyó en otra versión.
+   */
+  fingerprint?: string;
   read(): Promise<Buffer>;
 }
 
@@ -53,5 +59,10 @@ export const toContextDocumentRefs = <E extends ContextDocumentRecord>(
     fileName: document.fileName,
     contentType: document.contentType,
     sizeBytes: document.sizeBytes,
+    fingerprint: fingerprintOf(document.storageKey),
     read: () => read(document),
   }));
+
+/** Huella corta de la key del archivo (sin exponer la key). */
+export const fingerprintOf = (storageKey: string): string =>
+  createHash('sha256').update(storageKey).digest('hex').slice(0, 16);

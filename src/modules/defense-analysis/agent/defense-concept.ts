@@ -1,4 +1,14 @@
 import type { LlmOutputSchema } from '../../../shared/ai';
+import {
+  arrayOf,
+  CITATION_JSON_SCHEMA,
+  enumField,
+  type NormativeCitation,
+  stringField,
+  strictObject as object,
+} from '../../ai-context/agent-kit/structured-output';
+
+export type { NormativeCitation };
 
 /** Resultado del concepto: el agente recomienda, nunca decide. */
 export enum DefenseOutcome {
@@ -55,15 +65,6 @@ export interface EvidenceAssessment {
   criteria: Record<EvidenceCriterion, CriterionAssessment>;
 }
 
-export interface NormativeCitation {
-  /** Etiqueta del documento normativo en la petición (`D1`, `D2`...). */
-  documentLabel: string;
-  article: string | null;
-  numeral: string | null;
-  page: string | null;
-  excerpt: string;
-}
-
 export interface DefenseIssue {
   kind: DefenseIssueKind;
   description: string;
@@ -81,16 +82,8 @@ export interface DefenseConcept {
   issues: DefenseIssue[];
 }
 
-const stringField = { type: 'string' } as const;
-const nullableString = { type: ['string', 'null'] } as const;
-const object = (properties: Record<string, unknown>) => ({
-  type: 'object',
-  properties,
-  required: Object.keys(properties),
-  additionalProperties: false,
-});
 const criterion = object({
-  verdict: { type: 'string', enum: Object.values(CriterionVerdict) },
+  verdict: enumField(Object.values(CriterionVerdict)),
   note: stringField,
 });
 
@@ -98,34 +91,23 @@ const criterion = object({
 export const DEFENSE_CONCEPT_SCHEMA: LlmOutputSchema = {
   name: 'defense_concept',
   jsonSchema: object({
-    outcome: { type: 'string', enum: Object.values(DefenseOutcome) },
+    outcome: enumField(Object.values(DefenseOutcome)),
     analysis: stringField,
     comment: stringField,
-    evidenceAssessments: {
-      type: 'array',
-      items: object({
+    evidenceAssessments: arrayOf(
+      object({
         evidenceLabel: stringField,
         criteria: object(
           Object.fromEntries(EVIDENCE_CRITERIA.map((key) => [key, criterion])),
         ),
       }),
-    },
-    citations: {
-      type: 'array',
-      items: object({
-        documentLabel: stringField,
-        article: nullableString,
-        numeral: nullableString,
-        page: nullableString,
-        excerpt: stringField,
-      }),
-    },
-    issues: {
-      type: 'array',
-      items: object({
-        kind: { type: 'string', enum: [...MODEL_ISSUE_KINDS] },
+    ),
+    citations: arrayOf(CITATION_JSON_SCHEMA),
+    issues: arrayOf(
+      object({
+        kind: enumField(MODEL_ISSUE_KINDS),
         description: stringField,
       }),
-    },
+    ),
   }),
 };

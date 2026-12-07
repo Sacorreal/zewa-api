@@ -5,6 +5,7 @@ import type { App } from 'supertest/types';
 import type { DataSource } from 'typeorm';
 import { bootstrapSuperAdmin } from '../src/cli/superadmin-bootstrap';
 import { AuditLog } from '../src/modules/audit/entities/audit-log.entity';
+import { AuditAction } from '../src/modules/audit/audit-action';
 import { sanctionYear } from '../src/modules/sanction-processes/sanction-process-code';
 import { MembershipRoleName } from '../src/modules/users/entities/membership-role.entity';
 import {
@@ -327,7 +328,7 @@ describe('Procesos sancionatorios (e2e)', () => {
 
       await configure('IPA', 1, tokens.cedros).expect(200);
       const audit = await dataSource.getRepository(AuditLog).findOneByOrFail({
-        action: 'SANCTION_NUMBERING_CONFIGURED',
+        action: AuditAction.SanctionNumberingConfigured,
         tenantId: clientIds.cedros,
       });
       expect(audit.newValues).toEqual({

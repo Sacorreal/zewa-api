@@ -8,12 +8,10 @@ import {
 import { DataSource, type EntityManager, LessThan } from 'typeorm';
 import {
   LLM_OPTIONS,
-  LlmInvalidOutputError,
   type LlmOptions,
-  LlmRefusalError,
-  LlmRequestError,
   LlmUnavailableError,
 } from '../../shared/ai';
+import { failureReasonOf } from '../ai-context/agent-kit/agent-run';
 import { isUniqueViolation } from '../../shared/database/postgres-errors';
 import { EventBusService } from '../../shared/events';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
@@ -54,20 +52,6 @@ const ALREADY_DECIDED =
 const NOT_COMPLETED =
   'El análisis aún no tiene un concepto terminado (está en curso o falló).';
 const UNEXPECTED_FAILURE = 'Error inesperado al ejecutar el análisis.';
-
-/** Fallos conocidos cuyo mensaje es seguro mostrar al administrador. */
-const REPORTABLE_ERRORS = [
-  LlmUnavailableError,
-  LlmRequestError,
-  LlmRefusalError,
-  LlmInvalidOutputError,
-  ConflictException,
-];
-
-const failureReasonOf = (error: unknown): string =>
-  REPORTABLE_ERRORS.some((type) => error instanceof type)
-    ? (error as Error).message
-    : UNEXPECTED_FAILURE;
 
 /**
  * Ciclo de vida del análisis de descargos: el administrador lo solicita, el
@@ -154,7 +138,7 @@ export class DefenseAnalysisService {
       );
       await this.finish(analysis, {
         status: DefenseAnalysisStatus.Failed,
-        failureReason: failureReasonOf(error),
+        failureReason: failureReasonOf(error, UNEXPECTED_FAILURE),
       });
       return;
     }

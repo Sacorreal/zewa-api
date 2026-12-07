@@ -1,0 +1,284 @@
+import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
+import {
+  calculateFine,
+  type FineBreakdown,
+  type FineCalculation,
+  FineCapKind,
+  MISSING_MONTHLY_FEE,
+  monthsBefore,
+  roundAmount,
+} from './fine-calculator';
+import {
+  FineBase,
+  FineModifierKind,
+  FineRuleOrigin,
+  FineSanctionKind,
+  FineUnit,
+  RecidivismScope,
+  RecidivismSubject,
+  RoundingMode,
+} from './fine-rule';
+import { facts, ipaRule, precedent } from './fine-rule.fixtures';
+
+const assessed = (calculation: FineCalculation): FineBreakdown => {
+  if (calculation.kind !== 'ASSESSED') {
+    throw new Error(`Se esperaba una tasación: ${JSON.stringify(calculation)}`);
+  }
+  return calculation.breakdown;
+};
+
+const noiseRule = ipaRule({
+  key: 'ruido-nocturno',
+  processType: SanctionProcessType.Coexistence,
+  conduct: { name: 'Ruido después de las 10 p. m.', description: 'Ruido.' },
+  steps: [
+    { fromOccurrence: 1, value: 50, unit: FineUnit.Percent },
+    { fromOccurrence: 2, value: 100, unit: FineUnit.Percent },
+    { fromOccurrence: 3, value: 200, unit: FineUnit.Percent },
+  ],
+  recidivism: {
+    windowMonths: 12,
+    subject: RecidivismSubject.Unit,
+    scope: RecidivismScope.SameConduct,
+  },
+  modifiers: [
+    {
+      key: 'nocturno',
+      label: 'En horario nocturno',
+      kind: FineModifierKind.Aggravating,
+      percent: 25,
+      citations: [],
+    },
+    {
+      key: 'primera-vez-con-disculpa',
+      label: 'Ofreció disculpas',
+      kind: FineModifierKind.Mitigating,
+      percent: 10,
+      citations: [],
+    },
+  ],
+});
+
+const pscFacts = facts({
+  processType: SanctionProcessType.Coexistence,
+  conductKey: 'ruido-nocturno',
+  monthlyFee: 300_000,
+});
+
+const noisePrecedent = (occurredOn: string) =>
+  precedent({
+    processId: `p-${occurredOn}`,
+    type: SanctionProcessType.Coexistence,
+    conductKey: 'ruido-nocturno',
+    occurredOn,
+  });
+
+describe('calculateFine', () => {
+  it('tasa la primera ocurrencia con la cuota de la unidad', () => {
+    const breakdown = assessed(calculateFine(ipaRule(), facts()));
+    expect(breakdown).toMatchObject({
+      occurrence: 1,
+      amount: 350_000,
+      appliedCap: null,
+      equivalence: 'una (1) cuota de la expensa común',
+      basis: 'Manual de convivencia, art. 32, num. 4',
+    });
+  });
+
+  it('cuenta como reincidencia un antecedente en firme dentro de la ventana', () => {
+    const breakdown = assessed(
+      calculateFine(ipaRule(), facts({ precedents: [precedent()] })),
+    );
+    expect(breakdown.occurrence).toBe(2);
+    expect(breakdown.amount).toBe(700_000);
+    expect(breakdown.precedents).toEqual([
+      {
+        processId: 'p-anterior',
+        code: 'CRL-IPA-T3101-2026-4',
+        occurredOn: '2026-03-15',
+      },
+    ]);
+    expect(breakdown.equivalence).toBe(
+      'dos (2) cuotas de la expensa común por reincidencia (2.ª ocurrencia)',
+    );
+  });
+
+  it('ignora antecedentes fuera de la ventana, de otra unidad o de otro tipo', () => {
+    const breakdown = assessed(
+      calculateFine(
+        ipaRule(),
+        facts({
+          precedents: [
+            precedent({ occurredOn: '2024-12-31' }),
+            precedent({ propertyId: 'unidad-2', ownerIds: ['otro'] }),
+            precedent({ type: SanctionProcessType.Coexistence }),
+          ],
+        }),
+      ),
+    );
+    expect(breakdown.occurrence).toBe(1);
+  });
+
+  it('con sujeto «propietario» cuenta antecedentes del mismo dueño en otra unidad', () => {
+    const rule = ipaRule({
+      recidivism: {
+        windowMonths: 24,
+        subject: RecidivismSubject.Owner,
+        scope: RecidivismScope.SameProcessType,
+      },
+    });
+    const breakdown = assessed(
+      calculateFine(
+        rule,
+        facts({ precedents: [precedent({ propertyId: 'unidad-9' })] }),
+      ),
+    );
+    expect(breakdown.occurrence).toBe(2);
+  });
+
+  it('con alcance «misma conducta» no cuenta otras conductas de convivencia', () => {
+    const breakdown = assessed(
+      calculateFine(noiseRule, {
+        ...pscFacts,
+        precedents: [
+          { ...noisePrecedent('2026-12-01'), conductKey: 'mascotas' },
+        ],
+      }),
+    );
+    expect(breakdown.occurrence).toBe(1);
+    expect(breakdown.amount).toBe(150_000);
+  });
+
+  it('aplica agravantes y atenuantes confirmados sobre el valor del escalón', () => {
+    const breakdown = assessed(
+      calculateFine(noiseRule, {
+        ...pscFacts,
+        modifierKeys: ['nocturno', 'primera-vez-con-disculpa'],
+      }),
+    );
+    expect(breakdown.modifiersPercent).toBe(15);
+    expect(breakdown.amount).toBe(172_500);
+    expect(breakdown.equivalence).toContain('(+15 %)');
+  });
+
+  it('limita al tope legal de dos cuotas aunque la regla indique más (ejemplo PSC del requerimiento)', () => {
+    const breakdown = assessed(
+      calculateFine(noiseRule, {
+        ...pscFacts,
+        precedents: [
+          noisePrecedent('2026-06-01'),
+          noisePrecedent('2026-10-01'),
+        ],
+        modifierKeys: ['nocturno'],
+      }),
+    );
+    expect(breakdown.occurrence).toBe(3);
+    expect(breakdown.roundedAmount).toBe(750_000);
+    expect(breakdown.appliedCap).toBe(FineCapKind.LegalPerFine);
+    expect(breakdown.amount).toBe(600_000);
+    expect(breakdown.basis).toContain(
+      'valor limitado por la Ley 675 de 2001, art. 59',
+    );
+  });
+
+  it('aplica el tope del reglamento cuando es menor', () => {
+    const rule = ipaRule({ cap: { value: 150, unit: FineUnit.Percent } });
+    const breakdown = assessed(
+      calculateFine(rule, facts({ precedents: [precedent()] })),
+    );
+    expect(breakdown.appliedCap).toBe(FineCapKind.Regulation);
+    expect(breakdown.amount).toBe(525_000);
+  });
+
+  it('nunca supera el saldo del tope de diez cuotas de multas sucesivas', () => {
+    const breakdown = assessed(
+      calculateFine(
+        ipaRule(),
+        facts({
+          successiveAmounts: [700_000, 700_000, 700_000, 700_000, 700_000],
+        }),
+      ),
+    );
+    expect(breakdown.appliedCap).toBe(FineCapKind.LegalSuccessive);
+    expect(breakdown.amount).toBe(0);
+  });
+
+  it('verifica el tope legal también con base en valor fijo', () => {
+    const rule = ipaRule({
+      base: FineBase.FixedAmount,
+      steps: [{ fromOccurrence: 1, value: 900_000, unit: FineUnit.Pesos }],
+      recidivism: null,
+    });
+    const breakdown = assessed(calculateFine(rule, facts()));
+    expect(breakdown.amount).toBe(700_000);
+    expect(breakdown.appliedCap).toBe(FineCapKind.LegalPerFine);
+  });
+
+  it('redondea según la regla', () => {
+    const rule = ipaRule({
+      steps: [{ fromOccurrence: 1, value: 33, unit: FineUnit.Percent }],
+      recidivism: null,
+      rounding: { mode: RoundingMode.Up, multiple: 1000 },
+    });
+    const breakdown = assessed(
+      calculateFine(rule, facts({ monthlyFee: 345_678 })),
+    );
+    expect(breakdown.adjustedAmount).toBeCloseTo(114_073.74);
+    expect(breakdown.amount).toBe(115_000);
+  });
+
+  it('no tasa sin la cuota de la unidad', () => {
+    expect(calculateFine(ipaRule(), facts({ monthlyFee: null }))).toEqual({
+      kind: 'BLOCKED',
+      missing: [MISSING_MONTHLY_FEE],
+    });
+  });
+
+  it('no tasa una escala por reincidencia sin ventana', () => {
+    expect(calculateFine(ipaRule({ recidivism: null }), facts()).kind).toBe(
+      'BLOCKED',
+    );
+  });
+
+  it('no tasa con agravantes que la regla no tiene', () => {
+    expect(
+      calculateFine(noiseRule, { ...pscFacts, modifierKeys: ['inventado'] })
+        .kind,
+    ).toBe('BLOCKED');
+  });
+
+  it('una sanción no pecuniaria no se tasa en dinero', () => {
+    const rule = ipaRule({
+      sanctionKind: FineSanctionKind.NonPecuniary,
+      nonPecuniaryMeasure: 'Publicación en cartelera',
+      base: null,
+      steps: [],
+      recidivism: null,
+      origin: FineRuleOrigin.Administrator,
+    });
+    expect(calculateFine(rule, facts())).toEqual({
+      kind: 'NON_PECUNIARY',
+      ruleKey: 'ipa',
+      measure: 'Publicación en cartelera',
+    });
+  });
+});
+
+describe('monthsBefore y roundAmount', () => {
+  it('resta meses calendario ajustando el fin de mes', () => {
+    expect(monthsBefore('2027-03-31', 1)).toBe('2027-02-28');
+    expect(monthsBefore('2027-01-20', 24)).toBe('2025-01-20');
+  });
+
+  it('redondea sin errores de coma flotante', () => {
+    expect(
+      roundAmount(0.1 + 0.2, { mode: RoundingMode.Nearest, multiple: 1 }),
+    ).toBe(0);
+    expect(
+      roundAmount(699_999.995, { mode: RoundingMode.Nearest, multiple: 1 }),
+    ).toBe(700_000);
+    expect(
+      roundAmount(114_001, { mode: RoundingMode.Down, multiple: 1000 }),
+    ).toBe(114_000);
+  });
+});

@@ -15,6 +15,7 @@ import { PropertiesModule } from './modules/properties/properties.module';
 import { CensusModule } from './modules/census/census.module';
 import { CouncilModule } from './modules/council/council.module';
 import { DefenseAnalysisModule } from './modules/defense-analysis/defense-analysis.module';
+import { FineAssessmentModule } from './modules/fine-assessment/fine-assessment.module';
 import { TenantWorkspaceModule } from './modules/tenant-workspace/tenant-workspace.module';
 import { TenantEmailBrandResolver } from './modules/tenants/tenant-email-brand';
 import { TenantsModule } from './modules/tenants/tenants.module';
@@ -52,6 +53,7 @@ import { StorageDevModule, StorageModule } from './shared/storage';
     CouncilModule,
     AiContextModule,
     DefenseAnalysisModule,
+    FineAssessmentModule,
     MembersModule,
     ProxyAuthorizationsModule,
     AdminAuthorizationModule,

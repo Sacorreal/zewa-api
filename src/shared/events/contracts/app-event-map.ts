@@ -90,6 +90,18 @@ export interface AppEventMap {
     analysisId: string;
     tenantId: string;
   };
+
+  /** Propuesta de tabla de tasación reservada (`RUNNING`). */
+  'fine-schedule-proposal.requested': {
+    proposalId: string;
+    tenantId: string;
+  };
+
+  /** Clasificación PSC reservada (`RUNNING`). */
+  'fine-classification.requested': {
+    classificationId: string;
+    tenantId: string;
+  };
 }
 
 export type AppEventName = keyof AppEventMap;

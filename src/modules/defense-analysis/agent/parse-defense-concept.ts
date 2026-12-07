@@ -1,4 +1,10 @@
-import { LlmInvalidOutputError } from '../../../shared/ai';
+import {
+  citationOf,
+  list,
+  oneOf,
+  record,
+  text,
+} from '../../ai-context/agent-kit/structured-output';
 import {
   type CriterionAssessment,
   CriterionVerdict,
@@ -8,46 +14,7 @@ import {
   EVIDENCE_CRITERIA,
   type EvidenceAssessment,
   MODEL_ISSUE_KINDS,
-  type NormativeCitation,
 } from './defense-concept';
-
-type Json = Record<string, unknown>;
-
-const fail = (path: string): never => {
-  throw new LlmInvalidOutputError(`campo inválido: ${path}`);
-};
-
-const record = (value: unknown, path: string): Json =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Json)
-    : fail(path);
-
-const text = (value: unknown, path: string): string =>
-  typeof value === 'string' && value.trim() ? value.trim() : fail(path);
-
-const optionalText = (value: unknown, path: string): string | null => {
-  if (value === null || value === undefined) return null;
-  if (typeof value !== 'string') return fail(path);
-  return value.trim() || null;
-};
-
-const oneOf = <T extends string>(
-  allowed: readonly T[],
-  value: unknown,
-  path: string,
-): T =>
-  typeof value === 'string' && (allowed as readonly string[]).includes(value)
-    ? (value as T)
-    : fail(path);
-
-const list = <T>(
-  value: unknown,
-  path: string,
-  item: (entry: unknown, path: string) => T,
-): T[] =>
-  Array.isArray(value)
-    ? value.map((entry, index) => item(entry, `${path}[${index}]`))
-    : fail(path);
 
 const criterionOf = (value: unknown, path: string): CriterionAssessment => {
   const json = record(value, path);
@@ -72,17 +39,6 @@ const assessmentOf = (value: unknown, path: string): EvidenceAssessment => {
         criterionOf(criteria[key], `${path}.criteria.${key}`),
       ]),
     ) as EvidenceAssessment['criteria'],
-  };
-};
-
-const citationOf = (value: unknown, path: string): NormativeCitation => {
-  const json = record(value, path);
-  return {
-    documentLabel: text(json.documentLabel, `${path}.documentLabel`),
-    article: optionalText(json.article, `${path}.article`),
-    numeral: optionalText(json.numeral, `${path}.numeral`),
-    page: optionalText(json.page, `${path}.page`),
-    excerpt: text(json.excerpt, `${path}.excerpt`),
   };
 };
 

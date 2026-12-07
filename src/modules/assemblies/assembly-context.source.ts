@@ -2,7 +2,10 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { StorageService } from '../../shared/storage';
-import type { ContextDocumentRef } from '../ai-context/agent-context/agent-context.types';
+import {
+  type ContextDocumentRef,
+  fingerprintOf,
+} from '../ai-context/agent-context/agent-context.types';
 import { ProcessContextSource } from '../ai-context/agent-context/process-context-source';
 import { ProcessContextRegistry } from '../ai-context/agent-context/process-context.registry';
 import { AssembliesQueryService } from './assemblies-query.service';
@@ -74,6 +77,7 @@ export class AssemblyContextSource
       fileName: document.fileName,
       contentType: document.contentType,
       sizeBytes: document.sizeBytes,
+      fingerprint: fingerprintOf(document.storageKey),
       read: () => this.storage.read(tenantId, document.storageKey),
     }));
   }

@@ -6,20 +6,14 @@ import {
   type EvidenceCriterion,
 } from './defense-concept';
 import {
-  type DefenseSource,
-  DefenseSourceRole,
-  isNormative,
-} from './defense-sources';
+  deliveredSources,
+  discardedCitationNotice,
+  type VerifiedCitation,
+  verifyCitations,
+} from '../../ai-context/agent-kit/labeled-sources';
+import { type DefenseSource, DefenseSourceRole } from './defense-sources';
 
-export interface VerifiedCitation {
-  documentLabel: string;
-  documentId: string;
-  documentName: string;
-  article: string | null;
-  numeral: string | null;
-  page: string | null;
-  excerpt: string;
-}
+export type { VerifiedCitation };
 
 export interface VerifiedEvidenceAssessment {
   evidenceLabel: string;
@@ -43,13 +37,6 @@ export interface VerifiedConcept {
 const INCONCLUSIVE_HEADER =
   'Concepto: NO es posible emitir una recomendación definitiva. Se identificaron situaciones que deben subsanarse o revisarse por el Consejo de Administración antes de decidir (ver observaciones del análisis).';
 
-const delivered = (sources: readonly DefenseSource[]) =>
-  new Map(
-    sources
-      .filter((source) => source.omission === null)
-      .map((source) => [source.label, source]),
-  );
-
 /**
  * Reglas que no se dejan al criterio del modelo:
  * - Solo valen las citas a documentos normativos que recibió (no inventar fuentes).
@@ -62,26 +49,17 @@ export function verifyConcept(
   concept: DefenseConcept,
   sources: readonly DefenseSource[],
 ): VerifiedConcept {
-  const available = delivered(sources);
-  const issues = [...concept.issues];
+  const available = deliveredSources(sources);
   const adjustments: string[] = [];
 
-  const citations: VerifiedCitation[] = [];
-  for (const citation of concept.citations) {
-    const source = available.get(citation.documentLabel);
-    if (!source || !isNormative(source)) {
-      issues.push({
-        kind: 'UNVERIFIED_CITATION',
-        description: `Se descartó una cita a «${citation.documentLabel}», que no corresponde a un documento normativo consultado.`,
-      });
-      continue;
-    }
-    citations.push({
-      ...citation,
-      documentId: source.documentId,
-      documentName: source.name,
-    });
-  }
+  const { citations, discarded } = verifyCitations(concept.citations, sources);
+  const issues: DefenseIssue[] = [
+    ...concept.issues,
+    ...discarded.map((label) => ({
+      kind: 'UNVERIFIED_CITATION' as const,
+      description: discardedCitationNotice(label),
+    })),
+  ];
 
   const evidenceAssessments: VerifiedEvidenceAssessment[] = [];
   for (const assessment of concept.evidenceAssessments) {

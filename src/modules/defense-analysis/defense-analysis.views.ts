@@ -1,3 +1,4 @@
+import { STALE_RUN_MS } from '../ai-context/agent-kit/agent-run';
 import type { DefenseOutcome } from './agent/defense-concept';
 import type { DefenseSource } from './agent/defense-sources';
 import {
@@ -15,7 +16,7 @@ import type {
  * Un análisis que sigue `RUNNING` pasado este tiempo quedó huérfano (p. ej.
  * reinicio del servidor): se muestra y se trata como fallido.
  */
-export const STALE_ANALYSIS_MS = 30 * 60 * 1000;
+export const STALE_ANALYSIS_MS = STALE_RUN_MS;
 export const STALE_ANALYSIS_REASON =
   'El análisis se interrumpió antes de terminar. Puedes solicitarlo de nuevo.';
 

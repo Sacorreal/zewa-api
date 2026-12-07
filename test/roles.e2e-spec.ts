@@ -577,9 +577,9 @@ describe('Roles y responsabilidades por conjunto (e2e)', () => {
     });
 
     it('un poder vencido no autoriza la representación', async () => {
-      const [owner] = (await dataSource.query(
+      const [owner] = await dataSource.query<{ id: string }[]>(
         `SELECT o.id FROM property_occupants o JOIN memberships m ON m.id = o.membership_id JOIN users u ON u.id = m.user_id WHERE u.email = 'pedro@pinos.test'`,
-      )) as { id: string }[];
+      );
       const { body } = await http()
         .post(`${API}/tenant/proxy-authorizations`)
         .set(bearer(pinos))
@@ -615,9 +615,11 @@ describe('Roles y responsabilidades por conjunto (e2e)', () => {
     });
 
     it('aceptar el consejo otorga el rol y termina con su periodo', async () => {
-      const [owner] = (await dataSource.query(
+      const [owner] = await dataSource.query<
+        { id: string; membershipId: string }[]
+      >(
         `SELECT o.id, o.membership_id AS "membershipId" FROM property_occupants o JOIN memberships m ON m.id = o.membership_id JOIN users u ON u.id = m.user_id WHERE u.email = 'pedro@pinos.test'`,
-      )) as { id: string; membershipId: string }[];
+      );
       const sent = email.sent.length;
       await http()
         .post(`${API}/tenant/council`)

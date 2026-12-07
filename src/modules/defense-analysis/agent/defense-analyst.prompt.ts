@@ -1,12 +1,12 @@
 import type { LlmContentPart } from '../../../shared/ai';
+import {
+  type PromptDocument,
+  promptDocumentHeader,
+} from '../../ai-context/agent-kit/labeled-sources';
 import type { DefenseCaseFile } from '../case-file/defense-case-file';
-import { type DefenseSource, DefenseSourceRole } from './defense-sources';
+import { DefenseSourceRole } from './defense-sources';
 
-/** Documento listo para la petición: su ficha y, si se pudo leer, su contenido. */
-export interface PromptDocument {
-  source: DefenseSource;
-  part: LlmContentPart | null;
-}
+export type { PromptDocument };
 
 export const DEFENSE_ANALYST_SYSTEM_PROMPT = `Eres el analista de descargos de ZEWA, plataforma de gestión de propiedad horizontal en Colombia (Ley 675 de 2001). Analizas los descargos y las pruebas que presentó un propietario vinculado a un proceso sancionatorio por presunto incumplimiento de las condiciones de asistencia o participación en una Asamblea General de Copropietarios, y emites un concepto técnico-documental que apoya la decisión del Consejo de Administración.
 
@@ -68,13 +68,6 @@ function caseSummary(caseFile: DefenseCaseFile): string {
   ].join('\n');
 }
 
-function documentHeader({ source }: PromptDocument): string {
-  const status = source.omission
-    ? `NO DISPONIBLE PARA LECTURA (${source.omission})`
-    : 'contenido a continuación';
-  return `[${source.label}] ${source.name} — archivo: ${source.fileName} — ${status}`;
-}
-
 /** Arma la petición: expediente, marco normativo por capas, pruebas y descargos. */
 export function buildDefenseAnalystContent(
   caseFile: DefenseCaseFile,
@@ -93,7 +86,7 @@ export function buildDefenseAnalystContent(
         : `\n## ${ROLE_TITLES[role]}\n(No hay documentos de este tipo en el expediente.)`,
     });
     for (const document of group) {
-      content.push({ type: 'text', text: documentHeader(document) });
+      content.push({ type: 'text', text: promptDocumentHeader(document) });
       if (document.part) content.push(document.part);
     }
   }
