@@ -7,7 +7,8 @@ import {
   EventBusService,
   EventRegistryService,
 } from '../../../events';
-import { Injectable, Module } from '@nestjs/common';
+import { Global, Injectable, Module } from '@nestjs/common';
+import { StorageService } from '../../../storage';
 import {
   type TenantEmailBrand,
   TenantEmailBrandSource,
@@ -46,6 +47,17 @@ class StubTenantBrands extends TenantEmailBrandSource {
 @Module({ providers: [StubTenantBrands], exports: [StubTenantBrands] })
 class StubTenantBrandsModule {}
 
+const readStored = jest.fn((tenantId: string, key: string) =>
+  Promise.resolve(Buffer.from(`${tenantId}/${key}`)),
+);
+
+@Global()
+@Module({
+  providers: [{ provide: StorageService, useValue: { read: readStored } }],
+  exports: [StorageService],
+})
+class StubStorageModule {}
+
 describe('EmailNotificationListener', () => {
   let moduleRef: TestingModule;
   let eventBus: EventBusService;
@@ -72,6 +84,7 @@ describe('EmailNotificationListener', () => {
           ],
         }),
         EventBusModule,
+        StubStorageModule,
         EmailNotificationsModule.forRoot({
           imports: [StubTenantBrandsModule],
           tenantBrandSource: StubTenantBrands,
@@ -122,6 +135,12 @@ describe('EmailNotificationListener', () => {
         channel: 'email',
         provider: 'EmailNotificationListener',
         handler: 'sendCouncilNotificationEmailRegistered',
+      },
+      {
+        event: 'sanction-notice.requested',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendSanctionNotice',
       },
     ]);
   });
@@ -182,6 +201,41 @@ describe('EmailNotificationListener', () => {
         subject: expect.stringContaining('Conjunto Los Pinos') as string,
         idempotencyKey: 'council-member-removed/member-1',
       }),
+    );
+  });
+
+  it('envía el correo del expediente con sus PDF e informa la entrega', async () => {
+    const delivered = jest.fn();
+    eventBus.subscribe('sanction-notice.delivery-succeeded', delivered);
+
+    await eventBus.emitAndWait('sanction-notice.requested', {
+      notificationId: 'notice-1',
+      tenantId: 'tenant-1',
+      to: { name: 'Ana Gómez', email: 'ana@lospinos.co' },
+      content: {
+        subject: 'Citación a descargos',
+        title: 'Citación a descargos',
+        blocks: [{ kind: 'field', label: 'Expediente', value: 'LP-IPA-1' }],
+      },
+      attachments: [{ storageKey: 'citacion.pdf', fileName: 'Citación.pdf' }],
+      idempotencyKey: 'sanction-notice/notice-1',
+    });
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: '"Conjunto Los Pinos (tenant-1)" <no-reply@zewa.co>',
+        to: ['ana@lospinos.co'],
+        attachments: [
+          {
+            filename: 'Citación.pdf',
+            content: Buffer.from('tenant-1/citacion.pdf'),
+          },
+        ],
+        text: expect.stringContaining('Expediente: LP-IPA-1') as string,
+      }),
+    );
+    expect(delivered).toHaveBeenCalledWith(
+      expect.objectContaining({ notificationId: 'notice-1' }),
     );
   });
 

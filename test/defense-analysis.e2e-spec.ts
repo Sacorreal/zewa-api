@@ -5,11 +5,9 @@ import type { DataSource } from 'typeorm';
 import { bootstrapSuperAdmin } from '../src/cli/superadmin-bootstrap';
 import type { ContextDocumentRef } from '../src/modules/ai-context/agent-context/agent-context.types';
 import { conceptFixture } from '../src/modules/defense-analysis/agent/defense-concept.fixtures';
-import {
-  type DefenseCaseFile,
-  DefenseCaseFileSource,
-} from '../src/modules/defense-analysis/case-file/defense-case-file';
-import { DefenseCaseFileRegistry } from '../src/modules/defense-analysis/case-file/defense-case-file.registry';
+import type { DefenseCaseFile } from '../src/modules/defense-analysis/case-file/defense-case-file';
+import { DefenseStage } from '../src/modules/defense-analysis/defense-stage';
+import { IpaDefenseCaseFileSource } from '../src/modules/ipa-flow/sources/ipa-defense-case-file.source';
 import { SanctionProcessType } from '../src/modules/sanction-processes/entities/sanction-process.entity';
 import { LlmRequestError } from '../src/shared/ai';
 import { PasswordHasher } from '../src/shared/security/password-hasher';
@@ -58,15 +56,12 @@ const evidenceRef = (body: string): ContextDocumentRef => ({
   read: () => Promise.resolve(Buffer.from(body)),
 });
 
-/** Expedientes en memoria, por conjunto y proceso (lo que hará el flujo IPA). */
-class InMemoryCaseFiles extends DefenseCaseFileSource {
-  readonly processType = SanctionProcessType.AssemblyParticipation;
-  readonly files = new Map<string, DefenseCaseFile>();
-
-  load(tenantId: string, processId: string) {
-    return Promise.resolve(this.files.get(`${tenantId}:${processId}`) ?? null);
-  }
-}
+/**
+ * Expedientes en memoria, por conjunto y proceso: reemplazan la fuente real
+ * del flujo IPA para probar el agente sin recorrer el expediente (el flujo
+ * completo se prueba en `ipa-flow.e2e-spec.ts`).
+ */
+const caseFiles = new Map<string, DefenseCaseFile>();
 
 describe('Analista de descargos (e2e)', () => {
   let app: INestApplication<App>;
@@ -74,7 +69,6 @@ describe('Analista de descargos (e2e)', () => {
   let email: InMemoryEmailProvider;
   let storage: InMemoryStorageProvider;
   let llm: FakeLlmProvider;
-  const caseFiles = new InMemoryCaseFiles();
   let rootToken: string;
   const tenants = { pinos: '', robles: '' };
   const tokens = { pinos: '', robles: '' };
@@ -161,9 +155,10 @@ describe('Analista de descargos (e2e)', () => {
   };
 
   const fileCase = (process: { id: string; code: string }) => {
-    caseFiles.files.set(`${tenants.pinos}:${process.id}`, {
+    caseFiles.set(`${tenants.pinos}:${process.id}`, {
       processId: process.id,
       processCode: process.code,
+      stage: DefenseStage.Defense,
       assembly: { id: assemblyId, code: 'ASM-2026-001', heldOn: '2026-03-15' },
       ownerName: 'Ana Gómez',
       unitLocation: 'Torre 3 - Apartamento 101',
@@ -207,7 +202,11 @@ describe('Analista de descargos (e2e)', () => {
 
   beforeAll(async () => {
     ({ app, dataSource, email, storage, llm } = await createTestApp());
-    app.get(DefenseCaseFileRegistry).register(caseFiles);
+    jest
+      .spyOn(app.get(IpaDefenseCaseFileSource), 'load')
+      .mockImplementation((tenantId, processId) =>
+        Promise.resolve(caseFiles.get(`${tenantId}:${processId}`) ?? null),
+      );
     await bootstrapSuperAdmin(ROOT, dataSource, new PasswordHasher());
     const { body } = await http()
       .post(`${API}/auth/login`)
@@ -220,6 +219,11 @@ describe('Analista de descargos (e2e)', () => {
     ({ tenantId: tenants.robles, token: tokens.robles } =
       await createActiveClient(ROBLES));
     assemblyId = await createAssemblyWithConvocation();
+    // Por defecto la asistencia IA es del Consejo: aquí se le da al
+    // administrador para probar el agente con una sola sesión.
+    await dataSource.query(
+      `INSERT INTO "role_capabilities" ("role_code", "capability_id") SELECT 'ADMINISTRADOR', "id" FROM "capabilities" WHERE "key" = 'defense-analysis.manage' ON CONFLICT DO NOTHING`,
+    );
   });
 
   beforeEach(() => {
@@ -246,7 +250,7 @@ describe('Analista de descargos (e2e)', () => {
     expect(body.message).toContain('aún no tiene descargos');
   });
 
-  it('analiza con el contexto de la asamblea del proceso y registra la decisión', async () => {
+  it('analiza con el contexto de la asamblea del proceso y conserva las ediciones del concepto', async () => {
     const process = await createProcess(
       SanctionProcessType.AssemblyParticipation,
     );
@@ -287,28 +291,6 @@ describe('Analista de descargos (e2e)', () => {
       currentComment: edited,
       revisions: [expect.objectContaining({ comment: edited })],
     });
-
-    const { body: decision } = await http()
-      .post(`${base(process.id)}/defense-decision`)
-      .set(bearer(tokens.pinos))
-      .send({ analysisId: analysis.id, decision: 'NOT_IMPOSE' })
-      .expect(201);
-    expect(decision).toMatchObject({
-      decision: 'NOT_IMPOSE',
-      finalComment: edited,
-    });
-
-    await http()
-      .post(`${base(process.id)}/defense-decision`)
-      .set(bearer(tokens.pinos))
-      .send({ analysisId: analysis.id, decision: 'IMPOSE' })
-      .expect(409);
-    await http()
-      .post(`${base(process.id)}/defense-analyses/${analysis.id}/revisions`)
-      .set(bearer(tokens.pinos))
-      .send({ comment: 'Otro texto' })
-      .expect(409);
-    await startAnalysis(process.id).expect(409);
   });
 
   it('un fallo del proveedor queda registrado y permite reintentar', async () => {
@@ -321,12 +303,6 @@ describe('Analista de descargos (e2e)', () => {
     const failed = await analyze(process.id);
     expect(failed.status).toBe('FAILED');
     expect(failed.failureReason).toContain('529 Overloaded');
-
-    await http()
-      .post(`${base(process.id)}/defense-decision`)
-      .set(bearer(tokens.pinos))
-      .send({ analysisId: failed.id, decision: 'IMPOSE' })
-      .expect(409);
 
     llm.respondWith(conceptFixture());
     expect((await analyze(process.id)).status).toBe('COMPLETED');

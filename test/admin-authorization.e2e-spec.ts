@@ -3,6 +3,10 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import type { DataSource } from 'typeorm';
 import { bootstrapSuperAdmin } from '../src/cli/superadmin-bootstrap';
+import {
+  ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+  SANCTION_FLOW_ROLE_GRANTS,
+} from '../src/migrations/1797500000000-SanctionFlow';
 import { AuditAction } from '../src/modules/audit/audit-action';
 import { AuditLog } from '../src/modules/audit/entities/audit-log.entity';
 import { PasswordHasher } from '../src/shared/security/password-hasher';
@@ -98,10 +102,15 @@ describe('Catálogo global de roles y capacidades (e2e)', () => {
     expect(roles).toHaveLength(10);
     const admin = roles.find(({ code }) => code === 'ADMINISTRADOR')!;
     expect(admin.activeAssignments).toBe(1);
+    // El administrador tiene todas las de sistema salvo las del Consejo y el contador.
     expect(admin.capabilityCount).toBe(
-      (await capabilities()).filter(({ isSystem }) => isSystem).length,
+      (await capabilities()).filter(({ isSystem }) => isSystem).length -
+        ADMINISTRATOR_EXCLUDED_CAPABILITIES.length,
     );
     expect(roles.find(({ code }) => code === 'CONTADOR')!.capabilityCount).toBe(
+      SANCTION_FLOW_ROLE_GRANTS.CONTADOR.length,
+    );
+    expect(roles.find(({ code }) => code === 'OPERADOR')!.capabilityCount).toBe(
       0,
     );
   });

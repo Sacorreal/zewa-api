@@ -1,3 +1,5 @@
+import type { EmailBlock } from '../../notifications/email/templates/email-layout';
+
 /**
  * Catálogo tipado de eventos de dominio de ZEWA.
  * Cada clave es el nombre del evento y su valor, el payload que lo acompaña.
@@ -81,6 +83,47 @@ export interface AppEventMap {
     tenantId: string;
     email: string;
     registeredAt: Date;
+  };
+
+  // ⚖️ PROCESOS SANCIONATORIOS
+  // Correos a nombre del conjunto; el contenido ya viene resuelto por el
+  // módulo de plantillas del expediente (nunca con variables vacías).
+
+  'sanction-notice.requested': {
+    /** Registro de la entrega; `null` en avisos que no se rastrean. */
+    notificationId: string | null;
+    tenantId: string;
+    to: { name: string; email: string };
+    content: {
+      subject: string;
+      title: string;
+      blocks: EmailBlock[];
+    };
+    /** PDF del expediente que se adjuntan (se leen del storage del conjunto). */
+    attachments: { storageKey: string; fileName: string }[];
+    idempotencyKey: string;
+  };
+
+  'sanction-notice.delivery-succeeded': {
+    notificationId: string;
+    occurredAt: Date;
+  };
+
+  'sanction-notice.delivery-failed': {
+    notificationId: string;
+    reason: string;
+    occurredAt: Date;
+  };
+
+  /**
+   * Un acto del expediente quedó notificado (primera entrega a un destinatario
+   * principal o notificación física). El flujo de su tipo avanza el estado.
+   */
+  'sanction-document.notified': {
+    tenantId: string;
+    processId: string;
+    documentId: string;
+    notifiedOn: string;
   };
 
   // 🤖 AGENTES DE IA

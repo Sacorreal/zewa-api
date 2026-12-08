@@ -3,6 +3,7 @@ import { EmailProvider } from './contracts/email-provider';
 import type { EmailSender, RenderedEmail } from './contracts/email-template';
 import { withDisplayName } from './email-address';
 import type {
+  EmailAttachment,
   EmailDeliveryResult,
   EmailOptions,
 } from './contracts/email.types';
@@ -10,6 +11,7 @@ import { EMAIL_OPTIONS } from './email.tokens';
 
 export interface SendEmailOptions {
   idempotencyKey?: string;
+  attachments?: EmailAttachment[];
 }
 
 /**
@@ -29,12 +31,13 @@ export class EmailService {
   async send(
     to: string | string[],
     { sender, ...email }: RenderedEmail,
-    { idempotencyKey }: SendEmailOptions = {},
+    { idempotencyKey, attachments }: SendEmailOptions = {},
   ): Promise<EmailDeliveryResult> {
     const result = await this.provider.send({
       ...email,
       ...this.addressing(sender),
       to: [to].flat(),
+      attachments,
       idempotencyKey,
     });
     this.logger.log(

@@ -3,10 +3,9 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
-  IsUUID,
   MaxLength,
 } from 'class-validator';
-import { DefenseDecisionType } from '../entities/defense-decision.entity';
+import { DefenseStage } from '../defense-stage';
 
 export const DEFENSE_TEXT_LIMITS = { comment: 20_000, notes: 5_000 } as const;
 
@@ -17,18 +16,11 @@ export class ReviseDefenseCommentDto {
   comment: string;
 }
 
-export class RecordDefenseDecisionDto {
-  /** Análisis en el que se apoya la decisión. */
-  @IsUUID('all', { message: 'Elige el análisis de descargos.' })
-  analysisId: string;
-
-  @IsEnum(DefenseDecisionType, {
-    message: 'Indica si el Consejo impuso o no la sanción.',
-  })
-  decision: DefenseDecisionType;
-
+export class StartDefenseAnalysisDto {
+  /** Escrito que se analiza; por defecto, los descargos. */
   @IsOptional()
-  @IsString()
-  @MaxLength(DEFENSE_TEXT_LIMITS.notes)
-  notes?: string;
+  @IsEnum(DefenseStage, {
+    message: 'Indica si se analizan los descargos o el recurso.',
+  })
+  stage: DefenseStage = DefenseStage.Defense;
 }

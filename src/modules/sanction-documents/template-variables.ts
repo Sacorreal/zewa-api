@@ -1,0 +1,77 @@
+/**
+ * Catálogo único de las variables de las plantillas del expediente (PDF y
+ * correos). La clave técnica es la del requerimiento; el valor, el nombre con
+ * que aparece en las plantillas.
+ */
+export const TEMPLATE_VARIABLES = {
+  tenantName: 'NOMBRE CONJUNTO',
+  tenantCity: 'CIUDAD',
+  processCode: 'NUMERO DE EXPEDIENTE',
+  unitLocation: 'UBICACION UNIDAD PRIVADA',
+  ownerNames: 'NOMBRE PROPIETARIO',
+  reason: 'MOTIVO',
+  assemblyDate: 'FECHA ASAMBLEA',
+  sanctionAmount: 'VALOR SANCION',
+  sanctionEquivalence: 'EQUIVALENCIA SANCION',
+  sanctionBasis: 'FUNDAMENTO TASACION',
+  defenseTermDays: 'DIAS PARA PRESENTAR DESCARGOS',
+  appealTermDays: 'DIAS IMPUGNACION RESOLUCION ANTE EL CONSEJO',
+  councilResponseDays: 'DIAS RESPUESTA CONSEJO',
+  judicialMarginDays: 'DIAS MARGEN ANTES DEL VENCIMIENTO JUDICIAL',
+  issuedOn: 'FECHA DOCUMENTO',
+  summonsNotifiedOn: 'FECHA NOTIFICACION CITACION',
+  defenseDeadline: 'FECHA LIMITE DESCARGOS',
+  resolutionIssuedOn: 'FECHA RESOLUCION',
+  appealDeadline: 'FECHA LIMITE REPOSICION',
+  judicialDeadline: 'FECHA VENCIMIENTO IMPUGNACION JUDICIAL',
+  accountingChargeOn: 'FECHA CARGUE CONTABILIDAD',
+  appealFiledOn: 'FECHA RECURSO',
+  resolutionNumber: 'NUMERO RESOLUCION',
+  defenseFormUrl: 'ENLACE FORMULARIO DESCARGOS',
+  appealFormUrl: 'ENLACE FORMULARIO REPOSICION',
+  caseStatusUrl: 'ENLACE CONSULTA EXPEDIENTE',
+  recipientName: 'NOMBRE DESTINATARIO',
+  defenseStatement: 'TEXTO DESCARGOS',
+  appealStatement: 'TEXTO RECURSO',
+  councilConcept: 'CONCEPTO CONSEJO',
+  councilMinutesNumber: 'NUMERO ACTA CONSEJO',
+  councilSessionDate: 'FECHA SESION CONSEJO',
+  appealOutcome: 'TRAMITE DE RECURSOS',
+  accountingVoucher: 'NUMERO SOPORTE CONTABLE',
+} as const;
+
+export type TemplateVariable = keyof typeof TEMPLATE_VARIABLES;
+
+/** Valores disponibles; un valor vacío cuenta como faltante. */
+export type TemplateValues = Partial<
+  Record<TemplateVariable, string | null | undefined>
+>;
+
+export type ResolvedVariables<K extends TemplateVariable> = Record<K, string>;
+
+/** Falta al menos una variable: el documento no se genera. */
+export class MissingTemplateVariablesError extends Error {
+  constructor(readonly missing: readonly TemplateVariable[]) {
+    super(
+      `Faltan datos para generar el documento: ${missing
+        .map((key) => `[${TEMPLATE_VARIABLES[key]}]`)
+        .join(', ')}.`,
+    );
+    this.name = 'MissingTemplateVariablesError';
+  }
+}
+
+/**
+ * Resuelve las variables que declara una plantilla. Nunca devuelve un valor
+ * vacío: si falta alguna, lanza `MissingTemplateVariablesError` con todas.
+ */
+export function resolveTemplateVariables<K extends TemplateVariable>(
+  required: readonly K[],
+  values: TemplateValues,
+): ResolvedVariables<K> {
+  const missing = required.filter((key) => !values[key]?.trim());
+  if (missing.length) throw new MissingTemplateVariablesError(missing);
+  return Object.fromEntries(
+    required.map((key) => [key, values[key]!.trim()]),
+  ) as ResolvedVariables<K>;
+}

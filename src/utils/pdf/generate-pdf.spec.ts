@@ -91,6 +91,32 @@ describe('generatePdf', () => {
     expect(pageCount).toBeGreaterThan(1);
   });
 
+  it('escribe el pie en todas las páginas sin agregar páginas', async () => {
+    const rows = Array.from({ length: 120 }, (_, index) => [`Fila ${index}`]);
+    const withoutFooter = await generatePdf({
+      title: 'Con pie',
+      blocks: [{ type: 'table', columns: ['Nombre'], rows }],
+    });
+    const withFooter = await generatePdf(
+      {
+        title: 'Con pie',
+        blocks: [
+          { type: 'fields', items: [{ label: 'EXPEDIENTE No', value: 'X-1' }] },
+          { type: 'table', columns: ['Nombre'], rows },
+        ],
+        footer: 'Firmado electrónicamente',
+      },
+      { compress: false },
+    );
+    const pages = (pdf: Buffer) =>
+      asText(pdf).match(/\/Type \/Page\b/g)?.length ?? 0;
+    expect(pages(withFooter)).toBe(pages(withoutFooter));
+    // pdfkit escribe el texto en hexadecimal y lo parte por el interletrado:
+    // «Fir» (466972) es el inicio de cada pie.
+    const footers = asText(withFooter).match(/<466972>/g)?.length ?? 0;
+    expect(footers).toBe(pages(withFooter));
+  });
+
   it('incluye el título en los metadatos del documento', async () => {
     const pdf = await generatePdf(
       { title: 'Informe mensual', blocks: [] },

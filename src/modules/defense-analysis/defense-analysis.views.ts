@@ -7,7 +7,9 @@ import {
   DefenseAnalysisStatus,
 } from './entities/defense-analysis.entity';
 import type { DefenseAnalysisRevision } from './entities/defense-analysis-revision.entity';
+import type { DefenseStage } from './defense-stage';
 import type {
+  CouncilDecisionStage,
   DefenseDecision,
   DefenseDecisionType,
 } from './entities/defense-decision.entity';
@@ -26,6 +28,7 @@ export const isStale = (analysis: DefenseAnalysis, now = new Date()): boolean =>
 
 export interface DefenseAnalysisSummaryView {
   id: string;
+  stage: DefenseStage;
   status: DefenseAnalysisStatus;
   outcome: DefenseOutcome | null;
   provider: string | null;
@@ -56,10 +59,13 @@ export interface DefenseAnalysisView
 
 export interface DefenseDecisionView {
   id: string;
-  analysisId: string;
+  stage: CouncilDecisionStage;
+  analysisId: string | null;
   decision: DefenseDecisionType;
   notes: string | null;
-  finalComment: string;
+  finalComment: string | null;
+  minutesNumber: string;
+  sessionDate: string;
   decidedById: string;
   decidedAt: Date;
 }
@@ -70,6 +76,7 @@ export function toSummaryView(
   const stale = isStale(analysis);
   return {
     id: analysis.id,
+    stage: analysis.stage,
     status: stale ? DefenseAnalysisStatus.Failed : analysis.status,
     outcome: analysis.outcome,
     provider: analysis.provider,
@@ -120,10 +127,13 @@ export const toDecisionView = (
   decision: DefenseDecision,
 ): DefenseDecisionView => ({
   id: decision.id,
+  stage: decision.stage,
   analysisId: decision.analysisId,
   decision: decision.decision,
   notes: decision.notes,
   finalComment: decision.finalComment,
+  minutesNumber: decision.minutesNumber,
+  sessionDate: decision.sessionDate,
   decidedById: decision.decidedById,
   decidedAt: decision.decidedAt,
 });

@@ -1,0 +1,57 @@
+import { ConflictException, Injectable } from '@nestjs/common';
+import type {
+  SanctionPdfTemplate,
+  SanctionTemplateSet,
+} from '../../sanction-documents/pdf-templates/pdf-template';
+import type { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
+import type { SanctionDocumentKind } from '../entities/sanction-document.entity';
+
+/**
+ * Lo propio de cada tipo de proceso (IPA, PSC) para el motor común del
+ * expediente: hoy, su juego de plantillas. Cada flujo la registra en
+ * `SanctionFlowRegistry` desde su `onModuleInit`.
+ */
+export interface SanctionFlowPolicy {
+  processType: SanctionProcessType;
+  templates: SanctionTemplateSet;
+}
+
+@Injectable()
+export class SanctionFlowRegistry {
+  private readonly policies = new Map<
+    SanctionProcessType,
+    SanctionFlowPolicy
+  >();
+
+  register(policy: SanctionFlowPolicy): void {
+    this.policies.set(policy.processType, policy);
+  }
+
+  has(type: SanctionProcessType): boolean {
+    return this.policies.has(type);
+  }
+
+  /** 409 si el tipo de proceso aún no tiene flujo. */
+  policyOf(type: SanctionProcessType): SanctionFlowPolicy {
+    const policy = this.policies.get(type);
+    if (!policy) {
+      throw new ConflictException(
+        'Este tipo de proceso todavía no tiene un flujo disponible.',
+      );
+    }
+    return policy;
+  }
+
+  templateOf(
+    type: SanctionProcessType,
+    kind: SanctionDocumentKind,
+  ): SanctionPdfTemplate {
+    const template = this.policyOf(type).templates[kind];
+    if (!template) {
+      throw new ConflictException(
+        'Este tipo de proceso no expide ese documento.',
+      );
+    }
+    return template;
+  }
+}

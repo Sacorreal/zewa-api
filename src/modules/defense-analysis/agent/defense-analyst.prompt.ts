@@ -4,6 +4,7 @@ import {
   promptDocumentHeader,
 } from '../../ai-context/agent-kit/labeled-sources';
 import type { DefenseCaseFile } from '../case-file/defense-case-file';
+import { DEFENSE_STAGE_LABELS } from '../defense-stage';
 import { DefenseSourceRole } from './defense-sources';
 
 export type { PromptDocument };
@@ -63,8 +64,9 @@ function caseSummary(caseFile: DefenseCaseFile): string {
     `- Inmueble: ${caseFile.unitLocation}`,
     `- Asamblea: ${caseFile.assembly.code}, celebrada el ${caseFile.assembly.heldOn}`,
     `- Motivo del proceso: ${caseFile.allegation ?? 'sin comentario del administrador'}`,
-    `- Notificación de la citación a descargos: ${formatDate(caseFile.notifiedAt)}`,
-    `- Presentación de los descargos: ${formatDate(caseFile.submittedAt)}`,
+    `- Escrito analizado: ${DEFENSE_STAGE_LABELS[caseFile.stage]}`,
+    `- Notificación del acto que se contesta: ${formatDate(caseFile.notifiedAt)}`,
+    `- Presentación del escrito: ${formatDate(caseFile.submittedAt)}`,
   ].join('\n');
 }
 
@@ -93,7 +95,7 @@ export function buildDefenseAnalystContent(
 
   content.push({
     type: 'text',
-    text: `\n## Escrito de descargos del propietario\n${caseFile.statement}\n\nEmite el concepto con el esquema indicado. Evalúa cada prueba P por separado.`,
+    text: `\n## Escrito de ${DEFENSE_STAGE_LABELS[caseFile.stage]} del propietario\n${caseFile.statement}\n\nEmite el concepto con el esquema indicado. Evalúa cada prueba P por separado.`,
   });
   return content;
 }

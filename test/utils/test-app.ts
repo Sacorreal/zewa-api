@@ -1,6 +1,10 @@
 import { type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
+import {
+  ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+  SANCTION_FLOW_ROLE_GRANTS,
+} from '../../src/migrations/1797500000000-SanctionFlow';
 import { ROLE_SEED } from '../../src/migrations/1797100000000-RolesAndCapabilities';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
@@ -15,6 +19,19 @@ import {
 
 /** Tablas del módulo, en orden seguro para vaciarlas entre suites. */
 const TABLES = [
+  'ipa_batch_items',
+  'ipa_batches',
+  'sanction_judicial_rulings',
+  'sanction_physical_notices',
+  'sanction_notifications',
+  'sanction_documents',
+  'sanction_submissions',
+  'sanction_attachments',
+  'sanction_process_status_changes',
+  'sanction_case_files',
+  'sanction_resolution_sequences',
+  'sanction_schedules',
+  'ipa_fine_settings',
   'assembly_documents',
   'assembly_proxies',
   'assemblies',
@@ -116,6 +133,13 @@ export async function restoreAuthorizationSeed(
     );
   }
   await dataSource.query(
-    `INSERT INTO "role_capabilities" ("role_code", "capability_id") SELECT 'ADMINISTRADOR', "id" FROM "capabilities" WHERE "is_system"`,
+    `INSERT INTO "role_capabilities" ("role_code", "capability_id") SELECT 'ADMINISTRADOR', "id" FROM "capabilities" WHERE "is_system" AND NOT ("key" = ANY($1))`,
+    [ADMINISTRATOR_EXCLUDED_CAPABILITIES],
   );
+  for (const [role, keys] of Object.entries(SANCTION_FLOW_ROLE_GRANTS)) {
+    await dataSource.query(
+      `INSERT INTO "role_capabilities" ("role_code", "capability_id") SELECT $1, "id" FROM "capabilities" WHERE "key" = ANY($2) ON CONFLICT DO NOTHING`,
+      [role, keys],
+    );
+  }
 }

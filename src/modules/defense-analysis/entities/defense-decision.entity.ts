@@ -11,23 +11,27 @@ import { TenantScopedEntity } from '../../../shared/tenancy/tenant-scoped.entity
 import { SanctionProcess } from '../../sanction-processes/entities/sanction-process.entity';
 import { Tenant } from '../../tenants/entities/tenant.entity';
 import { User } from '../../users/entities/user.entity';
+import { CouncilDecisionStage, DefenseDecisionType } from '../defense-stage';
 import { DefenseAnalysis } from './defense-analysis.entity';
 
-export enum DefenseDecisionType {
-  Impose = 'IMPOSE',
-  NotImpose = 'NOT_IMPOSE',
-}
+export { CouncilDecisionStage, DefenseDecisionType };
 
-export const DEFENSE_DECISION_PROCESS_UNIQUE =
-  'UQ_defense_decisions_sanction_process';
+export const DEFENSE_DECISION_STAGE_UNIQUE =
+  'UQ_defense_decisions_process_stage';
+
+export const COUNCIL_MINUTES_MAX_LENGTH = 60;
 
 /**
- * Decisión que adoptó el Consejo de Administración sobre los descargos, la
- * registra el administrador. Una por proceso e inmutable. Guarda el
- * comentario vigente al decidir: es el que se usa para responder.
+ * Decisión del Consejo de Administración en una etapa del proceso: una por
+ * etapa e inmutable. Guarda el concepto final ([CONCEPTO CONSEJO]) y el acta
+ * de la sesión en que se tomó ([NUMERO ACTA CONSEJO], [FECHA SESION CONSEJO]).
  */
 @Entity('defense_decisions')
-@Unique(DEFENSE_DECISION_PROCESS_UNIQUE, ['tenantId', 'sanctionProcessId'])
+@Unique(DEFENSE_DECISION_STAGE_UNIQUE, [
+  'tenantId',
+  'sanctionProcessId',
+  'stage',
+])
 export class DefenseDecision extends TenantScopedEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -49,8 +53,16 @@ export class DefenseDecision extends TenantScopedEntity {
   })
   sanctionProcess?: SanctionProcess;
 
-  @Column({ name: 'analysis_id', type: 'uuid' })
-  analysisId: string;
+  @Column({
+    type: 'enum',
+    enum: CouncilDecisionStage,
+    enumName: 'council_decision_stage',
+  })
+  stage: CouncilDecisionStage;
+
+  /** Análisis del agente en que se apoyó, si se pidió. */
+  @Column({ name: 'analysis_id', type: 'uuid', nullable: true })
+  analysisId: string | null;
 
   @ManyToOne(() => DefenseAnalysis, { onDelete: 'RESTRICT' })
   @JoinColumn({
@@ -69,8 +81,20 @@ export class DefenseDecision extends TenantScopedEntity {
   @Column({ type: 'text', nullable: true })
   notes: string | null;
 
-  @Column({ name: 'final_comment', type: 'text' })
-  finalComment: string;
+  /** [CONCEPTO CONSEJO]; sin descargos no se pide. */
+  @Column({ name: 'final_comment', type: 'text', nullable: true })
+  finalComment: string | null;
+
+  @Column({
+    name: 'minutes_number',
+    type: 'varchar',
+    length: COUNCIL_MINUTES_MAX_LENGTH,
+  })
+  minutesNumber: string;
+
+  /** `AAAA-MM-DD`. */
+  @Column({ name: 'session_date', type: 'date' })
+  sessionDate: string;
 
   @Column({ name: 'decided_by', type: 'uuid' })
   decidedById: string;

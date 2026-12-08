@@ -1,9 +1,5 @@
-import {
-  Column,
-  CreateDateColumn,
-  PrimaryGeneratedColumn,
-  type ValueTransformer,
-} from 'typeorm';
+import { Column, CreateDateColumn, PrimaryGeneratedColumn } from 'typeorm';
+import { bigintTransformer } from '../../../shared/database/transformers';
 import { TenantScopedEntity } from '../../../shared/tenancy/tenant-scoped.entity';
 
 /** `PENDING`: URL de subida entregada; `UPLOADED`: verificado y parte del expediente. */
@@ -16,12 +12,6 @@ export const ASSEMBLY_UPLOAD_LIMITS = {
   fileName: 255,
   contentType: 255,
 } as const;
-
-/** `bigint` llega como texto desde PostgreSQL; las grabaciones superan 2 GB. */
-const bigintTransformer: ValueTransformer = {
-  to: (value: number) => value,
-  from: (value: string) => Number(value),
-};
 
 /**
  * Archivo del expediente de una asamblea que sube directo del navegador al

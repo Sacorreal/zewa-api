@@ -25,7 +25,7 @@ import {
 import { DefenseAnalysisQueryService } from './defense-analysis-query.service';
 import { DefenseAnalysisService } from './defense-analysis.service';
 import {
-  RecordDefenseDecisionDto,
+  StartDefenseAnalysisDto,
   ReviseDefenseCommentDto,
 } from './dto/defense-analysis.dto';
 
@@ -48,12 +48,14 @@ export class DefenseAnalysisController {
   start(
     @CurrentTenant() { tenantId }: TenantContext,
     @Param('processId', ParseUUIDPipe) processId: string,
+    @Body() { stage }: StartDefenseAnalysisDto,
     @CurrentPrincipal() principal: AuthPrincipal,
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.analyses.start(
       tenantId,
       processId,
+      stage,
       auditActorOf(principal, meta),
     );
   }
@@ -95,29 +97,13 @@ export class DefenseAnalysisController {
     );
   }
 
-  /** `null` mientras el Consejo no haya decidido. */
-  @Get('defense-decision')
+  /** Decisiones del Consejo por etapa (las registran las acciones del flujo). */
+  @Get('defense-decisions')
   @RequireCapability(Capability.SanctionsView, Capability.DefenseAnalysisManage)
-  decision(
+  decisions(
     @CurrentTenant() { tenantId }: TenantContext,
     @Param('processId', ParseUUIDPipe) processId: string,
   ) {
-    return this.queries.decision(tenantId, processId);
-  }
-
-  @Post('defense-decision')
-  decide(
-    @CurrentTenant() { tenantId }: TenantContext,
-    @Param('processId', ParseUUIDPipe) processId: string,
-    @Body() dto: RecordDefenseDecisionDto,
-    @CurrentPrincipal() principal: AuthPrincipal,
-    @ReqMeta() meta: RequestMeta,
-  ) {
-    return this.analyses.decide(
-      tenantId,
-      processId,
-      dto,
-      auditActorOf(principal, meta),
-    );
+    return this.queries.decisionsOf(tenantId, processId);
   }
 }

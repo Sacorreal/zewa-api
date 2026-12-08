@@ -13,6 +13,8 @@ export const RATE_LIMITS = {
   /** Solicitudes de enlace de recuperación: cada una puede enviar un correo. */
   passwordResetRequest: { limit: 3, ttl: 15 * ONE_MINUTE_MS },
   passwordReset: { limit: 10, ttl: ONE_MINUTE_MS },
+  /** Consulta y formularios públicos del expediente sancionatorio (enlace sin login). */
+  sanctionCasePublic: { limit: 30, ttl: ONE_MINUTE_MS },
 } as const;
 
 /** Aplica un límite estricto (por IP) al endpoint o controlador decorado. */

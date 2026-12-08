@@ -18,6 +18,7 @@ import type {
 } from '../agent/concept-guards';
 import { DefenseOutcome, type DefenseIssue } from '../agent/defense-concept';
 import type { DefenseSource } from '../agent/defense-sources';
+import { DefenseStage } from '../defense-stage';
 import { DefenseAnalysisRevision } from './defense-analysis-revision.entity';
 
 /** `RUNNING` mientras el agente trabaja; los demás estados son definitivos. */
@@ -44,10 +45,14 @@ export interface DefenseAnalysisFindings {
  */
 @Entity('defense_analyses')
 @Index('IDX_defense_analyses_process', ['tenantId', 'sanctionProcessId'])
-@Index(DEFENSE_ANALYSIS_RUNNING_UNIQUE, ['tenantId', 'sanctionProcessId'], {
-  unique: true,
-  where: `"status" = 'RUNNING'`,
-})
+@Index(
+  DEFENSE_ANALYSIS_RUNNING_UNIQUE,
+  ['tenantId', 'sanctionProcessId', 'stage'],
+  {
+    unique: true,
+    where: `"status" = 'RUNNING'`,
+  },
+)
 export class DefenseAnalysis extends TenantScopedEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -68,6 +73,15 @@ export class DefenseAnalysis extends TenantScopedEntity {
     foreignKeyConstraintName: 'FK_defense_analyses_sanction_process',
   })
   sanctionProcess?: SanctionProcess;
+
+  /** Escrito analizado: descargos o recurso de reposición. */
+  @Column({
+    type: 'enum',
+    enum: DefenseStage,
+    enumName: 'defense_stage',
+    default: DefenseStage.Defense,
+  })
+  stage: DefenseStage;
 
   @Column({
     type: 'enum',

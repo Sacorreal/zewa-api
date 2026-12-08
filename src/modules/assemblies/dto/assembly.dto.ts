@@ -1,17 +1,16 @@
 import { Type } from 'class-transformer';
 import {
-  IsDateString,
   IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
-  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
+import { IsCalendarDate } from '../../../shared/http/validators/is-calendar-date.validator';
 import { Trim } from '../../../shared/http/transforms';
 import {
   ASSEMBLY_DOCUMENT_NAME_MAX_LENGTH,
@@ -21,16 +20,13 @@ import { ASSEMBLY_UPLOAD_LIMITS } from '../entities/assembly-upload.entity';
 import { AssemblyStatus, AssemblyType } from '../entities/assembly.entity';
 
 const SEARCH_MAX_LENGTH = 50;
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-const DATE_MESSAGE = 'La fecha debe tener el formato AAAA-MM-DD.';
 const TYPE_MESSAGE = 'El tipo debe ser ordinaria o extraordinaria.';
 
 export class AssemblyDto {
   @IsIn(Object.values(AssemblyType), { message: TYPE_MESSAGE })
   type: AssemblyType;
 
-  @Matches(DATE_ONLY, { message: DATE_MESSAGE })
-  @IsDateString({ strict: true }, { message: DATE_MESSAGE })
+  @IsCalendarDate()
   heldOn: string;
 }
 

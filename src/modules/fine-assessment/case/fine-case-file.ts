@@ -1,3 +1,4 @@
+import type { EntityManager } from 'typeorm';
 import type { ContextDocumentRef } from '../../ai-context/agent-context/agent-context.types';
 import type { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import type { FinePrecedent } from '../rules/fine-calculator';
@@ -43,7 +44,8 @@ export interface FineCaseFile {
 /**
  * Punto de extensión: cada tipo de proceso registra su fuente en
  * `FineCaseRegistry` desde su módulo (`onModuleInit`). La implementación
- * debe comprobar que el proceso pertenezca a `tenantId`.
+ * debe comprobar que el proceso pertenezca a `tenantId` y leer con `manager`
+ * si se lo pasan (el flujo tasa dentro de la transacción que abre el proceso).
  */
 export abstract class FineCaseSource {
   abstract readonly processType: SanctionProcessType;
@@ -51,5 +53,6 @@ export abstract class FineCaseSource {
   abstract load(
     tenantId: string,
     processId: string,
+    manager?: EntityManager,
   ): Promise<FineCaseFile | null>;
 }

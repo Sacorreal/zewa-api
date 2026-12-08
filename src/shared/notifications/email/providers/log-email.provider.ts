@@ -13,10 +13,18 @@ import type {
 export class LogEmailProvider extends EmailProvider {
   private readonly logger = new Logger(LogEmailProvider.name);
 
-  send({ to, subject, text }: EmailMessage): Promise<EmailDeliveryResult> {
+  send({
+    to,
+    subject,
+    text,
+    attachments = [],
+  }: EmailMessage): Promise<EmailDeliveryResult> {
     const messageId = `log-${randomUUID()}`;
+    const files = attachments.length
+      ? `\nAdjuntos: ${attachments.map(({ filename }) => filename).join(', ')}`
+      : '';
     this.logger.log(
-      `Correo simulado ${messageId} → ${to.join(', ')}\nAsunto: ${subject}\n${text}`,
+      `Correo simulado ${messageId} → ${to.join(', ')}\nAsunto: ${subject}${files}\n${text}`,
     );
     return Promise.resolve({ messageId });
   }

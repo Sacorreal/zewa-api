@@ -6,7 +6,10 @@ import { AuditService } from '../audit/audit.service';
 import { findTenantProperty } from '../properties/find-tenant-property';
 import { Tenant } from '../tenants/entities/tenant.entity';
 import type { CreateSanctionProcessDto } from './dto/sanction-process.dto';
-import { SanctionProcess } from './entities/sanction-process.entity';
+import {
+  SanctionProcess,
+  SanctionProcessStatus,
+} from './entities/sanction-process.entity';
 import {
   formatSanctionProcessCode,
   sanctionYear,
@@ -34,55 +37,66 @@ export class SanctionProcessesService {
     dto: CreateSanctionProcessDto,
     actor: AuditActor,
   ): Promise<SanctionProcessView> {
-    const created = await this.dataSource.transaction(async (manager) => {
-      const tenantCode = await findTenantCode(manager, tenantId);
-      const property = await findTenantProperty(
-        manager,
+    const created = await this.dataSource.transaction((manager) =>
+      this.createWithin(manager, tenantId, dto, actor),
+    );
+    return this.queries.detail(tenantId, created.id);
+  }
+
+  /**
+   * Alta dentro de la transacción de quien la pide (p. ej. la confirmación de
+   * un listado IPA, que abre varios procesos a la vez). `status` permite al
+   * flujo dejar el proceso en su estado inicial.
+   */
+  async createWithin(
+    manager: EntityManager,
+    tenantId: string,
+    dto: CreateSanctionProcessDto,
+    actor: AuditActor,
+    status: SanctionProcessStatus = SanctionProcessStatus.Open,
+  ): Promise<SanctionProcess> {
+    const tenantCode = await findTenantCode(manager, tenantId);
+    const property = await findTenantProperty(
+      manager,
+      tenantId,
+      dto.propertyId,
+    );
+    const year = sanctionYear();
+    const number = await this.numbering.next(manager, tenantId, dto.type, year);
+    const code = formatSanctionProcessCode({
+      tenantCode,
+      type: dto.type,
+      property,
+      year,
+      number,
+    });
+
+    const repository = manager.getRepository(SanctionProcess);
+    const process = await repository.save(
+      repository.create({
         tenantId,
-        dto.propertyId,
-      );
-      const year = sanctionYear();
-      const number = await this.numbering.next(
-        manager,
-        tenantId,
-        dto.type,
-        year,
-      );
-      const code = formatSanctionProcessCode({
-        tenantCode,
         type: dto.type,
-        property,
         year,
         number,
-      });
-
-      const repository = manager.getRepository(SanctionProcess);
-      const process = await repository.save(
-        repository.create({
-          tenantId,
-          type: dto.type,
-          year,
-          number,
-          code,
-          propertyId: property.id,
-          createdById: actor.actorUserId,
-        }),
-      );
-      await this.audit.record(
-        {
-          actorUserId: actor.actorUserId,
-          tenantId,
-          action: AuditAction.SanctionProcessCreated,
-          entityType: AuditEntityType.SanctionProcess,
-          entityId: process.id,
-          newValues: { code, type: dto.type, propertyId: property.id },
-          meta: actor.meta,
-        },
-        manager,
-      );
-      return process;
-    });
-    return this.queries.detail(tenantId, created.id);
+        code,
+        status,
+        propertyId: property.id,
+        createdById: actor.actorUserId,
+      }),
+    );
+    await this.audit.record(
+      {
+        actorUserId: actor.actorUserId,
+        tenantId,
+        action: AuditAction.SanctionProcessCreated,
+        entityType: AuditEntityType.SanctionProcess,
+        entityId: process.id,
+        newValues: { code, type: dto.type, propertyId: property.id, status },
+        meta: actor.meta,
+      },
+      manager,
+    );
+    return process;
   }
 }
 

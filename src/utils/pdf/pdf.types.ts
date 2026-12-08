@@ -18,6 +18,7 @@ export interface PdfParagraphBlock {
   type: 'paragraph';
   text: string;
   align?: PdfTextAlign;
+  bold?: boolean;
 }
 
 export interface PdfListBlock {
@@ -32,6 +33,12 @@ export interface PdfTableBlock {
   rows: string[][];
 }
 
+/** Datos etiquetados («EXPEDIENTE No: …»), con la etiqueta en negrita. */
+export interface PdfFieldsBlock {
+  type: 'fields';
+  items: { label: string; value: string }[];
+}
+
 export interface PdfSpacerBlock {
   type: 'spacer';
   lines?: number;
@@ -42,6 +49,7 @@ export type PdfBlock =
   | PdfParagraphBlock
   | PdfListBlock
   | PdfTableBlock
+  | PdfFieldsBlock
   | PdfSpacerBlock;
 
 export type PdfBlockType = PdfBlock['type'];
@@ -60,6 +68,8 @@ export interface PdfDocumentDefinition {
   metadata?: PdfMetadata;
   pageSize?: PdfPageSize;
   blocks: PdfBlock[];
+  /** Pie de página en todas las páginas (p. ej. la firma electrónica). */
+  footer?: string;
 }
 
 export interface GeneratePdfOptions {

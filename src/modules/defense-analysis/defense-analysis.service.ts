@@ -27,28 +27,21 @@ import type { DefenseCaseFile } from './case-file/defense-case-file';
 import { DefenseCaseFileRegistry } from './case-file/defense-case-file.registry';
 import { DefenseAnalysisQueryService } from './defense-analysis-query.service';
 import {
-  currentCommentOf,
   type DefenseAnalysisView,
-  type DefenseDecisionView,
   STALE_ANALYSIS_MS,
   STALE_ANALYSIS_REASON,
   toAnalysisView,
-  toDecisionView,
 } from './defense-analysis.views';
-import type { RecordDefenseDecisionDto } from './dto/defense-analysis.dto';
+import { DEFENSE_STAGE_LABELS, type DefenseStage } from './defense-stage';
 import { DefenseAnalysisRevision } from './entities/defense-analysis-revision.entity';
 import {
   DEFENSE_ANALYSIS_RUNNING_UNIQUE,
   DefenseAnalysis,
   DefenseAnalysisStatus,
 } from './entities/defense-analysis.entity';
-import {
-  DEFENSE_DECISION_PROCESS_UNIQUE,
-  DefenseDecision,
-} from './entities/defense-decision.entity';
 
 const ALREADY_DECIDED =
-  'Ya se registró la decisión del Consejo sobre estos descargos.';
+  'Ya se registró la decisión del Consejo sobre este escrito.';
 const NOT_COMPLETED =
   'El análisis aún no tiene un concepto terminado (está en curso o falló).';
 const UNEXPECTED_FAILURE = 'Error inesperado al ejecutar el análisis.';
@@ -77,24 +70,26 @@ export class DefenseAnalysisService {
   async start(
     tenantId: string,
     processId: string,
+    stage: DefenseStage,
     actor: AuditActor,
   ): Promise<DefenseAnalysisView> {
     if (!this.llm.provider) {
       throw new ServiceUnavailableException(new LlmUnavailableError().message);
     }
     const process = await this.queries.findProcessOrFail(tenantId, processId);
-    await this.caseFileOf(tenantId, process);
+    await this.caseFileOf(tenantId, process, stage);
 
     const analysis = await this.runningTransaction(async (manager) => {
-      if (await this.queries.hasDecision(tenantId, processId, manager)) {
+      if (await this.queries.hasDecision(tenantId, processId, stage, manager)) {
         throw new ConflictException(ALREADY_DECIDED);
       }
-      await this.failStale(manager, tenantId, processId);
+      await this.failStale(manager, tenantId, processId, stage);
       const repository = manager.getRepository(DefenseAnalysis);
       const created = await repository.save(
         repository.create({
           tenantId,
           sanctionProcessId: processId,
+          stage,
           status: DefenseAnalysisStatus.Running,
           requestedById: actor.actorUserId,
         }),
@@ -103,6 +98,7 @@ export class DefenseAnalysisService {
         action: AuditAction.DefenseAnalysisRequested,
         newValues: {
           sanctionProcessId: processId,
+          stage,
           provider: this.llm.provider,
         },
       });
@@ -129,7 +125,7 @@ export class DefenseAnalysisService {
         tenantId,
         analysis.sanctionProcessId,
       );
-      const caseFile = await this.caseFileOf(tenantId, process);
+      const caseFile = await this.caseFileOf(tenantId, process, analysis.stage);
       result = await this.agent.analyze(tenantId, caseFile);
     } catch (error) {
       this.logger.error(
@@ -160,7 +156,14 @@ export class DefenseAnalysisService {
         processId,
         analysisId,
       );
-      if (await this.queries.hasDecision(tenantId, processId, manager)) {
+      if (
+        await this.queries.hasDecision(
+          tenantId,
+          processId,
+          analysis.stage,
+          manager,
+        )
+      ) {
         throw new ConflictException(
           `${ALREADY_DECIDED} El comentario ya no se edita.`,
         );
@@ -185,61 +188,6 @@ export class DefenseAnalysisService {
     });
   }
 
-  /** Registra la decisión adoptada por el Consejo, con el comentario vigente. */
-  async decide(
-    tenantId: string,
-    processId: string,
-    { analysisId, decision, notes }: RecordDefenseDecisionDto,
-    actor: AuditActor,
-  ): Promise<DefenseDecisionView> {
-    try {
-      return await this.dataSource.transaction(async (manager) => {
-        const analysis = await this.completedAnalysis(
-          manager,
-          tenantId,
-          processId,
-          analysisId,
-        );
-        const revisions = await this.queries.revisionsOf(analysis, manager);
-        const repository = manager.getRepository(DefenseDecision);
-        const saved = await repository.save(
-          repository.create({
-            tenantId,
-            sanctionProcessId: processId,
-            analysisId,
-            decision,
-            notes: notes?.trim() || null,
-            finalComment: currentCommentOf(analysis, revisions)!,
-            decidedById: actor.actorUserId,
-          }),
-        );
-        await this.audit.record(
-          {
-            actorUserId: actor.actorUserId,
-            tenantId,
-            action: AuditAction.DefenseDecisionRecorded,
-            entityType: AuditEntityType.DefenseDecision,
-            entityId: saved.id,
-            newValues: {
-              sanctionProcessId: processId,
-              analysisId,
-              decision,
-              recommendedOutcome: analysis.outcome,
-            },
-            meta: actor.meta,
-          },
-          manager,
-        );
-        return toDecisionView(saved);
-      });
-    } catch (error) {
-      if (isUniqueViolation(error, DEFENSE_DECISION_PROCESS_UNIQUE)) {
-        throw new ConflictException(ALREADY_DECIDED);
-      }
-      throw error;
-    }
-  }
-
   /**
    * Expediente de descargos del proceso. 409 si su tipo aún no admite
    * análisis (no hay fuente registrada) o si no hay descargos presentados.
@@ -247,6 +195,7 @@ export class DefenseAnalysisService {
   private async caseFileOf(
     tenantId: string,
     process: SanctionProcess,
+    stage: DefenseStage,
   ): Promise<DefenseCaseFile> {
     const source = this.caseFiles.find(process.type);
     if (!source) {
@@ -254,10 +203,10 @@ export class DefenseAnalysisService {
         'Este tipo de proceso aún no tiene descargos para analizar.',
       );
     }
-    const caseFile = await source.load(tenantId, process.id);
+    const caseFile = await source.load(tenantId, process.id, stage);
     if (!caseFile) {
       throw new ConflictException(
-        'El propietario aún no ha presentado descargos en este proceso.',
+        `El propietario aún no ha presentado ${DEFENSE_STAGE_LABELS[stage]} en este proceso.`,
       );
     }
     return caseFile;
@@ -286,11 +235,13 @@ export class DefenseAnalysisService {
     manager: EntityManager,
     tenantId: string,
     processId: string,
+    stage: DefenseStage,
   ): Promise<void> {
     await manager.getRepository(DefenseAnalysis).update(
       {
         tenantId,
         sanctionProcessId: processId,
+        stage,
         status: DefenseAnalysisStatus.Running,
         createdAt: LessThan(new Date(Date.now() - STALE_ANALYSIS_MS)),
       },
@@ -348,7 +299,7 @@ export class DefenseAnalysisService {
     } catch (error) {
       if (isUniqueViolation(error, DEFENSE_ANALYSIS_RUNNING_UNIQUE)) {
         throw new ConflictException(
-          'Ya hay un análisis de descargos en curso para este proceso.',
+          'Ya hay un análisis en curso para este escrito.',
         );
       }
       throw error;

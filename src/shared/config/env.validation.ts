@@ -170,6 +170,11 @@ export class EnvironmentVariables {
   @IsPositive()
   COUNCIL_ACCEPTANCE_TTL_HOURS?: number;
 
+  /** Firma los enlaces públicos de los expedientes sancionatorios. */
+  @IsString()
+  @MinLength(MIN_JWT_SECRET_LENGTH)
+  SANCTION_LINK_SECRET: string;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()

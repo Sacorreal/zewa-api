@@ -53,6 +53,7 @@ export class FineProcesses {
   async caseFileOf(
     tenantId: string,
     process: SanctionProcess,
+    manager?: EntityManager,
   ): Promise<FineCaseFile> {
     const source = this.cases.find(process.type);
     if (!source) {
@@ -60,7 +61,7 @@ export class FineProcesses {
         'Este tipo de proceso aún no se puede tasar: su flujo no está disponible.',
       );
     }
-    const caseFile = await source.load(tenantId, process.id);
+    const caseFile = await source.load(tenantId, process.id, manager);
     if (!caseFile) {
       throw new ConflictException(
         'El expediente de este proceso aún no tiene los datos para tasar la multa.',

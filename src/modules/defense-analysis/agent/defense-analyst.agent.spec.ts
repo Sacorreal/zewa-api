@@ -4,6 +4,7 @@ import {
   type ContextDocumentRef,
   ContextLayerScope,
 } from '../../ai-context/agent-context/agent-context.types';
+import { DefenseStage } from '../defense-stage';
 import type { DefenseCaseFile } from '../case-file/defense-case-file';
 import { DefenseAnalystAgent } from './defense-analyst.agent';
 import { DefenseOutcome } from './defense-concept';
@@ -27,6 +28,7 @@ const ref = (
 const caseFile: DefenseCaseFile = {
   processId: 'proceso-1',
   processCode: 'LP-IPA-T3101-2026-1',
+  stage: DefenseStage.Defense,
   assembly: { id: 'asamblea-1', code: 'ASM-2026-001', heldOn: '2026-03-15' },
   ownerName: 'Ana Gómez',
   unitLocation: 'Torre 3 - Apartamento 101',

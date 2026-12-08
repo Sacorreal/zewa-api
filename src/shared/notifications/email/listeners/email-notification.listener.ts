@@ -12,12 +12,14 @@ import type {
 } from '../contracts/email-template';
 import type { EmailOptions } from '../contracts/email.types';
 import { EmailService } from '../email.service';
+import { StorageService } from '../../../storage';
 import { EMAIL_OPTIONS } from '../email.tokens';
 import { councilMemberAppointedTemplate } from '../templates/council-member-appointed.template';
 import { councilMemberRemovedTemplate } from '../templates/council-member-removed.template';
 import { councilNotificationEmailRegisteredTemplate } from '../templates/council-notification-email-registered.template';
 import { invitationCreatedTemplate } from '../templates/invitation-created.template';
 import { passwordResetRequestedTemplate } from '../templates/password-reset-requested.template';
+import { sanctionNoticeTemplate } from '../templates/sanction-notice.template';
 
 interface TenantEmail<E extends AppEventName> {
   tenantId: string;
@@ -39,6 +41,7 @@ export class EmailNotificationListener {
     private readonly email: EmailService,
     private readonly eventBus: EventBusService,
     private readonly tenantBrands: TenantEmailBrandSource,
+    private readonly storage: StorageService,
     @Inject(EMAIL_OPTIONS) options: EmailOptions,
   ) {
     this.templateContext = { appWebUrl: options.appWebUrl };
@@ -133,6 +136,50 @@ export class EmailNotificationListener {
       payload,
       idempotencyKey: `council-notification-email/${payload.tenantId}/${payload.registeredAt.getTime()}`,
     });
+  }
+
+  /**
+   * Correo de un expediente sancionatorio, con sus PDF adjuntos. Si se
+   * rastrea su entrega, informa el resultado por el bus: la primera entrega
+   * a un destinatario principal es la fecha de notificación del acto.
+   */
+  @OnAppEvent('sanction-notice.requested', { channel: 'email' })
+  async sendSanctionNotice(
+    payload: AppEventPayload<'sanction-notice.requested'>,
+  ): Promise<void> {
+    const { notificationId, tenantId } = payload;
+    try {
+      const attachments = await Promise.all(
+        payload.attachments.map(async ({ storageKey, fileName }) => ({
+          filename: fileName,
+          content: await this.storage.read(tenantId, storageKey),
+        })),
+      );
+      const tenant = await this.tenantBrands.brandOf(tenantId);
+      const rendered = sanctionNoticeTemplate(payload, {
+        ...this.templateContext,
+        tenant,
+      });
+      await this.email.send(payload.to.email, rendered, {
+        idempotencyKey: payload.idempotencyKey,
+        attachments,
+      });
+    } catch (error) {
+      if (notificationId) {
+        await this.eventBus.emitAndWait('sanction-notice.delivery-failed', {
+          notificationId,
+          reason: error instanceof Error ? error.message : String(error),
+          occurredAt: new Date(),
+        });
+      }
+      throw error;
+    }
+    if (notificationId) {
+      await this.eventBus.emitAndWait('sanction-notice.delivery-succeeded', {
+        notificationId,
+        occurredAt: new Date(),
+      });
+    }
   }
 
   /** Arma el correo con el nombre y el logo del conjunto, y lo envía a su nombre. */

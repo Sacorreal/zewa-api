@@ -1,6 +1,7 @@
 import type {
   PdfBlock,
   PdfBlockType,
+  PdfFieldsBlock,
   PdfHeadingBlock,
   PdfListBlock,
   PdfParagraphBlock,
@@ -52,7 +53,7 @@ const renderHeading: BlockRenderer<PdfHeadingBlock> = (doc, block) => {
 };
 
 const renderParagraph: BlockRenderer<PdfParagraphBlock> = (doc, block) => {
-  useBodyFont(doc)
+  useBodyFont(doc, block.bold)
     .text(block.text, { align: block.align ?? 'left' })
     .moveDown(PDF_STYLES.blockGap);
 };
@@ -61,6 +62,14 @@ const renderList: BlockRenderer<PdfListBlock> = (doc, block) => {
   useBodyFont(doc)
     .list(block.items, { listType: block.ordered ? 'numbered' : 'bullet' })
     .moveDown(PDF_STYLES.blockGap);
+};
+
+const renderFields: BlockRenderer<PdfFieldsBlock> = (doc, block) => {
+  block.items.forEach(({ label, value }) => {
+    useBodyFont(doc, true).text(`${label}: `, { continued: true });
+    useBodyFont(doc).text(value);
+  });
+  doc.moveDown(PDF_STYLES.blockGap);
 };
 
 const renderSpacer: BlockRenderer<PdfSpacerBlock> = (doc, block) => {
@@ -129,8 +138,36 @@ export const BLOCK_RENDERERS: BlockRendererRegistry = {
   paragraph: renderParagraph,
   list: renderList,
   table: renderTable,
+  fields: renderFields,
   spacer: renderSpacer,
 };
+
+const FOOTER_FONT_SIZE = 8;
+
+/**
+ * Escribe el pie en cada página ya generada. Se escribe dentro del margen
+ * inferior, que se anula mientras tanto para que pdfkit no agregue páginas.
+ */
+export function renderFooter(doc: PdfDoc, footer: string): void {
+  const { start, count } = doc.bufferedPageRange();
+  for (let index = start; index < start + count; index += 1) {
+    doc.switchToPage(index);
+    const { margins } = doc.page;
+    const bottomMargin = margins.bottom;
+    margins.bottom = 0;
+    doc
+      .font(PDF_STYLES.fonts.regular)
+      .fontSize(FOOTER_FONT_SIZE)
+      .fillColor('#667085')
+      .text(footer, margins.left, doc.page.height - bottomMargin / 2, {
+        width: usableWidth(doc),
+        align: 'center',
+        lineBreak: false,
+      })
+      .fillColor('black');
+    margins.bottom = bottomMargin;
+  }
+}
 
 export function renderBlock(doc: PdfDoc, block: PdfBlock): void {
   const renderer = BLOCK_RENDERERS[block.type] as BlockRenderer<PdfBlock>;

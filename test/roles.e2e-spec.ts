@@ -305,6 +305,9 @@ describe('Roles y responsabilidades por conjunto (e2e)', () => {
 
     beforeAll(async () => {
       await activatePerson(CAROLINA.email);
+      // La semilla da capacidades al CONTADOR (flujo IPA): aquí se parte de cero.
+      await setRoleCapabilities('CONTADOR', []);
+      await setRoleCapabilities('OPERADOR', []);
       carolina = await personSession(pinosId);
     });
 

@@ -7,6 +7,7 @@ export const STORAGE_CATEGORIES = [
   'proxy-authorizations',
   'reports',
   'role-contracts',
+  'sanction-processes',
 ] as const;
 
 export type StorageCategory = (typeof STORAGE_CATEGORIES)[number];

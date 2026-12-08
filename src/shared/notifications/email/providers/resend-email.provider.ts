@@ -25,10 +25,11 @@ export class ResendEmailProvider extends EmailProvider {
     html,
     text,
     replyTo,
+    attachments,
     idempotencyKey,
   }: EmailMessage): Promise<EmailDeliveryResult> {
     const { data, error } = await this.client.emails.send(
-      { from, to, subject, html, text, replyTo },
+      { from, to, subject, html, text, replyTo, attachments },
       idempotencyKey ? { idempotencyKey } : undefined,
     );
 

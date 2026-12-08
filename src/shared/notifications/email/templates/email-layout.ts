@@ -21,7 +21,9 @@ const LOGO_HEIGHT_PX = 56;
 /** Bloque del cuerpo de un correo; se renderiza en HTML y en texto plano. */
 export type EmailBlock =
   | { kind: 'paragraph'; text: string }
-  | { kind: 'button'; label: string; url: string };
+  | { kind: 'button'; label: string; url: string }
+  | { kind: 'field'; label: string; value: string }
+  | { kind: 'link'; text: string; url: string };
 
 export const paragraph = (text: string): EmailBlock => ({
   kind: 'paragraph',
@@ -31,6 +33,20 @@ export const paragraph = (text: string): EmailBlock => ({
 export const button = (label: string, url: string): EmailBlock => ({
   kind: 'button',
   label,
+  url,
+});
+
+/** Dato etiquetado: «Expediente: LP-IPA-T3101-2026-1». */
+export const field = (label: string, value: string): EmailBlock => ({
+  kind: 'field',
+  label,
+  value,
+});
+
+/** Texto seguido de un enlace secundario (sin botón). */
+export const link = (text: string, url: string): EmailBlock => ({
+  kind: 'link',
+  text,
   url,
 });
 
@@ -112,14 +128,29 @@ function renderTenantHeader(name: string, logoUrl: string | null): string {
 }
 
 function renderBlockHtml(block: EmailBlock): string {
-  if (block.kind === 'button') {
-    return `<p style="margin:24px 0;"><a href="${escapeHtml(block.url)}" style="display:inline-block;padding:12px 24px;background:${COLORS.petrol};color:#FFFFFF;text-decoration:none;border-radius:6px;font-weight:600;">${escapeHtml(block.label)}</a></p>`;
+  switch (block.kind) {
+    case 'button':
+      return `<p style="margin:24px 0;"><a href="${escapeHtml(block.url)}" style="display:inline-block;padding:12px 24px;background:${COLORS.petrol};color:#FFFFFF;text-decoration:none;border-radius:6px;font-weight:600;">${escapeHtml(block.label)}</a></p>`;
+    case 'field':
+      return `<p style="margin:0 0 8px;line-height:1.6;"><strong>${escapeHtml(block.label)}:</strong> ${escapeHtml(block.value)}</p>`;
+    case 'link':
+      return `<p style="margin:0 0 16px;line-height:1.6;">${escapeHtml(block.text)} <a href="${escapeHtml(block.url)}" style="color:${COLORS.petrol};font-weight:600;">${escapeHtml(block.url)}</a></p>`;
+    case 'paragraph':
+      return `<p style="margin:0 0 16px;line-height:1.6;">${escapeHtml(block.text)}</p>`;
   }
-  return `<p style="margin:0 0 16px;line-height:1.6;">${escapeHtml(block.text)}</p>`;
 }
 
 function renderBlockText(block: EmailBlock): string {
-  return block.kind === 'button' ? `${block.label}: ${block.url}` : block.text;
+  switch (block.kind) {
+    case 'button':
+      return `${block.label}: ${block.url}`;
+    case 'field':
+      return `${block.label}: ${block.value}`;
+    case 'link':
+      return `${block.text} ${block.url}`;
+    case 'paragraph':
+      return block.text;
+  }
 }
 
 function renderHtml(

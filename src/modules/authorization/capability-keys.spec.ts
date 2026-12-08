@@ -3,6 +3,11 @@ import {
   SYSTEM_CAPABILITY_SEED,
 } from '../../migrations/1797100000000-RolesAndCapabilities';
 import { FINE_CAPABILITY_SEED } from '../../migrations/1797300000000-FineAssessment';
+import {
+  ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+  SANCTION_FLOW_CAPABILITY_SEED,
+  SANCTION_FLOW_ROLE_GRANTS,
+} from '../../migrations/1797500000000-SanctionFlow';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import {
   CAPABILITY_DOMAIN_PATTERN,
@@ -15,6 +20,7 @@ import { MANUAL_ROLES, requiresContract } from './role-catalog';
 const ALL_CAPABILITY_SEEDS = [
   ...SYSTEM_CAPABILITY_SEED,
   ...FINE_CAPABILITY_SEED,
+  ...SANCTION_FLOW_CAPABILITY_SEED,
 ];
 
 describe('catálogo de roles y capacidades', () => {
@@ -28,6 +34,18 @@ describe('catálogo de roles y capacidades', () => {
       expect(key).toMatch(CAPABILITY_KEY_PATTERN);
       expect(domain).toMatch(CAPABILITY_DOMAIN_PATTERN);
     }
+  });
+
+  it('el reparto del flujo sancionatorio solo usa capacidades sembradas', () => {
+    const known = new Set<string>(SYSTEM_CAPABILITY_KEYS);
+    const granted = [
+      ...Object.values(SANCTION_FLOW_ROLE_GRANTS).flat(),
+      ...ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+    ];
+    expect(granted.filter((key) => !known.has(key))).toEqual([]);
+    expect(SANCTION_FLOW_ROLE_GRANTS.ADMINISTRADOR).not.toContain(
+      'sanctions.council.decide',
+    );
   });
 
   it('la migración siembra los diez roles del requerimiento', () => {

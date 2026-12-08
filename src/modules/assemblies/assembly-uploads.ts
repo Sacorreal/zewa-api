@@ -4,7 +4,11 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
-import { StorageService } from '../../shared/storage';
+import {
+  arrivedUploadSize,
+  assertDeclaredSize,
+  StorageService,
+} from '../../shared/storage';
 import { countPdfPages, InvalidPdfError } from '../../utils/pdf';
 import type { AuditAction } from '../audit/audit-action';
 import type { AuditActor } from '../audit/audit-actor';
@@ -179,18 +183,9 @@ export class AssemblyUploads {
     upload: AssemblyUpload,
     requirePdf: boolean,
   ): Promise<void> {
-    const stored = await this.storage.stat(upload.tenantId, upload.storageKey);
-    if (!stored) {
-      throw new ConflictException(
-        'El archivo todavía no se ha subido. Vuelve a intentarlo.',
-      );
-    }
+    const storedSize = await arrivedUploadSize(this.storage, upload);
     try {
-      if (stored.size !== upload.sizeBytes) {
-        throw new BadRequestException(
-          'El archivo recibido no coincide con el declarado. Súbelo de nuevo.',
-        );
-      }
+      assertDeclaredSize(upload, storedSize);
       if (requirePdf) await this.assertReadablePdf(upload);
     } catch (error) {
       await this.discard(entity, upload);

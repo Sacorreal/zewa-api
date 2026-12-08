@@ -1,0 +1,203 @@
+import { ConflictException } from '@nestjs/common';
+import { SanctionProcessStatus as S } from './entities/sanction-process.entity';
+
+/** Quién dispara una acción: el sistema o una persona con su rol. */
+export enum TransitionActor {
+  System = 'SYSTEM',
+  Council = 'COUNCIL',
+  Administrator = 'ADMINISTRATOR',
+  Accountant = 'ACCOUNTANT',
+  /** Propietario o apoderado, por los formularios públicos. */
+  Public = 'PUBLIC',
+}
+
+/** Acciones que cambian el estado de un expediente (comunes a IPA y PSC). */
+export enum SanctionProcessAction {
+  SummonsNotified = 'SUMMONS_NOTIFIED',
+  DefenseSubmitted = 'DEFENSE_SUBMITTED',
+  DefenseTermEnded = 'DEFENSE_TERM_ENDED',
+  SanctionImposed = 'SANCTION_IMPOSED',
+  SanctionNotImposed = 'SANCTION_NOT_IMPOSED',
+  NoDefenseResolved = 'NO_DEFENSE_RESOLVED',
+  CouncilTermExpired = 'COUNCIL_TERM_EXPIRED',
+  ResolutionNotified = 'RESOLUTION_NOTIFIED',
+  AppealSubmitted = 'APPEAL_SUBMITTED',
+  AppealTermEnded = 'APPEAL_TERM_ENDED',
+  AppealDismissed = 'APPEAL_DISMISSED',
+  AppealGranted = 'APPEAL_GRANTED',
+  JudicialTermEnded = 'JUDICIAL_TERM_ENDED',
+  JudicialFiled = 'JUDICIAL_FILED',
+  JudicialNotFiled = 'JUDICIAL_NOT_FILED',
+  RulingConfirms = 'RULING_CONFIRMS',
+  RulingAnnuls = 'RULING_ANNULS',
+  ChargeDateReached = 'CHARGE_DATE_REACHED',
+  AccountingCharged = 'ACCOUNTING_CHARGED',
+  PaymentPending = 'PAYMENT_PENDING',
+  PaymentReceived = 'PAYMENT_RECEIVED',
+  /** Solo el SUPERADMIN en desarrollo: cualquier estado. */
+  DevelopmentOverride = 'DEVELOPMENT_OVERRIDE',
+}
+
+type A = SanctionProcessAction;
+const A = SanctionProcessAction;
+
+interface TransitionRule {
+  from: readonly S[];
+  to: S;
+  actor: TransitionActor;
+}
+
+/** Única fuente de qué acción se permite en cada estado y a dónde lleva. */
+export const SANCTION_TRANSITIONS: Readonly<
+  Record<Exclude<A, typeof A.DevelopmentOverride>, TransitionRule>
+> = {
+  [A.SummonsNotified]: {
+    from: [S.PendingNotification],
+    to: S.AwaitingDefense,
+    actor: TransitionActor.System,
+  },
+  [A.DefenseSubmitted]: {
+    from: [S.AwaitingDefense],
+    to: S.DefenseReview,
+    actor: TransitionActor.Public,
+  },
+  [A.DefenseTermEnded]: {
+    from: [S.AwaitingDefense],
+    to: S.AwaitingResolution,
+    actor: TransitionActor.System,
+  },
+  [A.SanctionImposed]: {
+    from: [S.DefenseReview],
+    to: S.ResolutionNotification,
+    actor: TransitionActor.Council,
+  },
+  [A.SanctionNotImposed]: {
+    from: [S.DefenseReview],
+    to: S.Revoked,
+    actor: TransitionActor.Council,
+  },
+  [A.NoDefenseResolved]: {
+    from: [S.AwaitingResolution],
+    to: S.ResolutionNotification,
+    actor: TransitionActor.Council,
+  },
+  [A.CouncilTermExpired]: {
+    from: [S.DefenseReview, S.AwaitingResolution, S.AppealReview],
+    to: S.ExpiredTerms,
+    actor: TransitionActor.System,
+  },
+  [A.ResolutionNotified]: {
+    from: [S.ResolutionNotification],
+    to: S.AppealWindow,
+    actor: TransitionActor.System,
+  },
+  [A.AppealSubmitted]: {
+    from: [S.AppealWindow],
+    to: S.AppealReview,
+    actor: TransitionActor.Public,
+  },
+  [A.AppealTermEnded]: {
+    from: [S.AppealWindow],
+    to: S.JudicialWindow,
+    actor: TransitionActor.System,
+  },
+  [A.AppealDismissed]: {
+    from: [S.AppealReview],
+    to: S.JudicialWindow,
+    actor: TransitionActor.Council,
+  },
+  [A.AppealGranted]: {
+    from: [S.AppealReview],
+    to: S.Revoked,
+    actor: TransitionActor.Council,
+  },
+  [A.JudicialTermEnded]: {
+    from: [S.JudicialWindow],
+    to: S.JudicialInquiry,
+    actor: TransitionActor.System,
+  },
+  [A.JudicialFiled]: {
+    from: [S.JudicialInquiry],
+    to: S.JudicialSuspended,
+    actor: TransitionActor.Council,
+  },
+  [A.JudicialNotFiled]: {
+    from: [S.JudicialInquiry],
+    to: S.Firm,
+    actor: TransitionActor.Council,
+  },
+  [A.RulingConfirms]: {
+    from: [S.JudicialSuspended],
+    to: S.Firm,
+    actor: TransitionActor.Council,
+  },
+  [A.RulingAnnuls]: {
+    from: [S.JudicialSuspended],
+    to: S.Revoked,
+    actor: TransitionActor.Council,
+  },
+  [A.ChargeDateReached]: {
+    from: [S.Firm],
+    to: S.ChargeOrdered,
+    actor: TransitionActor.System,
+  },
+  [A.AccountingCharged]: {
+    from: [S.ChargeOrdered],
+    to: S.Charged,
+    actor: TransitionActor.Administrator,
+  },
+  [A.PaymentPending]: {
+    from: [S.Charged],
+    to: S.PendingPayment,
+    actor: TransitionActor.Accountant,
+  },
+  [A.PaymentReceived]: {
+    from: [S.PendingPayment],
+    to: S.Paid,
+    actor: TransitionActor.Accountant,
+  },
+};
+
+export type FlowAction = keyof typeof SANCTION_TRANSITIONS;
+
+/** Estados terminales: el expediente ya no cambia. */
+export const TERMINAL_STATUSES: readonly S[] = [
+  S.Paid,
+  S.Revoked,
+  S.ExpiredTerms,
+  S.Closed,
+];
+
+/**
+ * Sanción en firme: cuenta como antecedente para la reincidencia. No cuentan
+ * las revocadas, vencidas, suspendidas ni las que siguen en trámite.
+ */
+export const FIRM_STATUSES: readonly S[] = [
+  S.Firm,
+  S.ChargeOrdered,
+  S.Charged,
+  S.PendingPayment,
+  S.Paid,
+];
+
+export const canApply = (action: FlowAction, status: S): boolean =>
+  SANCTION_TRANSITIONS[action].from.includes(status);
+
+/** Estado de destino; 409 si la acción no se permite en el estado actual. */
+export function assertTransition(action: FlowAction, status: S): S {
+  if (!canApply(action, status)) {
+    throw new ConflictException(
+      'Esta acción no está permitida en el estado actual del expediente.',
+    );
+  }
+  return SANCTION_TRANSITIONS[action].to;
+}
+
+/** Acciones de personas disponibles en un estado (para la UI y el cambio masivo). */
+export const availableActions = (status: S): FlowAction[] =>
+  (Object.keys(SANCTION_TRANSITIONS) as FlowAction[]).filter(
+    (action) =>
+      SANCTION_TRANSITIONS[action].actor !== TransitionActor.System &&
+      SANCTION_TRANSITIONS[action].actor !== TransitionActor.Public &&
+      canApply(action, status),
+  );

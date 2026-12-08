@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { renderBlock, renderTitle } from './pdf-block-renderers';
+import { renderBlock, renderFooter, renderTitle } from './pdf-block-renderers';
 import { renderLogo } from './pdf-logo';
 import type {
   GeneratePdfOptions,
@@ -35,6 +35,7 @@ function createDocument(
     size: pageSize,
     margin: PAGE_MARGIN,
     compress: options.compress ?? true,
+    bufferPages: Boolean(definition.footer),
     info: buildInfo(title, metadata),
   });
 }
@@ -56,6 +57,7 @@ export function generatePdf(
       if (definition.logo) renderLogo(doc, definition.logo);
       renderTitle(doc, definition.title);
       definition.blocks.forEach((block) => renderBlock(doc, block));
+      if (definition.footer) renderFooter(doc, definition.footer);
       doc.end();
     } catch (error) {
       reject(error instanceof Error ? error : new Error(String(error)));

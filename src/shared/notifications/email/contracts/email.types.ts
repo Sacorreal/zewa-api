@@ -8,6 +8,12 @@ export function isEmailProviderName(value: string): value is EmailProviderName {
   return (EMAIL_PROVIDER_NAMES as readonly string[]).includes(value);
 }
 
+/** Archivo adjunto (p. ej. el PDF de un acto del expediente). */
+export interface EmailAttachment {
+  filename: string;
+  content: Buffer;
+}
+
 /** Mensaje listo para entregar, independiente del proveedor. */
 export interface EmailMessage {
   from: string;
@@ -16,6 +22,7 @@ export interface EmailMessage {
   html: string;
   text: string;
   replyTo?: string;
+  attachments?: EmailAttachment[];
   /** Evita envíos duplicados si el mismo correo se intenta más de una vez. */
   idempotencyKey?: string;
 }

@@ -17,3 +17,8 @@ export type {
   UploadFileInput,
   UploadTarget,
 } from './contracts/storage.types';
+export {
+  arrivedUploadSize,
+  assertDeclaredSize,
+  type DeclaredUpload,
+} from './direct-upload';

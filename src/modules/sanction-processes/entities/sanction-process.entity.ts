@@ -21,10 +21,38 @@ export enum SanctionProcessType {
   AssemblyParticipation = 'IPA',
 }
 
-/** Estados generales; los flujos de cada tipo agregarán sus etapas. */
+/**
+ * Estado del expediente. `OPEN`/`CLOSED` son los genéricos de los procesos
+ * sin flujo; los demás son las etapas comunes de los flujos (IPA y PSC). Las
+ * transiciones permitidas están en `sanction-process-transitions.ts`.
+ */
 export enum SanctionProcessStatus {
   Open = 'OPEN',
   Closed = 'CLOSED',
+  /** Citación expedida, a la espera de una entrega efectiva. */
+  PendingNotification = 'PENDING_NOTIFICATION',
+  AwaitingDefense = 'AWAITING_DEFENSE',
+  /** Presentó descargos: decide el Consejo. */
+  DefenseReview = 'DEFENSE_REVIEW',
+  /** No presentó descargos: el Consejo expide la resolución. */
+  AwaitingResolution = 'AWAITING_RESOLUTION',
+  /** Resolución de sanción expedida, a la espera de una entrega efectiva. */
+  ResolutionNotification = 'RESOLUTION_NOTIFICATION',
+  AppealWindow = 'APPEAL_WINDOW',
+  AppealReview = 'APPEAL_REVIEW',
+  /** Vía interna agotada: corre el plazo de impugnación judicial. */
+  JudicialWindow = 'JUDICIAL_WINDOW',
+  /** Venció el plazo judicial: el Consejo informa si hubo impugnación. */
+  JudicialInquiry = 'JUDICIAL_INQUIRY',
+  JudicialSuspended = 'JUDICIAL_SUSPENDED',
+  /** Sanción en firme, a la espera de la fecha de cargue. */
+  Firm = 'FIRM',
+  ChargeOrdered = 'CHARGE_ORDERED',
+  Charged = 'CHARGED',
+  PendingPayment = 'PENDING_PAYMENT',
+  Paid = 'PAID',
+  Revoked = 'REVOKED',
+  ExpiredTerms = 'EXPIRED_TERMS',
 }
 
 export const SANCTION_PROCESS_NUMBER_UNIQUE = 'UQ_sanction_processes_number';

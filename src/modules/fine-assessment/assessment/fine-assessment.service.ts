@@ -160,7 +160,11 @@ export class FineAssessmentService {
     process: SanctionProcess,
     manager?: EntityManager,
   ): Promise<FineAssessmentOutcome> {
-    const caseFile = await this.processes.caseFileOf(tenantId, process);
+    const caseFile = await this.processes.caseFileOf(
+      tenantId,
+      process,
+      manager,
+    );
     const confirmation = await this.classifications.confirmationOf(
       tenantId,
       process.id,
