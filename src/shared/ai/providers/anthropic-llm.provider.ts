@@ -1,11 +1,12 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { type EnvReader, readRequired } from '../../config/env-reader';
 import { LlmProvider } from '../contracts/llm-provider';
-import type {
-  LlmContentPart,
-  LlmOptions,
-  LlmStructuredRequest,
-  LlmStructuredResult,
+import {
+  LLM_API_KEY_VARIABLES,
+  type LlmContentPart,
+  type LlmOptions,
+  type LlmStructuredRequest,
+  type LlmStructuredResult,
 } from '../contracts/llm.types';
 import {
   LlmInvalidOutputError,
@@ -128,7 +129,7 @@ export function createAnthropicLlmProvider(
   options: LlmOptions,
 ): AnthropicLlmProvider {
   const client = new Anthropic({
-    apiKey: readRequired(read, 'ANTHROPIC_API_KEY'),
+    apiKey: readRequired(read, LLM_API_KEY_VARIABLES.anthropic),
     timeout: options.requestTimeoutMs,
   });
   return new AnthropicLlmProvider(

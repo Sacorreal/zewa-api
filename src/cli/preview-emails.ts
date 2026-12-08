@@ -1,7 +1,6 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { resolveEnvFilePath } from '../shared/config/environment';
 import type { TenantEmailBrand } from '../shared/notifications/email/contracts/email-branding';
 import type { RenderedEmail } from '../shared/notifications/email/contracts/email-template';
 import { buildEmailOptions } from '../shared/notifications/email/email.config';
@@ -13,6 +12,7 @@ import { councilMemberRemovedTemplate } from '../shared/notifications/email/temp
 import { councilNotificationEmailRegisteredTemplate } from '../shared/notifications/email/templates/council-notification-email-registered.template';
 import { invitationCreatedTemplate } from '../shared/notifications/email/templates/invitation-created.template';
 import { trimTrailingSlash } from '../utils/url';
+import { loadCliEnvironment } from './cli-environment';
 import { passwordResetRequestedTemplate } from '../shared/notifications/email/templates/password-reset-requested.template';
 
 /**
@@ -60,11 +60,6 @@ function readArgs(): PreviewArgs {
     replyTo: values['reply-to'] ?? 'administracion@lospinos.co',
     sendTo: values.send ?? null,
   };
-}
-
-function loadEnvironment(): void {
-  const envFile = resolveEnvFilePath(process.env.NODE_ENV);
-  if (existsSync(envFile)) process.loadEnvFile(envFile);
 }
 
 function buildPreviews(appWebUrl: string, tenant: TenantEmailBrand): Preview[] {
@@ -196,7 +191,7 @@ async function sendPreviews(previews: Preview[], to: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  loadEnvironment();
+  loadCliEnvironment();
   const args = readArgs();
   const appWebUrl = trimTrailingSlash(
     process.env.ENDPOINT_APP_WEB ?? DEFAULT_APP_WEB_URL,

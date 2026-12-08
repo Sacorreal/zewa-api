@@ -2,6 +2,12 @@ export const LLM_PROVIDER_NAMES = ['anthropic', 'openai'] as const;
 
 export type LlmProviderName = (typeof LLM_PROVIDER_NAMES)[number];
 
+/** Variable de entorno con la clave de API de cada proveedor. */
+export const LLM_API_KEY_VARIABLES: Record<LlmProviderName, string> = {
+  anthropic: 'ANTHROPIC_API_KEY',
+  openai: 'OPENAI_API_KEY',
+};
+
 export function isLlmProviderName(value: string): value is LlmProviderName {
   return (LLM_PROVIDER_NAMES as readonly string[]).includes(value);
 }

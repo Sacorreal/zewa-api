@@ -1,11 +1,12 @@
 import OpenAI from 'openai';
 import { type EnvReader, readRequired } from '../../config/env-reader';
 import { LlmProvider } from '../contracts/llm-provider';
-import type {
-  LlmContentPart,
-  LlmOptions,
-  LlmStructuredRequest,
-  LlmStructuredResult,
+import {
+  LLM_API_KEY_VARIABLES,
+  type LlmContentPart,
+  type LlmOptions,
+  type LlmStructuredRequest,
+  type LlmStructuredResult,
 } from '../contracts/llm.types';
 import {
   LlmInvalidOutputError,
@@ -129,7 +130,7 @@ export function createOpenAiLlmProvider(
     throw new Error('AI_MODEL es obligatoria cuando AI_PROVIDER=openai.');
   }
   const client = new OpenAI({
-    apiKey: readRequired(read, 'OPENAI_API_KEY'),
+    apiKey: readRequired(read, LLM_API_KEY_VARIABLES.openai),
     timeout: options.requestTimeoutMs,
   });
   return new OpenAiLlmProvider(client, options.model);
