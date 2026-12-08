@@ -3,6 +3,7 @@ import { Transform } from 'class-transformer';
 import {
   IsEnum,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -14,6 +15,7 @@ import {
 import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
 import { Trim } from '../../../shared/http/transforms';
 import {
+  MONTHLY_FEE_MAX_DIGITS,
   PROPERTY_CODE_MAX_LENGTH,
   PropertyOccupancy,
 } from '../entities/property.entity';
@@ -35,6 +37,21 @@ const toDecimal = (value: unknown): unknown => {
   if (typeof value !== 'string') return value;
   const cleaned = value.replace('%', '').trim().replace(',', '.');
   return cleaned === '' ? null : Number(cleaned);
+};
+
+/**
+ * Pesos enteros con separador de miles opcional (`$ 350.000`, `350,000` o
+ * `350000` → 350000); vacío → `null`. Cualquier otra forma (p. ej. con
+ * decimales) queda como `NaN` para que la validación la rechace.
+ */
+const PESOS_PATTERN = /^(\d+|\d{1,3}(\.\d{3})+|\d{1,3}(,\d{3})+)$/;
+const toPesos = (value: unknown): unknown => {
+  if (typeof value !== 'string') return value;
+  const cleaned = value.replace('$', '').replace(/\s+/g, '');
+  if (cleaned === '') return null;
+  return PESOS_PATTERN.test(cleaned)
+    ? Number(cleaned.replace(/[.,]/g, ''))
+    : Number.NaN;
 };
 
 const CODE_MESSAGES = {
@@ -81,6 +98,21 @@ const Coefficient = () =>
     Transform(({ value }) => toDecimal(value)),
   );
 
+/** Expensa común mensual en pesos enteros; `null` o vacío la deja sin registrar. */
+const MonthlyFee = () =>
+  applyDecorators(
+    IsOptional(),
+    IsInt({
+      message:
+        'La expensa común debe ser un valor en pesos, sin decimales (p. ej. 350.000).',
+    }),
+    IsPositive({ message: 'La expensa común debe ser mayor que 0.' }),
+    Max(10 ** MONTHLY_FEE_MAX_DIGITS - 1, {
+      message: 'La expensa común es demasiado alta.',
+    }),
+    Transform(({ value }) => toPesos(value)),
+  );
+
 /**
  * Unidad de la estructura del conjunto (fila del CSV del SUPERADMIN). La
  * agrupación es opcional aquí: `UnitLocationCsv` la exige según el esquema.
@@ -94,17 +126,21 @@ export class PropertyUnitDto {
   unit: string;
 }
 
-/** Fila de la carga de coeficientes: la unidad debe existir en la estructura. */
-export class PropertyCoefficientRowDto extends PropertyUnitDto {
-  @Coefficient()
-  coefficient?: number | null;
+/** Fila de la carga de inmuebles: la unidad debe existir en la estructura. */
+export class PropertyMonthlyFeeRowDto extends PropertyUnitDto {
+  @MonthlyFee()
+  monthlyFee?: number | null;
 }
 
-/** El administrador solo completa coeficiente y ocupación; la ubicación no cambia. */
+/** El administrador completa coeficiente, expensa común y ocupación; la ubicación no cambia. */
 export class UpdatePropertyDto {
   /** Sin enviar no cambia; `null` lo borra. */
   @Coefficient()
   coefficient?: number | null;
+
+  /** Sin enviar no cambia; `null` la borra. Acepta número o texto (`$ 350.000`). */
+  @MonthlyFee()
+  monthlyFee?: number | null;
 
   @IsOptional()
   @ToOccupancy()

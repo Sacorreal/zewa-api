@@ -42,10 +42,10 @@ const STRUCTURE_CSV = [
 ].join('\r\n');
 
 const PROPERTIES_CSV = [
-  'torre;apartamento;coeficiente',
-  '1;101;0,5',
-  '1;102;0,75',
-  'torre 2;201;1',
+  'torre;apartamento;expensa_comun',
+  '1;101;$ 350.000',
+  '1;102;350000',
+  'torre 2;201;420.000',
 ].join('\r\n');
 
 const CENSUS_CSV = [
@@ -60,6 +60,7 @@ interface PropertyBody {
   section: string;
   unit: string;
   coefficient: number | null;
+  monthlyFee: number | null;
   occupancy: string | null;
   status: string;
   occupants: { id: string; relation: string; status: string; email: string }[];
@@ -395,8 +396,26 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         })
         .expect(400);
       expect(word.body.message).toBe(
-        'El documento «reglamento.docx» debe ser un PDF.',
+        'El documento «reglamento.docx» debe ser un PDF o un archivo Markdown (.md).',
       );
+    });
+
+    it('acepta documentos Markdown', async () => {
+      const { body } = await http()
+        .post(`${API}/tenant/documents`)
+        .set(bearer(tokens.pinos))
+        .field('name', 'Reglamento')
+        .attach('file', Buffer.from('# Reglamento\n\nArtículo 1.'), {
+          filename: 'reglamento.md',
+          contentType: 'text/markdown',
+        })
+        .expect(201);
+
+      expect(body).toMatchObject({
+        name: 'Reglamento',
+        fileName: 'reglamento.md',
+        contentType: 'text/markdown; charset=utf-8',
+      });
     });
   });
 
@@ -410,13 +429,19 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       expect(response.headers['content-disposition']).toContain(
         'plantilla-inmuebles.csv',
       );
-      expect(response.text).toContain('torre;apartamento;coeficiente');
+      expect(response.text).toContain('torre;apartamento;expensa_comun');
+      expect(response.text).not.toContain('coeficiente');
     });
 
-    it('la estructura crea los inmuebles sin coeficiente y alimenta los selects', async () => {
+    it('la estructura crea los inmuebles sin coeficiente ni expensa común y alimenta los selects', async () => {
       const { items, total } = await listProperties(tokens.pinos);
       expect(total).toBe(3);
-      expect(items.every(({ coefficient }) => coefficient === null)).toBe(true);
+      expect(
+        items.every(
+          ({ coefficient, monthlyFee }) =>
+            coefficient === null && monthlyFee === null,
+        ),
+      ).toBe(true);
 
       const { body } = await http()
         .get(`${API}/tenant/structure`)
@@ -440,7 +465,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       });
     });
 
-    it('la carga masiva completa los coeficientes (idempotente)', async () => {
+    it('la carga masiva completa la expensa común (idempotente)', async () => {
       const first = await importCsv(
         'properties/import',
         tokens.pinos,
@@ -452,7 +477,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
       const second = await importCsv(
         'properties/import',
         tokens.pinos,
-        PROPERTIES_CSV.replace('1;101;0,5', '1;101;0,55'),
+        PROPERTIES_CSV.replace('1;101;$ 350.000', '1;101;380000'),
         'inmuebles.csv',
       ).expect(200);
       expect(second.body).toEqual({ created: 0, updated: 3 });
@@ -464,7 +489,10 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         '1-102',
         'TORRE 2-201',
       ]);
-      expect(items[0]).toMatchObject({ coefficient: 0.55, status: 'PENDING' });
+      expect(items.map(({ monthlyFee }) => monthlyFee)).toEqual([
+        380000, 350000, 420000,
+      ]);
+      expect(items[0]).toMatchObject({ coefficient: null, status: 'PENDING' });
 
       const { body: summary } = await http()
         .get(`${API}/tenant/properties/summary`)
@@ -472,37 +500,37 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         .expect(200);
       expect(summary).toEqual({
         total: 3,
-        coefficientTotal: 2.3,
+        coefficientTotal: 0,
         confirmed: 0,
         pending: 3,
         withoutOwners: 3,
       });
     });
 
-    it('rechaza coeficientes de unidades que no están en la estructura', async () => {
+    it('rechaza expensas de unidades que no están en la estructura', async () => {
       const { body } = await importCsv(
         'properties/import',
         tokens.pinos,
-        'torre;apartamento;coeficiente\n1;101;0,9\n9;901;0,4\n',
+        'torre;apartamento;expensa_comun\n1;101;400000\n9;901;400000\n',
         'inmuebles.csv',
       ).expect(400);
       expect(body.message[1]).toBe(
         'Fila 3, «apartamento»: Torre 9 - Apartamento 901 no está en la estructura del conjunto.',
       );
-      expect((await propertyByUnit('101')).coefficient).toBe(0.55);
+      expect((await propertyByUnit('101')).monthlyFee).toBe(380000);
     });
 
     it('un CSV con errores no guarda nada y devuelve los errores por fila', async () => {
       const { body } = await importCsv(
         'properties/import',
         tokens.pinos,
-        'torre;apartamento;coeficiente\n3;301;0,4\n3;302;-1\n',
+        'torre;apartamento;expensa_comun\n3;301;400000\n3;302;-1\n',
         'inmuebles.csv',
       ).expect(400);
 
       expect(body.message).toEqual([
         'El archivo tiene 1 error; no se guardó ningún registro.',
-        'Fila 3, «coeficiente»: El coeficiente debe ser mayor que 0.',
+        'Fila 3, «expensa_comun»: La expensa común debe ser un valor en pesos, sin decimales (p. ej. 350.000).',
       ]);
       expect((await listProperties(tokens.pinos)).total).toBe(3);
     });
@@ -539,6 +567,34 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         .send({ occupancy: 'OWNER_OCCUPIED' })
         .expect(200);
       expect(kept.body.coefficient).toBe(0.75);
+    });
+
+    it('la expensa común se edita a mano: acepta pesos con separador, null la borra y omitirla la conserva', async () => {
+      const property = await propertyByUnit('102');
+      const patch = (body: object) =>
+        http()
+          .patch(`${API}/tenant/properties/${property.id}`)
+          .set(bearer(tokens.pinos))
+          .send(body);
+
+      const edited = await patch({ monthlyFee: '$ 365.000' }).expect(200);
+      expect(edited.body.monthlyFee).toBe(365000);
+
+      const kept = await patch({ coefficient: '0,75' }).expect(200);
+      expect(kept.body).toMatchObject({
+        coefficient: 0.75,
+        monthlyFee: 365000,
+      });
+
+      const rejected = await patch({ monthlyFee: '365000,50' }).expect(400);
+      expect(rejected.body.message).toContain(
+        'La expensa común debe ser un valor en pesos, sin decimales (p. ej. 350.000).',
+      );
+
+      const cleared = await patch({ monthlyFee: null }).expect(200);
+      expect(cleared.body.monthlyFee).toBeNull();
+
+      await patch({ monthlyFee: 350000 }).expect(200);
     });
 
     it('el administrador no crea, renombra ni retira inmuebles', async () => {

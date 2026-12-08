@@ -12,29 +12,29 @@ import { chunked } from '../../utils/chunked';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
 import type { AuditActor } from '../audit/audit-actor';
 import { AuditService } from '../audit/audit.service';
-import { PropertyCoefficientRowDto } from './dto/property.dto';
+import { PropertyMonthlyFeeRowDto } from './dto/property.dto';
 import { Property } from './entities/property.entity';
 import type { ImportResultView } from './properties.views';
 import { propertyKey } from './property-key';
 import type { UnitLocationCsv } from './unit-location/unit-location-csv';
 import { UnitLocationSchemes } from './unit-location/unit-location-schemes';
 
-const COEFFICIENT_COLUMN: CsvColumn = {
-  key: 'coeficiente',
+const MONTHLY_FEE_COLUMN: CsvColumn = {
+  key: 'expensa_comun',
   required: false,
   description:
-    'Opcional. Coeficiente de copropiedad en porcentaje, con coma o punto decimal (p. ej. 0,4523); vacío conserva el valor actual.',
+    'Opcional. Expensa común mensual en pesos, sin decimales (p. ej. 350000 o 350.000); vacío conserva el valor actual.',
 };
 
 const LOCATION_PURPOSE = 'tal como está en la estructura del conjunto';
 
 const columnsOf = (location: UnitLocationCsv): CsvColumn[] => [
   ...location.columns(LOCATION_PURPOSE),
-  COEFFICIENT_COLUMN,
+  MONTHLY_FEE_COLUMN,
 ];
 
 /**
- * Carga masiva de coeficientes: cada fila debe ser una unidad de la estructura
+ * Carga masiva de la expensa común: cada fila debe ser una unidad de la estructura
  * del conjunto (no se crean inmuebles). Todo o nada, en una transacción.
  */
 @Injectable()
@@ -57,8 +57,8 @@ export class PropertiesImportService {
     const location = await this.schemes.csvOf(tenantId);
     const rows = parseCsv(content, columnsOf(location));
     const validated = validateCsvRows(rows, {
-      dto: PropertyCoefficientRowDto,
-      columns: { ...location.mapping, coefficient: COEFFICIENT_COLUMN.key },
+      dto: PropertyMonthlyFeeRowDto,
+      columns: { ...location.mapping, monthlyFee: MONTHLY_FEE_COLUMN.key },
     });
     const { valid, errors } = location.normalize(validated.valid, {
       unique: true,
@@ -81,11 +81,11 @@ export class PropertiesImportService {
         throw new CsvValidationException(outsideStructure);
       }
 
-      // La celda vacía (o la columna ausente) conserva el coeficiente actual.
-      const updates = valid.flatMap(({ value: { coefficient, ...unit } }) =>
-        coefficient === undefined || coefficient === null
+      // La celda vacía (o la columna ausente) conserva la expensa actual.
+      const updates = valid.flatMap(({ value: { monthlyFee, ...unit } }) =>
+        monthlyFee === undefined || monthlyFee === null
           ? []
-          : [{ ...byKey.get(propertyKey(unit))!, coefficient }],
+          : [{ ...byKey.get(propertyKey(unit))!, monthlyFee }],
       );
       for (const chunk of chunked(updates)) await repository.save(chunk);
 

@@ -34,6 +34,7 @@ interface PropertyRow {
   section: string | null;
   unit: string;
   coefficient: string | null;
+  monthlyFee: string | null;
   occupancy: PropertyOccupancy | null;
   status: PropertyStatus;
   owners: number;
@@ -163,6 +164,7 @@ export class PropertiesQueryService {
       .addSelect('property.section', 'section')
       .addSelect('property.unit', 'unit')
       .addSelect('property.coefficient', 'coefficient')
+      .addSelect('property.monthly_fee', 'monthlyFee')
       .addSelect('property.occupancy', 'occupancy')
       .addSelect(STATUS_SQL, 'status')
       .addSelect(OWNERS_SQL, 'owners')
@@ -175,10 +177,14 @@ function toPropertyView(row: PropertyRow): PropertyView {
     id: row.id,
     section: row.section,
     unit: row.unit,
-    coefficient: row.coefficient === null ? null : Number(row.coefficient),
+    coefficient: toNumber(row.coefficient),
+    monthlyFee: toNumber(row.monthlyFee),
     occupancy: row.occupancy,
     status: row.status,
     owners: Number(row.owners),
     lessees: Number(row.lessees),
   };
 }
+
+const toNumber = (value: string | null): number | null =>
+  value === null ? null : Number(value);

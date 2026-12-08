@@ -16,9 +16,46 @@ export const MAX_DOCUMENTS_TOTAL_BYTES = 50 * 1024 * 1024;
 export const DOCUMENT_UPLOAD_LIMIT_BYTES = MAX_DOCUMENT_BYTES + 1024 * 1024;
 export const DOCUMENT_FIELD = 'file';
 
-export const DOCUMENT_CONTENT_TYPE = 'application/pdf';
 /** Todo PDF empieza con esta firma, sin importar lo que declare el navegador. */
 const PDF_SIGNATURE = Buffer.from('%PDF-');
+const MARKDOWN_EXTENSIONS = ['.md', '.markdown'];
+const NUL_BYTE = 0;
+
+interface DocumentFormat {
+  contentType: string;
+  matches(file: UploadedFileData): boolean;
+}
+
+const hasExtension = (fileName: string, extensions: readonly string[]) =>
+  extensions.some((extension) => fileName.toLowerCase().endsWith(extension));
+
+function isUtf8Text(body: Buffer): boolean {
+  if (body.includes(NUL_BYTE)) return false;
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(body);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Formatos que el agente de IA lee: PDF de forma nativa y Markdown como texto.
+ * El PDF se reconoce por su firma; el Markdown, que no tiene firma, por su
+ * extensión y por ser texto UTF-8 válido.
+ */
+const DOCUMENT_FORMATS: readonly DocumentFormat[] = [
+  {
+    contentType: 'application/pdf',
+    matches: ({ buffer }) =>
+      buffer.subarray(0, PDF_SIGNATURE.length).equals(PDF_SIGNATURE),
+  },
+  {
+    contentType: 'text/markdown; charset=utf-8',
+    matches: ({ originalname, buffer }) =>
+      hasExtension(originalname, MARKDOWN_EXTENSIONS) && isUtf8Text(buffer),
+  },
+];
 
 export interface ValidatedDocumentFile {
   fileName: string;
@@ -39,10 +76,7 @@ export const DocumentUpload = () =>
     }),
   );
 
-const isPdf = (body: Buffer): boolean =>
-  body.subarray(0, PDF_SIGNATURE.length).equals(PDF_SIGNATURE);
-
-/** Solo PDF: el agente de IA los lee de forma nativa. Se validan firma, tamaño y que no esté vacío. */
+/** PDF o Markdown (ver `DOCUMENT_FORMATS`). Se validan formato, tamaño y que no esté vacío. */
 export function validateDocumentFile(
   file: UploadedFileData,
 ): ValidatedDocumentFile {
@@ -56,15 +90,16 @@ export function validateDocumentFile(
       `El documento «${file.originalname}» supera 20 MB.`,
     );
   }
-  if (!isPdf(file.buffer)) {
+  const format = DOCUMENT_FORMATS.find((candidate) => candidate.matches(file));
+  if (!format) {
     throw new BadRequestException(
-      `El documento «${file.originalname}» debe ser un PDF.`,
+      `El documento «${file.originalname}» debe ser un PDF o un archivo Markdown (.md).`,
     );
   }
   return {
     fileName: file.originalname.slice(-CONTEXT_DOCUMENT_LIMITS.fileName),
     body: file.buffer,
-    contentType: DOCUMENT_CONTENT_TYPE,
+    contentType: format.contentType,
   };
 }
 

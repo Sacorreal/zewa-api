@@ -33,10 +33,8 @@ export class PropertiesService {
     await this.dataSource.transaction(async (manager) => {
       const property = await this.queries.findOrFail(tenantId, id, manager);
       const changes = {
-        coefficient:
-          dto.coefficient === undefined
-            ? property.coefficient
-            : dto.coefficient,
+        coefficient: keepIfOmitted(dto.coefficient, property.coefficient),
+        monthlyFee: keepIfOmitted(dto.monthlyFee, property.monthlyFee),
         occupancy: dto.occupancy ?? property.occupancy,
       };
       if (changes.occupancy !== PropertyOccupancy.Leased) {
@@ -53,6 +51,7 @@ export class PropertiesService {
           entityId: property.id,
           previousValues: {
             coefficient: property.coefficient,
+            monthlyFee: property.monthlyFee,
             occupancy: property.occupancy,
           },
           newValues: changes,
@@ -64,6 +63,10 @@ export class PropertiesService {
     return this.queries.detail(tenantId, id);
   }
 }
+
+/** Campo anulable del `PATCH`: sin enviar se conserva; `null` lo borra. */
+const keepIfOmitted = <T>(sent: T | null | undefined, current: T | null) =>
+  sent === undefined ? current : sent;
 
 /** Solo un inmueble arrendado puede tener arrendatarios. */
 export async function assertWithoutLessees(

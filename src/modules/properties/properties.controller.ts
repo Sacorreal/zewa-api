@@ -34,7 +34,7 @@ import { PropertiesService } from './properties.service';
 
 /**
  * Inmuebles del conjunto de la sesión; solo para su administrador, que completa
- * coeficiente y ocupación. Crearlos o retirarlos es parte de la estructura (SUPERADMIN).
+ * coeficiente, expensa común y ocupación. Crearlos o retirarlos es parte de la estructura (SUPERADMIN).
  */
 @RequireScope(AuthScope.Tenant)
 @RequireCapability(Capability.PropertiesManage)

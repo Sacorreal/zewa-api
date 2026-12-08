@@ -13,6 +13,8 @@ export interface PropertyView {
   section: string | null;
   unit: string;
   coefficient: number | null;
+  /** Expensa común mensual en pesos. */
+  monthlyFee: number | null;
   occupancy: PropertyOccupancy | null;
   status: PropertyStatus;
   owners: number;

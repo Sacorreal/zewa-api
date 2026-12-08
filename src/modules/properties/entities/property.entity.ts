@@ -23,6 +23,7 @@ export enum PropertyOccupancy {
 export const PROPERTY_SECTION_UNIT_UNIQUE = 'UQ_properties_tenant_section_unit';
 export const PROPERTY_UNIT_UNIQUE = 'UQ_properties_tenant_unit';
 export const PROPERTY_CODE_MAX_LENGTH = 20;
+export const MONTHLY_FEE_MAX_DIGITS = 14;
 
 /** `numeric` llega como texto desde PostgreSQL; se expone como número. */
 const decimalTransformer: ValueTransformer = {
@@ -36,7 +37,7 @@ const decimalTransformer: ValueTransformer = {
  * esquema del tenant (`UnitLocationScheme`). Agrupación y unidad forman la
  * estructura del conjunto: solo la registra el SUPERADMIN y es la única fuente
  * de esos valores en toda la plataforma. El administrador completa
- * coeficiente y ocupación.
+ * coeficiente, expensa común y ocupación.
  */
 @Entity('properties')
 @Index(PROPERTY_SECTION_UNIT_UNIQUE, ['tenantId', 'section', 'unit'], {
@@ -71,6 +72,17 @@ export class Property extends TenantScopedEntity {
     transformer: decimalTransformer,
   })
   coefficient: number | null;
+
+  /** Expensa común mensual en pesos enteros; `null` hasta que el administrador la registre. */
+  @Column({
+    name: 'monthly_fee',
+    type: 'numeric',
+    precision: MONTHLY_FEE_MAX_DIGITS,
+    scale: 0,
+    nullable: true,
+    transformer: decimalTransformer,
+  })
+  monthlyFee: number | null;
 
   @Column({
     type: 'enum',
