@@ -46,6 +46,7 @@ const caseFile = (monthlyFee: number | null = 300_000): FineCaseFile => ({
   assemblyId: null,
   propertyId: 'unidad-1',
   ownerIds: ['propietario-1'],
+  respondentIds: ['propietario-1'],
   unitLocation: 'Torre 3 - Apartamento 101',
   monthlyFee,
   fallbackRule: null,
@@ -54,6 +55,8 @@ const caseFile = (monthlyFee: number | null = 300_000): FineCaseFile => ({
   allegation: 'Música a alto volumen a la 1 a. m. con el perro suelto.',
   statement: null,
   evidence: [],
+  hasAffectedParty: false,
+  breachedAgreementOf: null,
 });
 
 const classification = (

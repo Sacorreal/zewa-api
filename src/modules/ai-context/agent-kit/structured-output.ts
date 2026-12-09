@@ -8,6 +8,7 @@ import { LlmInvalidOutputError } from '../../../shared/ai';
 export const stringField = { type: 'string' } as const;
 export const nullableString = { type: ['string', 'null'] } as const;
 export const nullableNumber = { type: ['number', 'null'] } as const;
+export const booleanField = { type: 'boolean' } as const;
 
 export const strictObject = (properties: Record<string, unknown>) => ({
   type: 'object',
@@ -73,6 +74,9 @@ export const optionalNumber = (value: unknown, path: string): number | null => {
     ? value
     : fail(path);
 };
+
+export const flag = (value: unknown, path: string): boolean =>
+  typeof value === 'boolean' ? value : fail(path);
 
 export const oneOf = <T extends string>(
   allowed: readonly T[],

@@ -4,8 +4,11 @@ import {
   type FineBreakdown,
   type FineCalculation,
   FineCapKind,
+  type FinePrecedent,
+  LEGACY_NON_PECUNIARY_RULE,
   MISSING_MONTHLY_FEE,
   monthsBefore,
+  occurrenceOf,
   roundAmount,
 } from './fine-calculator';
 import {
@@ -14,11 +17,12 @@ import {
   FineRuleOrigin,
   FineSanctionKind,
   FineUnit,
+  MeasureExecution,
   RecidivismScope,
   RecidivismSubject,
   RoundingMode,
 } from './fine-rule';
-import { facts, ipaRule, precedent } from './fine-rule.fixtures';
+import { facts, ipaRule, precedent, pscRule } from './fine-rule.fixtures';
 
 const assessed = (calculation: FineCalculation): FineBreakdown => {
   if (calculation.kind !== 'ASSESSED') {
@@ -247,19 +251,131 @@ describe('calculateFine', () => {
     ).toBe('BLOCKED');
   });
 
-  it('una sanción no pecuniaria no se tasa en dinero', () => {
+  it('una regla no pecuniaria con el formato anterior (sin escalones) no se tasa', () => {
     const rule = ipaRule({
+      processType: SanctionProcessType.Coexistence,
       sanctionKind: FineSanctionKind.NonPecuniary,
-      nonPecuniaryMeasure: 'Publicación en cartelera',
       base: null,
       steps: [],
       recidivism: null,
       origin: FineRuleOrigin.Administrator,
     });
     expect(calculateFine(rule, facts())).toEqual({
+      kind: 'BLOCKED',
+      missing: [LEGACY_NON_PECUNIARY_RULE('ipa')],
+    });
+  });
+});
+
+describe('calculateFine con escalones no pecuniarios (PSC)', () => {
+  const coexistence = (overrides: Partial<FinePrecedent> = {}) =>
+    precedent({
+      type: SanctionProcessType.Coexistence,
+      conductKey: 'ruido',
+      occurredOn: '2026-10-01',
+      ...overrides,
+    });
+  const pscFacts = (overrides: Parameters<typeof facts>[0] = {}) =>
+    facts({
+      processType: SanctionProcessType.Coexistence,
+      conductKey: 'ruido',
+      ...overrides,
+    });
+
+  it('la primera ocurrencia es una amonestación, sin valor en pesos', () => {
+    expect(calculateFine(pscRule(), pscFacts())).toMatchObject({
       kind: 'NON_PECUNIARY',
-      ruleKey: 'ipa',
-      measure: 'Publicación en cartelera',
+      ruleKey: 'ruido',
+      measure: {
+        description: 'amonestación escrita',
+        execution: MeasureExecution.Immediate,
+      },
+      occurrence: 1,
+      precedents: [],
+    });
+  });
+
+  it('la medida no exige la cuota de la unidad', () => {
+    expect(calculateFine(pscRule(), pscFacts({ monthlyFee: null })).kind).toBe(
+      'NON_PECUNIARY',
+    );
+  });
+
+  it('con una amonestación en firme, la siguiente ocurrencia es pecuniaria (100 %)', () => {
+    const result = calculateFine(
+      pscRule(),
+      pscFacts({ precedents: [coexistence()] }),
+    );
+    expect(result).toMatchObject({
+      kind: 'ASSESSED',
+      breakdown: { occurrence: 2, amount: 350_000 },
+    });
+  });
+
+  it('la tercera ocurrencia aplica el 150 % de la cuota', () => {
+    const result = calculateFine(
+      pscRule(),
+      pscFacts({
+        precedents: [
+          coexistence({ processId: 'a' }),
+          coexistence({ processId: 'b', occurredOn: '2026-12-01' }),
+        ],
+        monthlyFee: 300_000,
+      }),
+    );
+    expect(result).toMatchObject({
+      kind: 'ASSESSED',
+      breakdown: { occurrence: 3, stepAmount: 450_000, amount: 450_000 },
+    });
+  });
+
+  it('con sujeto «responsable» cuenta los antecedentes de la misma persona en otra unidad', () => {
+    const rule = pscRule({
+      recidivism: {
+        windowMonths: 12,
+        subject: RecidivismSubject.Respondent,
+        scope: RecidivismScope.SameConduct,
+      },
+    });
+    const otherUnit = coexistence({
+      propertyId: 'unidad-2',
+      ownerIds: ['otro-propietario'],
+      respondentIds: ['arrendatario-1'],
+    });
+    const previousOwner = coexistence({
+      processId: 'del-propietario',
+      respondentIds: ['propietario-1'],
+    });
+    const result = calculateFine(
+      rule,
+      pscFacts({
+        respondentIds: ['arrendatario-1'],
+        precedents: [otherUnit, previousOwner],
+      }),
+    );
+    expect(result).toMatchObject({
+      kind: 'ASSESSED',
+      breakdown: {
+        occurrence: 2,
+        precedents: [{ processId: otherUnit.processId }],
+      },
+    });
+  });
+});
+
+describe('occurrenceOf', () => {
+  it('cuenta los antecedentes en firme con la reincidencia de la regla', () => {
+    expect(
+      occurrenceOf(ipaRule(), facts({ precedents: [precedent()] })),
+    ).toEqual({
+      occurrence: 2,
+      precedents: [
+        {
+          processId: 'p-anterior',
+          code: 'CRL-IPA-T3101-2026-4',
+          occurredOn: '2026-03-15',
+        },
+      ],
     });
   });
 });

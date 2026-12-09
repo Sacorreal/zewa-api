@@ -2,9 +2,23 @@ import type { VerifiedCitation } from '../../ai-context/agent-kit/labeled-source
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 
 export enum FineSanctionKind {
+  /** Al menos un escalón de la escala es una multa en dinero. */
   Pecuniary = 'PECUNIARY',
-  /** Publicación, restricción de uso de zonas comunes no esenciales...: no se tasa en dinero. */
+  /** Todos los escalones son medidas (amonestación, restricción de uso...): no se tasa en dinero. */
   NonPecuniary = 'NON_PECUNIARY',
+}
+
+/** Cómo se cumple una medida no pecuniaria (Ley 675 de 2001, art. 59). */
+export enum MeasureExecution {
+  /** Se aplica entre una fecha de inicio y una de fin (p. ej. restricción de uso). */
+  WithDuration = 'WITH_DURATION',
+  /** Se cumple con la firmeza de la resolución (p. ej. amonestación escrita). */
+  Immediate = 'IMMEDIATE',
+}
+
+export interface NonPecuniaryMeasure {
+  description: string;
+  execution: MeasureExecution;
 }
 
 export enum FineBase {
@@ -24,6 +38,8 @@ export enum FineUnit {
 export enum RecidivismSubject {
   Unit = 'UNIT',
   Owner = 'OWNER',
+  /** Solo PSC: la persona responsable del proceso, aunque el antecedente sea de otra unidad. */
+  Respondent = 'RESPONDENT',
 }
 
 /** Qué sanción anterior cuenta como antecedente. */
@@ -59,12 +75,23 @@ export enum FineRuleOrigin {
 
 export const FINE_PROCESS_TYPES = Object.values(SanctionProcessType);
 
-/** Escalón de la escala: aplica desde la ocurrencia `fromOccurrence` (1 = primera vez). */
-export interface FineStep {
+/** Escalón en dinero: aplica desde la ocurrencia `fromOccurrence` (1 = primera vez). */
+export interface MonetaryStep {
   fromOccurrence: number;
   value: number;
   unit: FineUnit;
 }
+
+/** Escalón no pecuniario (solo PSC): p. ej. amonestación escrita en la primera ocurrencia. */
+export interface MeasureStep {
+  fromOccurrence: number;
+  measure: NonPecuniaryMeasure;
+}
+
+export type FineStep = MonetaryStep | MeasureStep;
+
+export const isMeasureStep = (step: FineStep): step is MeasureStep =>
+  'measure' in step && step.measure != null;
 
 export interface FineRecidivism {
   /** Periodo, hacia atrás desde la fecha del hecho, en que una sanción cuenta como antecedente. */
@@ -92,6 +119,31 @@ export interface FineRounding {
   multiple: RoundingMultiple;
 }
 
+export enum ConciliationRequirement {
+  Required = 'REQUIRED',
+  NotRequired = 'NOT_REQUIRED',
+}
+
+/** Condiciones de lista cerrada, evaluables sin LLM con los datos del expediente. */
+export interface ConciliationConditions {
+  /** Solo si el expediente tiene parte afectada registrada. */
+  onlyWithAffectedParty: boolean;
+  /** Solo hasta esta ocurrencia (1 = solo la primera vez); `null` = todas. */
+  upToOccurrence: number | null;
+}
+
+/** Solo PSC: si el reglamento exige conciliar ante el comité antes de sancionar la conducta. */
+export interface FineConciliation {
+  requirement: ConciliationRequirement;
+  conditions: ConciliationConditions;
+  citations: VerifiedCitation[];
+}
+
+export const NO_CONCILIATION_CONDITIONS: ConciliationConditions = {
+  onlyWithAffectedParty: false,
+  upToOccurrence: null,
+};
+
 export interface FineConduct {
   name: string;
   description: string;
@@ -104,7 +156,6 @@ export interface FineRule {
   /** Solo PSC. */
   conduct: FineConduct | null;
   sanctionKind: FineSanctionKind;
-  nonPecuniaryMeasure: string | null;
   /** `null` solo en sanciones no pecuniarias. */
   base: FineBase | null;
   steps: FineStep[];
@@ -117,6 +168,11 @@ export interface FineRule {
   /** Fundamento en texto cuando la regla no tiene citas (p. ej. definida por el administrador). */
   basis: string | null;
   citations: VerifiedCitation[];
+  /**
+   * Solo PSC; `null` en IPA. Las reglas confirmadas antes de existir el campo
+   * no lo traen: se leen como `null` (sin exigencia).
+   */
+  conciliation?: FineConciliation | null;
   origin: FineRuleOrigin;
 }
 

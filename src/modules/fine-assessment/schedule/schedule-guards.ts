@@ -7,11 +7,14 @@ import {
 } from '../../ai-context/agent-kit/labeled-sources';
 import type { NormativeCitation } from '../../ai-context/agent-kit/structured-output';
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
+import { ConciliationRequirement } from '../rules/fine-rule';
 import type { FineScheduleScope } from '../rules/fine-rule-set';
 import { modifierKindWording } from '../rules/fine-wording';
 import type {
   FineScheduleProposalOutput,
   ProposalFinding,
+  ProposedConciliation,
+  ProposedFineRule,
   VerifiedProposedRule,
   VerifiedScheduleProposal,
 } from './fine-schedule-proposal';
@@ -42,6 +45,8 @@ const uniqueKey = (key: string, taken: Set<string>): string => {
  * - Solo valen las citas a documentos normativos que recibió.
  * - Un agravante o atenuante sin cita se descarta: no puede inventarse.
  * - Una regla sin ninguna cita válida queda marcada sin verificar.
+ * - La exigencia de conciliación previa solo existe en PSC; una exigencia sin
+ *   cita válida no puede confirmarse como propuesta del agente.
  * - En la tabla de una asamblea solo cabe la regla IPA que fija esa asamblea
  *   (con cita a sus documentos): nunca la de otra reunión ni la del conjunto.
  */
@@ -117,7 +122,11 @@ export function verifyScheduleProposal(
         `La regla «${key}» no tiene ninguna cita válida: no puede confirmarse como propuesta del agente.`,
       );
     }
-    rules.push({ ...rule, key, citations, modifiers, verified });
+    const conciliation = verifyConciliation(rule, key, check, {
+      notices,
+      adjustments,
+    });
+    rules.push({ ...rule, key, citations, modifiers, conciliation, verified });
   }
 
   return {
@@ -129,4 +138,36 @@ export function verifyScheduleProposal(
     notices,
     adjustments,
   };
+}
+
+function verifyConciliation(
+  rule: ProposedFineRule,
+  key: string,
+  check: (citations: readonly NormativeCitation[]) => VerifiedCitation[],
+  report: { notices: string[]; adjustments: string[] },
+): ProposedConciliation<VerifiedCitation> {
+  const proposed = rule.conciliation;
+  if (rule.processType !== SanctionProcessType.Coexistence) {
+    if (proposed.requirement !== null) {
+      report.adjustments.push(
+        `Se quitó la exigencia de conciliación de la regla «${key}»: solo aplica a conductas de convivencia.`,
+      );
+    }
+    return {
+      requirement: null,
+      onlyWithAffectedParty: false,
+      upToOccurrence: null,
+      citations: [],
+    };
+  }
+  const citations = check(proposed.citations);
+  if (
+    proposed.requirement === ConciliationRequirement.Required &&
+    !citations.length
+  ) {
+    report.notices.push(
+      `La regla «${key}» exige la conciliación previa sin cita válida: no puede confirmarse así como propuesta del agente.`,
+    );
+  }
+  return { ...proposed, citations };
 }

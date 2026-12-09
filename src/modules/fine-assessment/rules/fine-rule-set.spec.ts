@@ -1,7 +1,36 @@
-import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
-import { FineRuleOrigin, FineUnit } from './fine-rule';
-import { ipaRule } from './fine-rule.fixtures';
-import { legalCapWarnings, validateRuleSet } from './fine-rule-set';
+import {
+  ConciliationRequirement,
+  FineBase,
+  FineRuleOrigin,
+  FineSanctionKind,
+  FineUnit,
+  MeasureExecution,
+  NO_CONCILIATION_CONDITIONS,
+  RecidivismScope,
+  RecidivismSubject,
+} from './fine-rule';
+import { citationFixture, ipaRule, pscRule } from './fine-rule.fixtures';
+import {
+  conciliationRequiredRules,
+  legalCapWarnings,
+  validateRuleSet,
+} from './fine-rule-set';
+
+const warning = {
+  fromOccurrence: 1,
+  measure: {
+    description: 'amonestación escrita',
+    execution: MeasureExecution.Immediate,
+  },
+};
+
+const required = (
+  overrides: Partial<typeof NO_CONCILIATION_CONDITIONS> = {},
+) => ({
+  requirement: ConciliationRequirement.Required,
+  conditions: { ...NO_CONCILIATION_CONDITIONS, ...overrides },
+  citations: [citationFixture],
+});
 
 describe('validateRuleSet', () => {
   it('acepta una tabla bien formada', () => {
@@ -47,28 +76,157 @@ describe('validateRuleSet', () => {
   });
 
   it('la tabla de una asamblea solo admite la regla IPA', () => {
-    const psc = ipaRule({
-      key: 'ruido',
-      processType: SanctionProcessType.Coexistence,
-      conduct: { name: 'Ruido', description: 'Ruido excesivo.' },
-    });
-    expect(validateRuleSet([psc], 'ASSEMBLY')).toEqual([
+    expect(validateRuleSet([pscRule()], 'ASSEMBLY')).toEqual([
       expect.stringContaining('solo admite la regla de participación'),
     ]);
   });
 
   it('una conducta PSC necesita nombre y descripción', () => {
-    const psc = ipaRule({
-      key: 'ruido',
-      processType: SanctionProcessType.Coexistence,
-    });
-    expect(validateRuleSet([psc], 'TENANT')).toEqual([
+    expect(validateRuleSet([pscRule({ conduct: null })], 'TENANT')).toEqual([
       expect.stringContaining('nombra y describe la conducta'),
     ]);
   });
 });
 
+describe('validateRuleSet con escalones no pecuniarios y conciliación', () => {
+  it('acepta la conducta «amonestación → 100 % → 150 %» en una sola regla', () => {
+    expect(validateRuleSet([pscRule()], 'TENANT')).toEqual([]);
+  });
+
+  it('acepta una regla PSC solo con medidas como no pecuniaria', () => {
+    const rule = pscRule({
+      sanctionKind: FineSanctionKind.NonPecuniary,
+      base: null,
+      steps: [warning],
+      recidivism: null,
+    });
+    expect(validateRuleSet([rule], 'TENANT')).toEqual([]);
+  });
+
+  it('exige coherencia entre la clase de sanción y la escala', () => {
+    expect(
+      validateRuleSet(
+        [pscRule({ steps: [warning], recidivism: null })],
+        'TENANT',
+      ),
+    ).toEqual([expect.stringContaining('al menos un valor en dinero')]);
+    expect(
+      validateRuleSet(
+        [pscRule({ sanctionKind: FineSanctionKind.NonPecuniary })],
+        'TENANT',
+      ),
+    ).toEqual([expect.stringContaining('solo lleva medidas')]);
+  });
+
+  it('los escalones no pecuniarios y el sujeto «responsable» son solo de convivencia', () => {
+    const errors = validateRuleSet(
+      [
+        ipaRule({
+          steps: [
+            warning,
+            { fromOccurrence: 2, value: 1, unit: FineUnit.Installments },
+          ],
+          recidivism: {
+            windowMonths: 12,
+            subject: RecidivismSubject.Respondent,
+            scope: RecidivismScope.SameProcessType,
+          },
+        }),
+      ],
+      'TENANT',
+    );
+    expect(errors).toEqual([
+      expect.stringContaining('admiten escalones no pecuniarios'),
+      expect.stringContaining('reincidencia del responsable'),
+    ]);
+  });
+
+  it('exige describir la medida', () => {
+    const rule = pscRule({
+      steps: [
+        { ...warning, measure: { ...warning.measure, description: '  ' } },
+        { fromOccurrence: 2, value: 100, unit: FineUnit.Percent },
+      ],
+    });
+    expect(validateRuleSet([rule], 'TENANT')).toEqual([
+      expect.stringContaining('describe la medida'),
+    ]);
+  });
+
+  it('la exigencia de conciliación es obligatoria en PSC y no existe en IPA', () => {
+    expect(
+      validateRuleSet([pscRule({ conciliation: null })], 'TENANT'),
+    ).toEqual([expect.stringContaining('exige la conciliación previa')]);
+    expect(
+      validateRuleSet([ipaRule({ conciliation: required() })], 'TENANT'),
+    ).toEqual([expect.stringContaining('no lleva exigencia de conciliación')]);
+  });
+
+  it('una exigencia del agente sin cita no se confirma; sin exigencia no hay condiciones', () => {
+    expect(
+      validateRuleSet(
+        [pscRule({ conciliation: { ...required(), citations: [] } })],
+        'TENANT',
+      ),
+    ).toEqual([expect.stringContaining('no tiene cita válida')]);
+    expect(
+      validateRuleSet(
+        [
+          pscRule({
+            conciliation: {
+              ...required(),
+              citations: [],
+            },
+            origin: FineRuleOrigin.Administrator,
+          }),
+        ],
+        'TENANT',
+      ),
+    ).toEqual([]);
+    expect(
+      validateRuleSet(
+        [
+          pscRule({
+            conciliation: {
+              requirement: ConciliationRequirement.NotRequired,
+              conditions: { onlyWithAffectedParty: true, upToOccurrence: null },
+              citations: [],
+            },
+          }),
+        ],
+        'TENANT',
+      ),
+    ).toEqual([expect.stringContaining('no lleva condiciones')]);
+  });
+
+  it('conciliationRequiredRules lista las conductas que exigen la conciliación', () => {
+    const rules = [
+      pscRule(),
+      pscRule({ key: 'mascotas', conciliation: required() }),
+      ipaRule(),
+    ];
+    expect(conciliationRequiredRules(rules).map(({ key }) => key)).toEqual([
+      'mascotas',
+    ]);
+  });
+});
+
 describe('legalCapWarnings', () => {
+  it('no evalúa los escalones no pecuniarios', () => {
+    expect(legalCapWarnings([pscRule()])).toEqual([]);
+    expect(
+      legalCapWarnings([
+        pscRule({
+          base: FineBase.MonthlyFee,
+          steps: [
+            warning,
+            { fromOccurrence: 2, value: 250, unit: FineUnit.Percent },
+          ],
+        }),
+      ]),
+    ).toHaveLength(1);
+  });
+
   it('avisa cuando la escala o el tope superan dos cuotas', () => {
     expect(legalCapWarnings([ipaRule()])).toEqual([]);
     expect(

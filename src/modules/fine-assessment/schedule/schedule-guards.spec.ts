@@ -4,6 +4,7 @@ import {
 } from '../../ai-context/agent-kit/labeled-sources';
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import {
+  ConciliationRequirement,
   FineBase,
   FineModifierKind,
   FineSanctionKind,
@@ -48,14 +49,27 @@ const rule = (overrides: Partial<ProposedFineRule> = {}): ProposedFineRule => ({
   conductName: null,
   conductDescription: null,
   sanctionKind: FineSanctionKind.Pecuniary,
-  nonPecuniaryMeasure: null,
   base: FineBase.MonthlyFee,
-  steps: [{ fromOccurrence: 1, value: 1, unit: FineUnit.Installments }],
+  steps: [
+    {
+      fromOccurrence: 1,
+      value: 1,
+      unit: FineUnit.Installments,
+      measureDescription: null,
+      measureExecution: null,
+    },
+  ],
   recidivism: { windowMonths: null, subject: null, scope: null },
   modifiers: [],
   cap: { value: null, unit: null },
   rounding: { mode: null, multiple: null },
   citations: [cite('D1')],
+  conciliation: {
+    requirement: null,
+    onlyWithAffectedParty: false,
+    upToOccurrence: null,
+    citations: [],
+  },
   ...overrides,
 });
 
@@ -161,5 +175,70 @@ describe('verifyScheduleProposal', () => {
       'TENANT',
     );
     expect(result.rules.map(({ key }) => key)).toEqual(['ipa', 'ipa-2']);
+  });
+
+  it('verifica las citas de la conciliación y avisa si una exigencia queda sin cita', () => {
+    const result = verifyScheduleProposal(
+      output([
+        rule({
+          key: 'ruido',
+          processType: SanctionProcessType.Coexistence,
+          conciliation: {
+            requirement: ConciliationRequirement.Required,
+            onlyWithAffectedParty: true,
+            upToOccurrence: 1,
+            citations: [cite('D1')],
+          },
+        }),
+        rule({
+          key: 'parqueo',
+          processType: SanctionProcessType.Coexistence,
+          conciliation: {
+            requirement: ConciliationRequirement.Required,
+            onlyWithAffectedParty: false,
+            upToOccurrence: null,
+            citations: [cite('D9')],
+          },
+        }),
+      ]),
+      SOURCES,
+      'TENANT',
+    );
+    const [noise, parking] = result.rules;
+    expect(noise.conciliation).toMatchObject({
+      requirement: ConciliationRequirement.Required,
+      onlyWithAffectedParty: true,
+      upToOccurrence: 1,
+      citations: [{ documentLabel: 'D1', documentId: 'reglamento' }],
+    });
+    expect(parking.conciliation.citations).toEqual([]);
+    expect(result.notices).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          '«parqueo» exige la conciliación previa sin cita válida',
+        ),
+      ]),
+    );
+  });
+
+  it('quita la exigencia de conciliación de la regla IPA', () => {
+    const result = verifyScheduleProposal(
+      output([
+        rule({
+          conciliation: {
+            requirement: ConciliationRequirement.Required,
+            onlyWithAffectedParty: false,
+            upToOccurrence: null,
+            citations: [cite('D1')],
+          },
+        }),
+      ]),
+      SOURCES,
+      'TENANT',
+    );
+    expect(result.rules[0].conciliation.requirement).toBeNull();
+    expect(result.adjustments).toEqual([
+      expect.stringContaining('solo aplica a conductas de convivencia'),
+    ]);
   });
 });

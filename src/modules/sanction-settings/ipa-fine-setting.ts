@@ -69,7 +69,6 @@ export const ipaFallbackRule = ({
   processType: SanctionProcessType.AssemblyParticipation,
   conduct: null,
   sanctionKind: FineSanctionKind.Pecuniary,
-  nonPecuniaryMeasure: null,
   base: FineBase.MonthlyFee,
   steps: [{ fromOccurrence: 1, value, unit }],
   recidivism: null,
@@ -78,5 +77,6 @@ export const ipaFallbackRule = ({
   rounding: null,
   basis: basis.trim(),
   citations: [],
+  conciliation: null,
   origin: FineRuleOrigin.Administrator,
 });

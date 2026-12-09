@@ -73,6 +73,23 @@ const cite = (documentLabel: string, article = '12') => ({
 });
 
 const emptyRecidivism = { windowMonths: null, subject: null, scope: null };
+const money = (fromOccurrence: number, value: number, unit: string) => ({
+  fromOccurrence,
+  value,
+  unit,
+  measureDescription: null,
+  measureExecution: null,
+});
+const noConciliation = {
+  requirement: null,
+  onlyWithAffectedParty: false,
+  upToOccurrence: null,
+  citations: [],
+};
+const conciliationNotRequired = {
+  ...noConciliation,
+  requirement: 'NOT_REQUIRED',
+};
 const noCap = { value: null, unit: null };
 const noRounding = { mode: null, multiple: null };
 
@@ -86,12 +103,8 @@ const tenantProposalOutput = () => ({
       conductName: null,
       conductDescription: null,
       sanctionKind: 'PECUNIARY',
-      nonPecuniaryMeasure: null,
       base: 'MONTHLY_FEE',
-      steps: [
-        { fromOccurrence: 1, value: 1, unit: 'INSTALLMENTS' },
-        { fromOccurrence: 2, value: 2, unit: 'INSTALLMENTS' },
-      ],
+      steps: [money(1, 1, 'INSTALLMENTS'), money(2, 2, 'INSTALLMENTS')],
       recidivism: {
         windowMonths: 24,
         subject: 'UNIT',
@@ -101,6 +114,7 @@ const tenantProposalOutput = () => ({
       cap: noCap,
       rounding: noRounding,
       citations: [cite('D1', '8')],
+      conciliation: noConciliation,
     },
     {
       key: 'ruido',
@@ -108,9 +122,8 @@ const tenantProposalOutput = () => ({
       conductName: 'Ruido excesivo',
       conductDescription: 'Ruido que perturba la tranquilidad.',
       sanctionKind: 'PECUNIARY',
-      nonPecuniaryMeasure: null,
       base: 'MONTHLY_FEE',
-      steps: [{ fromOccurrence: 1, value: 50, unit: 'PERCENT' }],
+      steps: [money(1, 50, 'PERCENT')],
       recidivism: emptyRecidivism,
       modifiers: [
         {
@@ -124,6 +137,7 @@ const tenantProposalOutput = () => ({
       cap: noCap,
       rounding: noRounding,
       citations: [cite('D1', '12')],
+      conciliation: conciliationNotRequired,
     },
     {
       key: 'parqueo',
@@ -131,20 +145,26 @@ const tenantProposalOutput = () => ({
       conductName: 'Parqueo indebido',
       conductDescription: 'Parquear en zona prohibida.',
       sanctionKind: 'PECUNIARY',
-      nonPecuniaryMeasure: null,
       base: 'MONTHLY_FEE',
-      steps: [{ fromOccurrence: 1, value: 30, unit: 'PERCENT' }],
+      steps: [money(1, 30, 'PERCENT')],
       recidivism: emptyRecidivism,
       modifiers: [],
       cap: noCap,
       rounding: noRounding,
       citations: [cite('D9')],
+      conciliation: conciliationNotRequired,
     },
   ],
   gaps: [],
   ambiguities: [],
   conflicts: [],
 });
+
+const NOT_REQUIRED_CONCILIATION = {
+  requirement: 'NOT_REQUIRED',
+  conditions: { onlyWithAffectedParty: false, upToOccurrence: null },
+  citations: [],
+};
 
 /** Reglas a confirmar a partir de la propuesta (forma del DTO). */
 const confirmedRules = (manualId: string) => [
@@ -187,7 +207,38 @@ const confirmedRules = (manualId: string) => [
       },
     ],
     citations: [{ ...cite('D1', '12'), documentId: manualId }],
+    conciliation: NOT_REQUIRED_CONCILIATION,
     origin: 'AGENT',
+  },
+  {
+    key: 'basuras',
+    processType: 'PSC',
+    conduct: {
+      name: 'Basuras fuera de horario',
+      description: 'Sacar las basuras fuera del horario de recolección.',
+    },
+    sanctionKind: 'PECUNIARY',
+    base: 'MONTHLY_FEE',
+    steps: [
+      {
+        fromOccurrence: 1,
+        measure: {
+          description: 'amonestación escrita',
+          execution: 'IMMEDIATE',
+        },
+      },
+      { fromOccurrence: 2, value: 100, unit: 'PERCENT' },
+    ],
+    recidivism: {
+      windowMonths: 12,
+      subject: 'RESPONDENT',
+      scope: 'SAME_CONDUCT',
+    },
+    modifiers: [],
+    citations: [],
+    basis: 'Decisión de la administración',
+    conciliation: NOT_REQUIRED_CONCILIATION,
+    origin: 'ADMINISTRATOR',
   },
 ];
 
@@ -330,6 +381,7 @@ describe('Agente tasador de multas (e2e)', () => {
       assemblyId: null,
       propertyId: unitId,
       ownerIds: ['propietario-1'],
+      respondentIds: ['propietario-1'],
       unitLocation: 'Torre 3 - Apartamento 101',
       monthlyFee: 350_000,
       fallbackRule: null,
@@ -338,6 +390,8 @@ describe('Agente tasador de multas (e2e)', () => {
       allegation: null,
       statement: null,
       evidence: [],
+      hasAffectedParty: false,
+      breachedAgreementOf: null,
       ...overrides,
     });
   };
@@ -454,6 +508,20 @@ describe('Agente tasador de multas (e2e)', () => {
         documentName: 'Manual de convivencia',
         documentId: manualId,
       });
+      expect(v1.rules[2]).toMatchObject({
+        key: 'basuras',
+        steps: [
+          {
+            fromOccurrence: 1,
+            measure: {
+              description: 'amonestación escrita',
+              execution: 'IMMEDIATE',
+            },
+          },
+          { fromOccurrence: 2, value: 100, unit: 'PERCENT' },
+        ],
+        conciliation: { requirement: 'NOT_REQUIRED' },
+      });
 
       const { body: v2 } = await confirmSchedule({
         proposalId: proposal.id,
@@ -511,6 +579,33 @@ describe('Agente tasador de multas (e2e)', () => {
           { ...ipa, citations: [], origin: FineRuleOrigin.Administrator },
         ],
       }).expect(201);
+    });
+
+    it('una conducta que exige conciliación no se confirma sin la etapa habilitada y apartarse de la propuesta exige justificación', async () => {
+      const [, noise] = confirmedRules(manualId);
+      const { body } = await confirmSchedule({
+        proposalId: tenantProposalId,
+        rules: [
+          {
+            ...noise,
+            conciliation: {
+              requirement: 'REQUIRED',
+              conditions: { onlyWithAffectedParty: true, upToOccurrence: 1 },
+              citations: [{ ...cite('D1', '20'), documentId: manualId }],
+            },
+          },
+        ],
+      }).expect(400);
+      expect(body.message).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining(
+            'no tiene habilitada la etapa de conciliación',
+          ),
+          expect.stringContaining(
+            'se aparta de la propuesta del agente en «ruido»',
+          ),
+        ]),
+      );
     });
 
     it('la regla de una asamblea solo vale para esa asamblea', async () => {
@@ -598,6 +693,7 @@ describe('Agente tasador de multas (e2e)', () => {
             occurredOn: '2026-03-15',
             propertyId: unitId,
             ownerIds: ['propietario-1'],
+            respondentIds: ['propietario-1'],
           },
         ],
       });
@@ -671,6 +767,23 @@ describe('Agente tasador de multas (e2e)', () => {
   });
 
   describe('clasificación de convivencia', () => {
+    it('el administrador pide la clasificación pero no la confirma: es del Consejo', async () => {
+      const process = await createProcess(SanctionProcessType.Coexistence);
+      fileCase(process, SanctionProcessType.Coexistence);
+      const { body } = await http()
+        .post(`${processBase(process.id)}/fine-classification/confirmation`)
+        .set(bearer(tokens.pinos))
+        .send({ conductKey: 'ruido', modifierKeys: [], justification: 'X' })
+        .expect(403);
+      expect(body.code).toBe('CAPABILITY_DENIED');
+
+      // El resto de la suite confirma con la sesión del administrador:
+      // se le concede la capacidad del Consejo (`resetDatabase` la restaura).
+      await dataSource.query(
+        `INSERT INTO "role_capabilities" ("role_code", "capability_id") SELECT 'ADMINISTRADOR', "id" FROM "capabilities" WHERE "key" = 'fines.classification.confirm'`,
+      );
+    });
+
     it('un hecho sin conducta del catálogo queda sin clasificar y el Consejo lo clasifica con justificación', async () => {
       await confirmSchedule({
         proposalId: tenantProposalId,
@@ -855,6 +968,7 @@ describe('Agente tasador de multas (e2e)', () => {
       assemblyId: null,
       propertyId: roblesUnit,
       ownerIds: ['propietario-robles'],
+      respondentIds: ['propietario-robles'],
       unitLocation: 'Torre 3 - Apartamento 101',
       monthlyFee: 350_000,
       fallbackRule: ipaRule({
@@ -869,6 +983,8 @@ describe('Agente tasador de multas (e2e)', () => {
       allegation: null,
       statement: null,
       evidence: [],
+      hasAffectedParty: false,
+      breachedAgreementOf: null,
     });
 
     const { body: result } = await http()

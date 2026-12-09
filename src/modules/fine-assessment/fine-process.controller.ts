@@ -29,10 +29,15 @@ import { ConfirmFineClassificationDto } from './dto/fine-assessment.dto';
 /**
  * Tasación de un proceso sancionatorio del conjunto de la sesión: clasificación
  * PSC (agente + confirmación del Consejo) y consulta del valor. El valor lo
- * fijan los flujos de cada tipo; aquí solo se consulta.
+ * fijan los flujos de cada tipo; aquí solo se consulta. Las lecturas son de
+ * quien pide, confirma o consulta la tasación.
  */
 @RequireScope(AuthScope.Tenant)
-@RequireCapability(Capability.FineClassificationManage)
+@RequireCapability(
+  Capability.FineClassificationManage,
+  Capability.FineClassificationConfirm,
+  Capability.FinesView,
+)
 @Controller('tenant/sanction-processes/:processId')
 export class FineProcessController {
   constructor(
@@ -43,6 +48,7 @@ export class FineProcessController {
   /** Responde 202: el agente trabaja en segundo plano. */
   @Post('fine-classifications')
   @HttpCode(HttpStatus.ACCEPTED)
+  @RequireCapability(Capability.FineClassificationManage)
   classify(
     @CurrentTenant() { tenantId }: TenantContext,
     @Param('processId', ParseUUIDPipe) processId: string,
@@ -82,7 +88,9 @@ export class FineProcessController {
     return this.classifications.confirmation(tenantId, processId);
   }
 
+  /** Solo el Consejo: el administrador no confirma la clasificación (FLUJO PSC, apartado 8). */
   @Post('fine-classification/confirmation')
+  @RequireCapability(Capability.FineClassificationConfirm)
   confirm(
     @CurrentTenant() { tenantId }: TenantContext,
     @Param('processId', ParseUUIDPipe) processId: string,
@@ -100,7 +108,6 @@ export class FineProcessController {
 
   /** `null` mientras el flujo no haya fijado el valor. */
   @Get('fine-assessment')
-  @RequireCapability(Capability.FinesView, Capability.FineClassificationManage)
   assessment(
     @CurrentTenant() { tenantId }: TenantContext,
     @Param('processId', ParseUUIDPipe) processId: string,
@@ -110,7 +117,6 @@ export class FineProcessController {
 
   /** Cálculo con los datos actuales, sin guardar. */
   @Get('fine-assessment/preview')
-  @RequireCapability(Capability.FinesView, Capability.FineClassificationManage)
   preview(
     @CurrentTenant() { tenantId }: TenantContext,
     @Param('processId', ParseUUIDPipe) processId: string,

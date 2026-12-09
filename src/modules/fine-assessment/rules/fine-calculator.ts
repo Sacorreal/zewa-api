@@ -10,6 +10,9 @@ import {
   FineSanctionKind,
   type FineStep,
   FineUnit,
+  isMeasureStep,
+  type MonetaryStep,
+  type NonPecuniaryMeasure,
   LEGAL_CAP_INSTALLMENTS,
   LEGAL_SUCCESSIVE_CAP_INSTALLMENTS,
   RecidivismScope,
@@ -29,6 +32,8 @@ export interface FinePrecedent {
   occurredOn: string;
   propertyId: string;
   ownerIds: string[];
+  /** Responsables del proceso (en IPA, los propietarios). */
+  respondentIds: string[];
 }
 
 /** Hechos que aporta el sistema; el modelo nunca los produce. */
@@ -39,6 +44,8 @@ export interface FineFacts {
   occurredOn: string;
   propertyId: string;
   ownerIds: string[];
+  /** Responsables del proceso (en IPA, los propietarios). */
+  respondentIds: string[];
   /** Cuota mensual de expensa común de la unidad, en pesos. */
   monthlyFee: number | null;
   precedents: FinePrecedent[];
@@ -64,8 +71,8 @@ export interface FineBreakdown {
   base: FineBase;
   monthlyFee: number;
   occurrence: number;
-  precedents: Pick<FinePrecedent, 'processId' | 'code' | 'occurredOn'>[];
-  step: FineStep;
+  precedents: CountedPrecedent[];
+  step: MonetaryStep;
   stepAmount: number;
   modifiers: Omit<FineModifier, 'citations'>[];
   modifiersPercent: number;
@@ -81,10 +88,32 @@ export interface FineBreakdown {
   basis: string;
 }
 
+export type CountedPrecedent = Pick<
+  FinePrecedent,
+  'processId' | 'code' | 'occurredOn'
+>;
+
+/** Escalón no pecuniario aplicado: la medida, sin valor en pesos. */
+export interface FineMeasureOutcome {
+  kind: 'NON_PECUNIARY';
+  ruleKey: string;
+  measure: NonPecuniaryMeasure;
+  occurrence: number;
+  precedents: CountedPrecedent[];
+  /** Fuente de la regla aplicada, para `[FUNDAMENTO TASACION]`. */
+  basis: string;
+}
+
 export type FineCalculation =
   | { kind: 'ASSESSED'; breakdown: FineBreakdown }
-  | { kind: 'NON_PECUNIARY'; ruleKey: string; measure: string }
+  | FineMeasureOutcome
   | { kind: 'BLOCKED'; missing: string[] };
+
+/** Antecedentes que cuentan y ocurrencia que resulta (1 = primera vez). */
+export interface FineOccurrence {
+  occurrence: number;
+  precedents: CountedPrecedent[];
+}
 
 export const MISSING_MONTHLY_FEE =
   'La unidad no tiene registrada la cuota de expensa común; sin ella no se puede calcular ni verificar el tope legal.';
@@ -105,6 +134,24 @@ export function monthsBefore(date: string, months: number): string {
   return target.toISOString().slice(0, 10);
 }
 
+const sharesAny = (a: readonly string[], b: readonly string[]): boolean =>
+  a.some((id) => b.includes(id));
+
+function sameSubject(
+  precedent: FinePrecedent,
+  subject: RecidivismSubject,
+  facts: FineFacts,
+): boolean {
+  switch (subject) {
+    case RecidivismSubject.Unit:
+      return precedent.propertyId === facts.propertyId;
+    case RecidivismSubject.Owner:
+      return sharesAny(precedent.ownerIds, facts.ownerIds);
+    case RecidivismSubject.Respondent:
+      return sharesAny(precedent.respondentIds, facts.respondentIds);
+  }
+}
+
 function countsAsPrecedent(
   precedent: FinePrecedent,
   rule: FineRule,
@@ -116,11 +163,7 @@ function countsAsPrecedent(
   if (precedent.occurredOn < since || precedent.occurredOn > facts.occurredOn) {
     return false;
   }
-  const sameSubject =
-    recidivism.subject === RecidivismSubject.Unit
-      ? precedent.propertyId === facts.propertyId
-      : precedent.ownerIds.some((id) => facts.ownerIds.includes(id));
-  if (!sameSubject) return false;
+  if (!sameSubject(precedent, recidivism.subject, facts)) return false;
   switch (recidivism.scope) {
     case RecidivismScope.AnySanction:
       return true;
@@ -139,6 +182,25 @@ const stepFor = (steps: readonly FineStep[], occurrence: number): FineStep =>
     .sort((a, b) => a.fromOccurrence - b.fromOccurrence)
     .filter((step) => step.fromOccurrence <= occurrence)
     .at(-1)!;
+
+/**
+ * Ocurrencia del hecho según la reincidencia **en firme** de la regla. La
+ * comparten la tasación y la decisión de conciliación, para que ambas cuenten
+ * los mismos antecedentes.
+ */
+export function occurrenceOf(rule: FineRule, facts: FineFacts): FineOccurrence {
+  const precedents = facts.precedents
+    .filter((precedent) => countsAsPrecedent(precedent, rule, facts))
+    .map(({ processId, code, occurredOn }) => ({
+      processId,
+      code,
+      occurredOn,
+    }));
+  return { occurrence: precedents.length + 1, precedents };
+}
+
+export const LEGACY_NON_PECUNIARY_RULE = (key: string) =>
+  `La regla «${key}» se confirmó con el formato anterior de sanciones no pecuniarias: confirma una versión nueva de la tabla de tasación.`;
 
 /** Valor en pesos (con centavos) de una cantidad expresada en la unidad dada. */
 export function toPesos(limit: FineAmountLimit, monthlyFee: number): number {
@@ -197,7 +259,7 @@ function capChecks(
 }
 
 function equivalenceOf(
-  step: FineStep,
+  step: MonetaryStep,
   occurrence: number,
   modifiersPercent: number,
   appliedCap: FineCapKind | null,
@@ -235,20 +297,12 @@ export function calculateFine(
   rule: FineRule,
   facts: FineFacts,
 ): FineCalculation {
-  if (rule.sanctionKind === FineSanctionKind.NonPecuniary) {
-    return {
-      kind: 'NON_PECUNIARY',
-      ruleKey: rule.key,
-      measure: rule.nonPecuniaryMeasure ?? '',
-    };
-  }
-  if (!rule.base || rule.steps.length === 0) {
+  if (rule.steps.length === 0) {
     return blocked(
-      `La regla «${rule.key}» no tiene base ni escala de valores.`,
+      rule.sanctionKind === FineSanctionKind.NonPecuniary
+        ? LEGACY_NON_PECUNIARY_RULE(rule.key)
+        : `La regla «${rule.key}» no tiene base ni escala de valores.`,
     );
-  }
-  if (facts.monthlyFee === null || facts.monthlyFee <= 0) {
-    return blocked(MISSING_MONTHLY_FEE);
   }
   if (rule.steps.length > 1 && !rule.recidivism) {
     return blocked(
@@ -264,12 +318,26 @@ export function calculateFine(
     );
   }
 
-  const monthlyFee = facts.monthlyFee;
-  const precedents = facts.precedents.filter((precedent) =>
-    countsAsPrecedent(precedent, rule, facts),
-  );
-  const occurrence = precedents.length + 1;
+  const { occurrence, precedents } = occurrenceOf(rule, facts);
   const step = stepFor(rule.steps, occurrence);
+  if (isMeasureStep(step)) {
+    return {
+      kind: 'NON_PECUNIARY',
+      ruleKey: rule.key,
+      measure: step.measure,
+      occurrence,
+      precedents,
+      basis: basisWording(rule.citations, rule.basis, false),
+    };
+  }
+  if (!rule.base) {
+    return blocked(`La regla «${rule.key}» no tiene base del cálculo.`);
+  }
+  if (facts.monthlyFee === null || facts.monthlyFee <= 0) {
+    return blocked(MISSING_MONTHLY_FEE);
+  }
+
+  const monthlyFee = facts.monthlyFee;
   const stepAmount = toPesos(step, monthlyFee);
 
   const modifiers = rule.modifiers
@@ -308,11 +376,7 @@ export function calculateFine(
       base: rule.base,
       monthlyFee,
       occurrence,
-      precedents: precedents.map(({ processId, code, occurredOn }) => ({
-        processId,
-        code,
-        occurredOn,
-      })),
+      precedents,
       step,
       stepAmount,
       modifiers,

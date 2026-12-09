@@ -5,9 +5,11 @@ import type {
 } from '../../ai-context/agent-kit/labeled-sources';
 import {
   arrayOf,
+  booleanField,
   CITATION_JSON_SCHEMA,
   citationOf,
   enumField,
+  flag,
   list,
   type NormativeCitation,
   nullableEnumField,
@@ -24,8 +26,10 @@ import {
 } from '../../ai-context/agent-kit/structured-output';
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import {
+  ConciliationRequirement,
   FineBase,
   FineModifierKind,
+  MeasureExecution,
   FineSanctionKind,
   FineUnit,
   RecidivismScope,
@@ -44,12 +48,17 @@ export interface ProposedFineRule<C = NormativeCitation> {
   conductName: string | null;
   conductDescription: string | null;
   sanctionKind: FineSanctionKind;
-  nonPecuniaryMeasure: string | null;
   base: FineBase | null;
+  /**
+   * Un escalón es en dinero (`value` y `unit`) o una medida no pecuniaria
+   * (`measureDescription` y `measureExecution`), solo en PSC.
+   */
   steps: {
     fromOccurrence: number;
     value: number | null;
     unit: FineUnit | null;
+    measureDescription: string | null;
+    measureExecution: MeasureExecution | null;
   }[];
   recidivism: {
     windowMonths: number | null;
@@ -65,6 +74,15 @@ export interface ProposedFineRule<C = NormativeCitation> {
   }[];
   cap: { value: number | null; unit: FineUnit | null };
   rounding: { mode: RoundingMode | null; multiple: number | null };
+  citations: C[];
+  /** Solo PSC; en IPA, `requirement` es `null`. */
+  conciliation: ProposedConciliation<C>;
+}
+
+export interface ProposedConciliation<C = NormativeCitation> {
+  requirement: ConciliationRequirement | null;
+  onlyWithAffectedParty: boolean;
+  upToOccurrence: number | null;
   citations: C[];
 }
 
@@ -130,13 +148,16 @@ export const FINE_SCHEDULE_PROPOSAL_SCHEMA: LlmOutputSchema = {
         conductName: nullableString,
         conductDescription: nullableString,
         sanctionKind: enumField(Object.values(FineSanctionKind)),
-        nonPecuniaryMeasure: nullableString,
         base: nullableEnumField(Object.values(FineBase)),
         steps: arrayOf(
           strictObject({
             fromOccurrence: { type: 'integer' },
             value: nullableNumber,
             unit: nullableEnumField(Object.values(FineUnit)),
+            measureDescription: nullableString,
+            measureExecution: nullableEnumField(
+              Object.values(MeasureExecution),
+            ),
           }),
         ),
         recidivism: strictObject({
@@ -162,6 +183,14 @@ export const FINE_SCHEDULE_PROPOSAL_SCHEMA: LlmOutputSchema = {
           multiple: nullableNumber,
         }),
         citations,
+        conciliation: strictObject({
+          requirement: nullableEnumField(
+            Object.values(ConciliationRequirement),
+          ),
+          onlyWithAffectedParty: booleanField,
+          upToOccurrence: nullableNumber,
+          citations,
+        }),
       }),
     ),
     gaps: arrayOf(
@@ -209,10 +238,6 @@ const ruleOf = (value: unknown, path: string): ProposedFineRule => {
       json.sanctionKind,
       `${path}.sanctionKind`,
     ),
-    nonPecuniaryMeasure: optionalText(
-      json.nonPecuniaryMeasure,
-      `${path}.nonPecuniaryMeasure`,
-    ),
     base: optionalOneOf(Object.values(FineBase), json.base, `${path}.base`),
     steps: list(json.steps, `${path}.steps`, (entry, stepPath) => {
       const step = record(entry, stepPath);
@@ -230,6 +255,15 @@ const ruleOf = (value: unknown, path: string): ProposedFineRule => {
           Object.values(FineUnit),
           step.unit,
           `${stepPath}.unit`,
+        ),
+        measureDescription: optionalText(
+          step.measureDescription,
+          `${stepPath}.measureDescription`,
+        ),
+        measureExecution: optionalOneOf(
+          Object.values(MeasureExecution),
+          step.measureExecution,
+          `${stepPath}.measureExecution`,
         ),
       };
     }),
@@ -279,6 +313,31 @@ const ruleOf = (value: unknown, path: string): ProposedFineRule => {
       ),
       multiple: optionalNumber(rounding.multiple, `${path}.rounding.multiple`),
     },
+    citations: list(json.citations, `${path}.citations`, citationOf),
+    conciliation: conciliationOf(json.conciliation, `${path}.conciliation`),
+  };
+};
+
+const conciliationOf = (value: unknown, path: string): ProposedConciliation => {
+  const json = record(value, path);
+  const upToOccurrence = optionalNumber(
+    json.upToOccurrence,
+    `${path}.upToOccurrence`,
+  );
+  return {
+    requirement: optionalOneOf(
+      Object.values(ConciliationRequirement),
+      json.requirement,
+      `${path}.requirement`,
+    ),
+    onlyWithAffectedParty: flag(
+      json.onlyWithAffectedParty,
+      `${path}.onlyWithAffectedParty`,
+    ),
+    upToOccurrence:
+      upToOccurrence !== null && Number.isInteger(upToOccurrence)
+        ? upToOccurrence
+        : null,
     citations: list(json.citations, `${path}.citations`, citationOf),
   };
 };

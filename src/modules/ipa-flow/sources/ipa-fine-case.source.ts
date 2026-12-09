@@ -44,6 +44,7 @@ export class IpaFineCaseSource extends FineCaseSource {
       assemblyId: file.assemblyId,
       propertyId: process.propertyId,
       ownerIds,
+      respondentIds: ownerIds,
       unitLocation: file.unitLocation,
       monthlyFee: request.monthlyFee,
       fallbackRule: request.fallbackRule,
@@ -52,6 +53,8 @@ export class IpaFineCaseSource extends FineCaseSource {
       allegation: null,
       statement: null,
       evidence: [],
+      hasAffectedParty: false,
+      breachedAgreementOf: null,
     };
   }
 }

@@ -20,6 +20,11 @@ export interface FineCaseFile {
   propertyId: string;
   /** Membresías de los propietarios de la unidad a la fecha del hecho. */
   ownerIds: string[];
+  /**
+   * Membresías de los responsables del proceso: en PSC, los arrendatarios si
+   * la unidad está arrendada y, si no, los propietarios; en IPA, los propietarios.
+   */
+  respondentIds: string[];
   /** «Torre 3 - Apartamento 101». */
   unitLocation: string;
   /** Cuota mensual de expensa común de la unidad, en pesos; `null` si no está registrada. */
@@ -39,6 +44,10 @@ export interface FineCaseFile {
   statement: string | null;
   /** Solo PSC: pruebas del expediente. */
   evidence: ContextDocumentRef[];
+  /** Solo PSC: si se registró parte afectada (condición de la conciliación previa). */
+  hasAffectedParty: boolean;
+  /** Solo PSC: expediente conciliado cuyo acuerdo se incumplió, si de ahí nace este. */
+  breachedAgreementOf: string | null;
 }
 
 /**

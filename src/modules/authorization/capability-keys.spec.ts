@@ -8,6 +8,11 @@ import {
   SANCTION_FLOW_CAPABILITY_SEED,
   SANCTION_FLOW_ROLE_GRANTS,
 } from '../../migrations/1797500000000-SanctionFlow';
+import {
+  PSC_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+  PSC_CAPABILITY_SEED,
+  PSC_ROLE_GRANTS,
+} from '../../migrations/1797700000000-PscFineCapabilities';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import {
   CAPABILITY_DOMAIN_PATTERN,
@@ -21,6 +26,7 @@ const ALL_CAPABILITY_SEEDS = [
   ...SYSTEM_CAPABILITY_SEED,
   ...FINE_CAPABILITY_SEED,
   ...SANCTION_FLOW_CAPABILITY_SEED,
+  ...PSC_CAPABILITY_SEED,
 ];
 
 describe('catálogo de roles y capacidades', () => {
@@ -41,11 +47,32 @@ describe('catálogo de roles y capacidades', () => {
     const granted = [
       ...Object.values(SANCTION_FLOW_ROLE_GRANTS).flat(),
       ...ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+      ...Object.values(PSC_ROLE_GRANTS).flat(),
+      ...PSC_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
     ];
     expect(granted.filter((key) => !known.has(key))).toEqual([]);
     expect(SANCTION_FLOW_ROLE_GRANTS.ADMINISTRADOR).not.toContain(
       'sanctions.council.decide',
     );
+  });
+
+  it('confirmar la clasificación y fijar el valor PSC son solo del Consejo', () => {
+    expect(PSC_ADMINISTRATOR_EXCLUDED_CAPABILITIES).toEqual(
+      expect.arrayContaining([
+        'fines.classification.confirm',
+        'fines.assessment.confirm',
+      ]),
+    );
+    expect(PSC_ROLE_GRANTS.CONSEJO_ADMINISTRACION).toEqual(
+      expect.arrayContaining([
+        'fines.classification.manage',
+        'fines.classification.confirm',
+        'fines.assessment.confirm',
+      ]),
+    );
+    expect(PSC_ROLE_GRANTS.COMITE_CONVIVENCIA).toEqual([
+      'sanctions.conciliation.record',
+    ]);
   });
 
   it('la migración siembra los diez roles del requerimiento', () => {

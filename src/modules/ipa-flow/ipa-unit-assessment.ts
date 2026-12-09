@@ -72,7 +72,10 @@ export class IpaUnitAssessor {
           owners,
           assessment: ownersMissing.length
             ? { kind: 'BLOCKED', missing: ownersMissing }
-            : { kind: 'NON_PECUNIARY', measure: calculation.measure },
+            : {
+                kind: 'NON_PECUNIARY',
+                measure: calculation.measure.description,
+              },
         };
       case 'BLOCKED':
         return {

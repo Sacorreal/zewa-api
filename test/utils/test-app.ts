@@ -6,6 +6,10 @@ import {
   SANCTION_FLOW_ROLE_GRANTS,
 } from '../../src/migrations/1797500000000-SanctionFlow';
 import { ROLE_SEED } from '../../src/migrations/1797100000000-RolesAndCapabilities';
+import {
+  PSC_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+  PSC_ROLE_GRANTS,
+} from '../../src/migrations/1797700000000-PscFineCapabilities';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { LLM_OPTIONS, LlmProvider } from '../../src/shared/ai';
@@ -120,6 +124,17 @@ export async function resetDatabase(dataSource: DataSource): Promise<void> {
   await restoreAuthorizationSeed(dataSource);
 }
 
+/** Capacidades de sistema que el administrador no recibe, según todas las migraciones. */
+export const ADMINISTRATOR_EXCLUSIONS = [
+  ...ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+  ...PSC_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+];
+
+/** Reparto por rol de todas las migraciones (sin el administrador, que recibe el resto). */
+const ROLE_GRANTS = [SANCTION_FLOW_ROLE_GRANTS, PSC_ROLE_GRANTS].flatMap(
+  (grants) => Object.entries(grants),
+);
+
 /** Deja roles, capacidades y sus vínculos como los siembra la migración. */
 export async function restoreAuthorizationSeed(
   dataSource: DataSource,
@@ -134,9 +149,9 @@ export async function restoreAuthorizationSeed(
   }
   await dataSource.query(
     `INSERT INTO "role_capabilities" ("role_code", "capability_id") SELECT 'ADMINISTRADOR', "id" FROM "capabilities" WHERE "is_system" AND NOT ("key" = ANY($1))`,
-    [ADMINISTRATOR_EXCLUDED_CAPABILITIES],
+    [ADMINISTRATOR_EXCLUSIONS],
   );
-  for (const [role, keys] of Object.entries(SANCTION_FLOW_ROLE_GRANTS)) {
+  for (const [role, keys] of ROLE_GRANTS) {
     await dataSource.query(
       `INSERT INTO "role_capabilities" ("role_code", "capability_id") SELECT $1, "id" FROM "capabilities" WHERE "key" = ANY($2) ON CONFLICT DO NOTHING`,
       [role, keys],

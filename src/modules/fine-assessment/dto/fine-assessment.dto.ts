@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -15,12 +16,15 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import {
+  ConciliationRequirement,
   FineBase,
   FineModifierKind,
+  MeasureExecution,
   FineRuleOrigin,
   FineSanctionKind,
   FineUnit,
@@ -106,19 +110,63 @@ export class FineConductDto {
   description: string;
 }
 
+export class NonPecuniaryMeasureDto {
+  @IsString()
+  @IsNotEmpty({ message: 'Describe la medida no pecuniaria.' })
+  @MaxLength(FINE_TEXT_LIMITS.name)
+  description: string;
+
+  @IsEnum(MeasureExecution)
+  execution: MeasureExecution;
+}
+
+/** Escalón en dinero (`value` y `unit`) o medida no pecuniaria (`measure`), nunca ambos. */
 export class FineStepDto {
   @IsInt()
   @Min(1)
   @Max(99)
   fromOccurrence: number;
 
+  @ValidateIf((step: FineStepDto) => !step.measure)
   @IsNumber({ maxDecimalPlaces: 4 })
   @IsPositive({ message: 'El valor debe ser mayor que cero.' })
   @Max(1_000_000_000)
-  value: number;
+  value?: number;
 
+  @ValidateIf((step: FineStepDto) => !step.measure)
   @IsEnum(FineUnit)
-  unit: FineUnit;
+  unit?: FineUnit;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NonPecuniaryMeasureDto)
+  measure?: NonPecuniaryMeasureDto;
+}
+
+export class FineConciliationConditionsDto {
+  @IsBoolean()
+  onlyWithAffectedParty: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(99)
+  upToOccurrence?: number | null;
+}
+
+export class FineConciliationDto {
+  @IsEnum(ConciliationRequirement)
+  requirement: ConciliationRequirement;
+
+  @ValidateNested()
+  @Type(() => FineConciliationConditionsDto)
+  conditions: FineConciliationConditionsDto;
+
+  @IsArray()
+  @ArrayMaxSize(FINE_TEXT_LIMITS.citations)
+  @ValidateNested({ each: true })
+  @Type(() => FineCitationDto)
+  citations: FineCitationDto[];
 }
 
 export class FineRecidivismDto {
@@ -196,11 +244,6 @@ export class FineRuleDto {
   sanctionKind: FineSanctionKind;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(FINE_TEXT_LIMITS.description)
-  nonPecuniaryMeasure?: string | null;
-
-  @IsOptional()
   @IsEnum(FineBase)
   base?: FineBase | null;
 
@@ -241,6 +284,12 @@ export class FineRuleDto {
   @ValidateNested({ each: true })
   @Type(() => FineCitationDto)
   citations: FineCitationDto[];
+
+  /** Solo PSC (obligatoria en convivencia); en IPA se omite o va en `null`. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => FineConciliationDto)
+  conciliation?: FineConciliationDto | null;
 
   @IsEnum(FineRuleOrigin)
   origin: FineRuleOrigin;

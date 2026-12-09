@@ -53,6 +53,7 @@ export class IpaFineFacts {
         occurredOn: incident.heldOn,
         propertyId: incident.propertyId,
         ownerIds: incident.ownerIds,
+        respondentIds: incident.ownerIds,
         monthlyFee: property.monthlyFee,
         precedents,
         successiveAmounts: [],
@@ -80,14 +81,19 @@ export class IpaFineFacts {
       .andWhere('file.assemblyDate < :heldOn', { heldOn });
     if (processId) query.andWhere('process.id <> :processId', { processId });
     const files = await query.orderBy('file.assemblyDate', 'ASC').getMany();
-    return files.map((file) => ({
-      processId: file.sanctionProcessId,
-      code: file.sanctionProcess!.code,
-      type: SanctionProcessType.AssemblyParticipation,
-      conductKey: null,
-      occurredOn: file.assemblyDate!,
-      propertyId,
-      ownerIds: file.owners.map(({ membershipId }) => membershipId),
-    }));
+    return files.map((file) => {
+      const ownerIds = file.owners.map(({ membershipId }) => membershipId);
+      return {
+        processId: file.sanctionProcessId,
+        code: file.sanctionProcess!.code,
+        type: SanctionProcessType.AssemblyParticipation,
+        conductKey: null,
+        occurredOn: file.assemblyDate!,
+        propertyId,
+        ownerIds,
+        // En IPA el proceso se adelanta con los propietarios.
+        respondentIds: ownerIds,
+      };
+    });
   }
 }

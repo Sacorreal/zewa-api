@@ -1,11 +1,15 @@
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import {
+  ConciliationRequirement,
   FineBase,
   type FineRule,
   FineRuleOrigin,
   FineSanctionKind,
   FineUnit,
+  isMeasureStep,
   LEGAL_CAP_INSTALLMENTS,
+  type MonetaryStep,
+  RecidivismSubject,
   UNITS_BY_BASE,
 } from './fine-rule';
 
@@ -14,25 +18,15 @@ export type FineScheduleScope = 'TENANT' | 'ASSEMBLY';
 
 const MAX_RULE_PERCENT = 100 * LEGAL_CAP_INSTALLMENTS;
 
-function stepErrors(rule: FineRule): string[] {
-  const label = `Regla «${rule.key}»`;
-  if (rule.sanctionKind === FineSanctionKind.NonPecuniary) {
-    const errors: string[] = [];
-    if (!rule.nonPecuniaryMeasure?.trim()) {
-      errors.push(`${label}: describe la medida no pecuniaria.`);
-    }
-    if (rule.steps.length || rule.base) {
-      errors.push(
-        `${label}: una sanción no pecuniaria no lleva base ni escala de valores.`,
-      );
-    }
-    return errors;
-  }
-  if (!rule.base) return [`${label}: indica la base del cálculo.`];
-  if (!rule.steps.length) return [`${label}: define al menos un valor.`];
+const isCoexistence = (rule: FineRule): boolean =>
+  rule.processType === SanctionProcessType.Coexistence;
 
+const monetaryStepsOf = (rule: FineRule): MonetaryStep[] =>
+  rule.steps.filter((step): step is MonetaryStep => !isMeasureStep(step));
+
+function scaleErrors(rule: FineRule, label: string): string[] {
+  if (!rule.steps.length) return [`${label}: define al menos un escalón.`];
   const errors: string[] = [];
-  const allowed = UNITS_BY_BASE[rule.base];
   const sorted = [...rule.steps].sort(
     (a, b) => a.fromOccurrence - b.fromOccurrence,
   );
@@ -42,12 +36,7 @@ function stepErrors(rule: FineRule): string[] {
   sorted.forEach((step, index) => {
     if (index > 0 && step.fromOccurrence === sorted[index - 1].fromOccurrence) {
       errors.push(
-        `${label}: hay dos valores para la ocurrencia ${step.fromOccurrence}.`,
-      );
-    }
-    if (!allowed.includes(step.unit)) {
-      errors.push(
-        `${label}: la unidad ${step.unit} no corresponde a la base ${rule.base}.`,
+        `${label}: hay dos escalones para la ocurrencia ${step.fromOccurrence}.`,
       );
     }
   });
@@ -56,6 +45,49 @@ function stepErrors(rule: FineRule): string[] {
       `${label}: la escala por reincidencia necesita la ventana, el sujeto y el alcance de los antecedentes.`,
     );
   }
+  return errors;
+}
+
+/** Escalones no pecuniarios: solo PSC, con la medida descrita. */
+function measureErrors(rule: FineRule, label: string): string[] {
+  const measures = rule.steps.filter(isMeasureStep);
+  if (!measures.length) return [];
+  if (!isCoexistence(rule)) {
+    return [
+      `${label}: solo las conductas de convivencia admiten escalones no pecuniarios.`,
+    ];
+  }
+  return measures.some(({ measure }) => !measure.description.trim())
+    ? [`${label}: describe la medida no pecuniaria de cada escalón.`]
+    : [];
+}
+
+/**
+ * Coherencia de la clase de sanción con la escala: una regla pecuniaria tiene
+ * al menos un escalón en dinero (y su base); una no pecuniaria, solo medidas.
+ */
+function kindErrors(rule: FineRule, label: string): string[] {
+  const monetary = monetaryStepsOf(rule);
+  if (rule.sanctionKind === FineSanctionKind.NonPecuniary) {
+    return monetary.length || rule.base
+      ? [
+          `${label}: una sanción no pecuniaria solo lleva medidas, sin base ni valores en dinero.`,
+        ]
+      : [];
+  }
+  if (!monetary.length) {
+    return [
+      `${label}: una sanción pecuniaria necesita al menos un valor en dinero.`,
+    ];
+  }
+  if (!rule.base) return [`${label}: indica la base del cálculo.`];
+  const allowed = UNITS_BY_BASE[rule.base];
+  const errors = monetary
+    .filter(({ unit }) => !allowed.includes(unit))
+    .map(
+      ({ unit }) =>
+        `${label}: la unidad ${unit} no corresponde a la base ${rule.base}.`,
+    );
   if (
     rule.cap &&
     rule.base === FineBase.FixedAmount &&
@@ -66,9 +98,54 @@ function stepErrors(rule: FineRule): string[] {
   return errors;
 }
 
+function conciliationErrors(rule: FineRule, label: string): string[] {
+  const conciliation = rule.conciliation ?? null;
+  if (!isCoexistence(rule)) {
+    return conciliation
+      ? [`${label}: la regla IPA no lleva exigencia de conciliación previa.`]
+      : [];
+  }
+  if (!conciliation) {
+    return [
+      `${label}: indica si el reglamento exige la conciliación previa ante el comité de convivencia.`,
+    ];
+  }
+  const { onlyWithAffectedParty, upToOccurrence } = conciliation.conditions;
+  if (conciliation.requirement === ConciliationRequirement.NotRequired) {
+    return onlyWithAffectedParty || upToOccurrence !== null
+      ? [`${label}: si la conciliación no se exige, no lleva condiciones.`]
+      : [];
+  }
+  const errors: string[] = [];
+  if (upToOccurrence !== null && upToOccurrence < 1) {
+    errors.push(
+      `${label}: la conciliación se exige a partir de la primera ocurrencia.`,
+    );
+  }
+  if (rule.origin === FineRuleOrigin.Agent && !conciliation.citations.length) {
+    errors.push(
+      `${label}: la exigencia de conciliación previa no tiene cita válida. Asúmela como regla del administrador o cámbiala.`,
+    );
+  }
+  return errors;
+}
+
 function ruleErrors(rule: FineRule, scope: FineScheduleScope): string[] {
   const label = `Regla «${rule.key}»`;
-  const errors = stepErrors(rule);
+  const errors = [
+    ...scaleErrors(rule, label),
+    ...measureErrors(rule, label),
+    ...kindErrors(rule, label),
+    ...conciliationErrors(rule, label),
+  ];
+  if (
+    rule.recidivism?.subject === RecidivismSubject.Respondent &&
+    !isCoexistence(rule)
+  ) {
+    errors.push(
+      `${label}: la reincidencia del responsable solo aplica a conductas de convivencia.`,
+    );
+  }
   if (
     scope === 'ASSEMBLY' &&
     rule.processType !== SanctionProcessType.AssemblyParticipation
@@ -77,7 +154,7 @@ function ruleErrors(rule: FineRule, scope: FineScheduleScope): string[] {
       `${label}: la tabla de una asamblea solo admite la regla de participación en la asamblea (IPA).`,
     );
   }
-  if (rule.processType === SanctionProcessType.Coexistence && !rule.conduct) {
+  if (isCoexistence(rule) && !rule.conduct) {
     errors.push(`${label}: nombra y describe la conducta de convivencia.`);
   }
   if (
@@ -141,7 +218,7 @@ export function legalCapWarnings(rules: readonly FineRule[]): string[] {
   return rules
     .filter(
       (rule) =>
-        rule.steps.some(({ value, unit }) => exceeds(value, unit)) ||
+        monetaryStepsOf(rule).some(({ value, unit }) => exceeds(value, unit)) ||
         (rule.cap !== null && exceeds(rule.cap.value, rule.cap.unit)),
     )
     .map(
@@ -149,3 +226,12 @@ export function legalCapWarnings(rules: readonly FineRule[]): string[] {
         `La regla «${rule.key}» supera el tope legal de dos cuotas por multa (Ley 675 de 2001, art. 59): al tasar se limitará a ese tope.`,
     );
 }
+
+/** Reglas que exigen la conciliación previa (la tabla las admite solo con la etapa habilitada). */
+export const conciliationRequiredRules = (
+  rules: readonly FineRule[],
+): FineRule[] =>
+  rules.filter(
+    ({ conciliation }) =>
+      conciliation?.requirement === ConciliationRequirement.Required,
+  );

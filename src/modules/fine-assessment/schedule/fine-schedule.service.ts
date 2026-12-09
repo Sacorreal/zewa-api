@@ -31,7 +31,9 @@ import type { AuditValues } from '../../audit/entities/audit-log.entity';
 import type {
   ConfirmFineScheduleDto,
   FineCitationDto,
+  FineConciliationDto,
   FineRuleDto,
+  FineStepDto,
 } from '../dto/fine-assessment.dto';
 import {
   FINE_PROPOSAL_RUNNING_ASSEMBLY_UNIQUE,
@@ -55,12 +57,15 @@ import {
   toProposalView,
   toScheduleView,
 } from '../fine-assessment.views';
-import type { FineRule } from '../rules/fine-rule';
+import type { FineConciliation, FineRule, FineStep } from '../rules/fine-rule';
 import {
+  conciliationRequiredRules,
   type FineScheduleScope,
   legalCapWarnings,
   validateRuleSet,
 } from '../rules/fine-rule-set';
+import { ConciliationStage } from './conciliation-stage';
+import { conciliationDeviations } from './conciliation-deviations';
 import {
   type ScheduleProposalResult,
   FineScheduleAgent,
@@ -95,6 +100,7 @@ export class FineScheduleService {
     private readonly agent: FineScheduleAgent,
     private readonly audit: AuditService,
     private readonly eventBus: EventBusService,
+    private readonly conciliationStage: ConciliationStage,
     @Inject(LLM_OPTIONS) private readonly llm: LlmOptions,
   ) {}
 
@@ -225,10 +231,19 @@ export class FineScheduleService {
       toRule(rule, proposal?.sources ?? null, errors),
     );
     errors.push(...validateRuleSet(rules, scopeOf(assemblyId)));
+    errors.push(...(await this.conciliationStageErrors(tenantId, rules)));
     const justification = trimmed(dto.justification);
     if (proposal?.proposal?.conflicts.length && !justification) {
       errors.push(
         'La propuesta reportó conflictos entre documentos: explica en la justificación cómo los resolviste.',
+      );
+    }
+    const deviations = proposal?.proposal
+      ? conciliationDeviations(rules, proposal.proposal.rules)
+      : [];
+    if (deviations.length && !justification) {
+      errors.push(
+        `La exigencia de conciliación previa se aparta de la propuesta del agente en ${deviations.map((key) => `«${key}»`).join(', ')}: explica el cambio en la justificación.`,
       );
     }
     if (errors.length) throw new BadRequestException(errors);
@@ -286,6 +301,22 @@ export class FineScheduleService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Coherencia con la configuración del conjunto: una conducta que exige la
+   * conciliación previa solo se confirma si la etapa está habilitada.
+   */
+  private async conciliationStageErrors(
+    tenantId: string,
+    rules: readonly FineRule[],
+  ): Promise<string[]> {
+    const requiring = conciliationRequiredRules(rules);
+    if (!requiring.length || (await this.conciliationStage.isEnabled(tenantId)))
+      return [];
+    return [
+      `Las conductas ${requiring.map(({ key }) => `«${key}»`).join(', ')} exigen la conciliación previa, pero el conjunto no tiene habilitada la etapa de conciliación ante el comité de convivencia. Habilítala en la configuración de procesos sancionatorios o cambia la exigencia.`,
+    ];
   }
 
   private async completedProposal(
@@ -391,13 +422,8 @@ function toRule(
         }
       : null,
     sanctionKind: dto.sanctionKind,
-    nonPecuniaryMeasure: trimmed(dto.nonPecuniaryMeasure),
     base: dto.base ?? null,
-    steps: dto.steps.map(({ fromOccurrence, value, unit }) => ({
-      fromOccurrence,
-      value,
-      unit,
-    })),
+    steps: dto.steps.map((step) => toStep(step, context, errors)),
     recidivism: dto.recidivism
       ? {
           windowMonths: dto.recidivism.windowMonths,
@@ -423,6 +449,50 @@ function toRule(
       : null,
     basis: trimmed(dto.basis),
     citations: resolveCitations(dto.citations, sources, context, errors),
+    conciliation: dto.conciliation
+      ? toConciliation(dto.conciliation, sources, context, errors)
+      : null,
     origin: dto.origin,
+  };
+}
+
+function toStep(
+  { fromOccurrence, value, unit, measure }: FineStepDto,
+  context: string,
+  errors: string[],
+): FineStep {
+  if (!measure) return { fromOccurrence, value: value!, unit: unit! };
+  if (value !== undefined || unit !== undefined) {
+    errors.push(
+      `${context}: el escalón de la ocurrencia ${fromOccurrence} es en dinero o una medida no pecuniaria, no ambas cosas.`,
+    );
+  }
+  return {
+    fromOccurrence,
+    measure: {
+      description: measure.description.trim(),
+      execution: measure.execution,
+    },
+  };
+}
+
+function toConciliation(
+  dto: FineConciliationDto,
+  sources: readonly LabeledSource[] | null,
+  context: string,
+  errors: string[],
+): FineConciliation {
+  return {
+    requirement: dto.requirement,
+    conditions: {
+      onlyWithAffectedParty: dto.conditions.onlyWithAffectedParty,
+      upToOccurrence: dto.conditions.upToOccurrence ?? null,
+    },
+    citations: resolveCitations(
+      dto.citations,
+      sources,
+      `${context}, conciliación previa`,
+      errors,
+    ),
   };
 }

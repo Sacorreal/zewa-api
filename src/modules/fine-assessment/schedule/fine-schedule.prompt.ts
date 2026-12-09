@@ -14,14 +14,21 @@ Tipos de proceso:
 
 Para cada regla:
 - "key": identificador corto en minúsculas con guiones (p. ej. "ipa", "ruido-nocturno").
-- "sanctionKind": PECUNIARY si es multa en dinero; NON_PECUNIARY si es otra medida (publicación, restricción de uso de zonas comunes no esenciales...), descrita en "nonPecuniaryMeasure".
-- "base": MONTHLY_FEE si el valor se expresa sobre la cuota de administración (expensa común) de la unidad; FIXED_AMOUNT si es un valor en pesos.
-- "steps": la escala por número de ocurrencia. "fromOccurrence" 1 = primera vez, 2 = primera reincidencia... El último escalón aplica a esa ocurrencia y a las siguientes. "unit": INSTALLMENTS (número de cuotas) o PERCENT (porcentaje de la cuota) con base MONTHLY_FEE; PESOS con base FIXED_AMOUNT.
-- "recidivism": "windowMonths" (periodo en meses, hacia atrás desde el hecho, en que una sanción anterior cuenta como antecedente), "subject" (UNIT si la reincidencia es de la unidad, OWNER si es del propietario) y "scope" (SAME_CONDUCT, SAME_PROCESS_TYPE o ANY_SANCTION).
+- "sanctionKind": PECUNIARY si al menos un escalón es una multa en dinero; NON_PECUNIARY si todos los escalones son otras medidas (amonestación escrita, publicación, restricción de uso de zonas comunes no esenciales...).
+- "base": MONTHLY_FEE si el valor se expresa sobre la cuota de administración (expensa común) de la unidad; FIXED_AMOUNT si es un valor en pesos; null si la regla es NON_PECUNIARY.
+- "steps": la escala por número de ocurrencia. "fromOccurrence" 1 = primera vez, 2 = primera reincidencia... El último escalón aplica a esa ocurrencia y a las siguientes. Cada escalón es una de dos cosas:
+  - En dinero: "value" y "unit" (INSTALLMENTS = número de cuotas o PERCENT = porcentaje de la cuota, con base MONTHLY_FEE; PESOS con base FIXED_AMOUNT), con "measureDescription" y "measureExecution" en null.
+  - Solo PSC, una medida no pecuniaria: "measureDescription" (p. ej. "amonestación escrita", "restricción del uso del salón comunal por 30 días") y "measureExecution" (WITH_DURATION si se aplica entre una fecha de inicio y una de fin; IMMEDIATE si se cumple con la firmeza de la resolución, como la amonestación), con "value" y "unit" en null. Por ejemplo, «1.ª vez amonestación escrita; 2.ª, 100 % de la cuota; 3.ª o más, 150 %» es una sola regla PECUNIARY con tres escalones, el primero no pecuniario.
+- "recidivism": "windowMonths" (periodo en meses, hacia atrás desde el hecho, en que una sanción anterior cuenta como antecedente), "subject" (UNIT si la reincidencia es de la unidad, OWNER si es del propietario y, solo en PSC, RESPONDENT si es de la persona que reside en la unidad y responde por el hecho, arrendatario o propietario, aunque el antecedente sea de otra unidad) y "scope" (SAME_CONDUCT, SAME_PROCESS_TYPE o ANY_SANCTION).
 - "modifiers": SOLO los agravantes y atenuantes que el documento enumere expresamente, con su efecto en porcentaje ("percent", magnitud positiva) y su cita. No crees circunstancias que el documento no menciona.
 - "cap": tope propio del reglamento, si existe ("value" y "unit"); si no hay, ambos en null.
 - "rounding": regla de redondeo si el documento la fija ("mode" NEAREST, UP o DOWN y "multiple" 1, 100 o 1000); si no, ambos en null.
 - "citations": documento (etiqueta D1, D2...), artículo, numeral y página cuando estén disponibles, y en "excerpt" el fragmento que respalda la regla.
+- "conciliation": si el reglamento exige conciliar ante el comité de convivencia antes de sancionar la conducta (Ley 675 de 2001, art. 58). En IPA, "requirement" en null, "onlyWithAffectedParty" en false, "upToOccurrence" en null y sin citas. En PSC:
+  - "requirement": REQUIRED solo si el documento EXIGE la conciliación (o el trámite ante el comité) antes de sancionar, con la cita del artículo. Una facultad ("podrá acudir al comité") no es exigencia: NOT_REQUIRED.
+  - Una cláusula general ("todo conflicto de convivencia se someterá previamente al comité") se aplica a todas las conductas PSC, cada una con la misma cita. Una cláusula que cubre solo ciertas conductas o situaciones se aplica solo a esas.
+  - Condiciones, solo de esta lista cerrada: "onlyWithAffectedParty" (true si solo se exige cuando hay una persona perjudicada por el hecho) y "upToOccurrence" (p. ej. 1 si solo se exige la primera vez; null = todas). Si el reglamento la condiciona a algo que no está en la lista ("cuando el comité lo considere conveniente"), no inventes una condición: regístralo en "ambiguities" y propón el valor de la lectura literal.
+  - Si el reglamento no dice nada, NOT_REQUIRED sin condiciones ni citas (no es un vacío). Si dos documentos se contradicen sobre la exigencia, regístralo en "conflicts".
 
 Reglas de rigor:
 - Usa exclusivamente los documentos entregados. No inventes artículos, numerales, valores, fechas ni disposiciones.

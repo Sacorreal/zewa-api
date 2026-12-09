@@ -1,7 +1,10 @@
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import type { FineFacts, FinePrecedent } from './fine-calculator';
 import {
+  ConciliationRequirement,
   FineBase,
+  MeasureExecution,
+  NO_CONCILIATION_CONDITIONS,
   FineRuleOrigin,
   FineSanctionKind,
   FineUnit,
@@ -26,7 +29,6 @@ export const ipaRule = (overrides: Partial<FineRule> = {}): FineRule => ({
   processType: SanctionProcessType.AssemblyParticipation,
   conduct: null,
   sanctionKind: FineSanctionKind.Pecuniary,
-  nonPecuniaryMeasure: null,
   base: FineBase.MonthlyFee,
   steps: [
     { fromOccurrence: 1, value: 1, unit: FineUnit.Installments },
@@ -42,6 +44,48 @@ export const ipaRule = (overrides: Partial<FineRule> = {}): FineRule => ({
   rounding: null,
   basis: null,
   citations: [citationFixture],
+  conciliation: null,
+  origin: FineRuleOrigin.Agent,
+  ...overrides,
+});
+
+/**
+ * Conducta PSC del ejemplo del requerimiento: 1.ª amonestación escrita;
+ * 2.ª 100 % de la cuota; 3.ª o más 150 %. Reincidencia de la unidad en 12
+ * meses; no exige conciliación.
+ */
+export const pscRule = (overrides: Partial<FineRule> = {}): FineRule => ({
+  key: 'ruido',
+  processType: SanctionProcessType.Coexistence,
+  conduct: { name: 'Ruido excesivo', description: 'Ruido que perturba.' },
+  sanctionKind: FineSanctionKind.Pecuniary,
+  base: FineBase.MonthlyFee,
+  steps: [
+    {
+      fromOccurrence: 1,
+      measure: {
+        description: 'amonestación escrita',
+        execution: MeasureExecution.Immediate,
+      },
+    },
+    { fromOccurrence: 2, value: 100, unit: FineUnit.Percent },
+    { fromOccurrence: 3, value: 150, unit: FineUnit.Percent },
+  ],
+  recidivism: {
+    windowMonths: 12,
+    subject: RecidivismSubject.Unit,
+    scope: RecidivismScope.SameConduct,
+  },
+  modifiers: [],
+  cap: null,
+  rounding: null,
+  basis: null,
+  citations: [citationFixture],
+  conciliation: {
+    requirement: ConciliationRequirement.NotRequired,
+    conditions: NO_CONCILIATION_CONDITIONS,
+    citations: [],
+  },
   origin: FineRuleOrigin.Agent,
   ...overrides,
 });
@@ -56,6 +100,7 @@ export const precedent = (
   occurredOn: '2026-03-15',
   propertyId: 'unidad-1',
   ownerIds: ['propietario-1'],
+  respondentIds: ['propietario-1'],
   ...overrides,
 });
 
@@ -65,6 +110,7 @@ export const facts = (overrides: Partial<FineFacts> = {}): FineFacts => ({
   occurredOn: '2027-01-20',
   propertyId: 'unidad-1',
   ownerIds: ['propietario-1'],
+  respondentIds: ['propietario-1'],
   monthlyFee: 350_000,
   precedents: [],
   successiveAmounts: [],
