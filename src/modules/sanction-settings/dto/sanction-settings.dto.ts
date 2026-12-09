@@ -23,9 +23,6 @@ export class UpdateSanctionScheduleDto {
   councilResponseDays: number;
 
   @ScheduleDays()
-  judicialMarginDays: number;
-
-  @ScheduleDays()
   ipaDefenseDays: number;
 
   @ScheduleDays()

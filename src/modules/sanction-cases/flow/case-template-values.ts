@@ -27,7 +27,6 @@ export function caseTemplateValues(
     defenseTermDays: termWording(terms.defenseTermDays),
     appealTermDays: termWording(terms.appealTermDays),
     councilResponseDays: termWording(terms.councilResponseDays),
-    judicialMarginDays: termWording(terms.judicialMarginDays),
     summonsNotifiedOn: longDateOrNull(caseFile.summonsNotifiedOn),
     defenseDeadline: longDateOrNull(caseFile.defenseDeadline),
     resolutionNumber: caseFile.resolutionNumber,

@@ -228,7 +228,6 @@ export class CasePublicService {
             appealFiledOn: today,
             councilResponseDeadline: councilAppealDeadline(
               today,
-              context.caseFile.judicialDeadline!,
               context.caseFile.terms,
             ),
           });

@@ -30,9 +30,6 @@ export class SanctionScheduleEntity {
   @Column({ name: 'council_response_days', type: 'smallint' })
   councilResponseDays: number;
 
-  @Column({ name: 'judicial_margin_days', type: 'smallint' })
-  judicialMarginDays: number;
-
   @Column({ name: 'ipa_defense_days', type: 'smallint' })
   ipaDefenseDays: number;
 

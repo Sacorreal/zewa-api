@@ -87,7 +87,7 @@ export function formalNoticeEmail(
 
 /** Nota de la citación: derecho de defensa y plazo judicial (art. 29 C. P. y art. 62 Ley 675). */
 export const SUMMONS_STAGE_NOTE =
-  'De acuerdo con el artículo 29 de la Constitución Política (debido proceso), usted tiene derecho a presentar descargos; el término para hacerlo empieza a correr el día hábil siguiente a la recepción de este mensaje de datos. Si se le impone una sanción, el término para impugnarla ante un juez civil es el previsto en el artículo 62 de la Ley 675 de 2001, contado desde la notificación de la resolución.';
+  'De acuerdo con el artículo 29 de la Constitución Política (debido proceso), usted tiene derecho a presentar descargos; el término para hacerlo empieza a correr el día hábil siguiente a la recepción de este mensaje de datos. Si se le impone una sanción, el término para impugnarla ante un juez civil es el previsto en el artículo 62 de la Ley 675 de 2001, contado desde la notificación de la resolución o, si presenta recurso de reposición, desde la respuesta del Consejo de Administración.';
 
 export interface SanctionRemittanceInput {
   recipientName: string;
@@ -121,14 +121,14 @@ export function sanctionRemittanceEmail(
         `Adjunto a este oficio encontrará la Resolución de Sanción No. ${input.resolutionNumber}, mediante la cual se resuelve imponer una sanción consistente en: ${context.reason}.`,
       ),
       paragraph(
-        `Términos para la impugnación: podrá presentar su recurso de reposición ante el Consejo de Administración hasta el ${input.appealDeadline}, o acudir ante la justicia ordinaria (Juez Civil) antes del ${input.judicialDeadline}, de conformidad con el artículo 62 de la Ley 675 de 2001.`,
+        `Términos para la impugnación: podrá presentar su recurso de reposición ante el Consejo de Administración hasta el ${input.appealDeadline}. Si no lo presenta, podrá acudir ante la justicia ordinaria (Juez Civil) antes del ${input.judicialDeadline}; si lo presenta, el plazo de un mes calendario para acudir al juez se contará desde la respuesta del Consejo, de conformidad con el artículo 62 de la Ley 675 de 2001.`,
       ),
       button('PRESENTAR REPOSICIÓN', input.appealFormUrl),
       paragraph(
-        `Después del ${input.judicialDeadline}, sin que se haya interpuesto la respectiva impugnación judicial, la sanción quedará en firme y será plenamente exigible por la copropiedad.`,
+        `Si no presenta recurso de reposición ni impugnación judicial, después del ${input.judicialDeadline} la sanción quedará en firme y será plenamente exigible por la copropiedad.`,
       ),
       paragraph(
-        `Le recordamos que el valor de la sanción pecuniaria será cargado en su próximo estado de cuenta después del ${input.accountingChargeOn}. Usted podrá realizar el pago a través de los canales habituales (PSE, transferencia bancaria o corresponsal bancario), indicando la referencia de pago de su inmueble.`,
+        `Le recordamos que el valor de la sanción pecuniaria será cargado en su próximo estado de cuenta después del ${input.accountingChargeOn} (si presenta recurso de reposición, la fecha se recalculará desde la respuesta del Consejo). Usted podrá realizar el pago a través de los canales habituales (PSE, transferencia bancaria o corresponsal bancario), indicando la referencia de pago de su inmueble.`,
       ),
       paragraph(
         `El Consejo de Administración reitera que estas medidas buscan exclusivamente garantizar la sana convivencia, la seguridad y la valorización de nuestro patrimonio común en ${context.tenantName}.`,

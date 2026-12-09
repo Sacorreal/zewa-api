@@ -9,6 +9,7 @@ import {
 import { SanctionProcessAction as A } from '../../sanction-processes/sanction-process-transitions';
 import { formatLongDate } from '../../sanction-documents/template-formatters';
 import { CaseActs, councilValues } from '../acts/case-acts';
+import { judicialDeadlines } from '../case-deadlines';
 import { CaseRecipients } from '../case-recipients';
 import { CaseUnitOfWork, type CaseWork } from '../case-unit-of-work';
 import { SanctionAttachmentOrigin } from '../entities/sanction-attachment.entity';
@@ -181,7 +182,10 @@ export class CouncilCaseActions {
     );
   }
 
-  /** Paso 3.4.1.1.1: el Consejo resuelve el recurso de reposición. */
+  /**
+   * Paso 3.4.1.1.1: el Consejo resuelve el recurso de reposición. Si lo
+   * rechaza, el mes para acudir al juez corre de nuevo desde esta respuesta.
+   */
   decideAppeal(
     tenantId: string,
     processId: string,
@@ -216,6 +220,7 @@ export class CouncilCaseActions {
         if (dismissed) {
           await updateCaseFile(work.manager, context, {
             appealOutcome: APPEAL_OUTCOMES.appealDismissed,
+            ...judicialDeadlines(today),
           });
         }
         const decision = await this.acts.issue(
@@ -239,10 +244,7 @@ export class CouncilCaseActions {
           decision,
           SanctionMessageKind.AppealDecision,
         );
-        if (dismissed) {
-          // Si el plazo judicial ya pasó, sigue de inmediato a la verificación.
-          await this.timer.advance(work, context, today);
-        } else {
+        if (!dismissed) {
           await this.acts.closeRevoked(
             work,
             context,

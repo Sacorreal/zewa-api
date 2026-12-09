@@ -27,36 +27,36 @@ export function defenseDeadlines(notifiedOn: string, terms: CaseTerms) {
   };
 }
 
-/** Fechas que fija la notificación de la resolución de sanción. */
-export function resolutionDeadlines(notifiedOn: string, terms: CaseTerms) {
+/**
+ * Mes calendario para impugnar ante el juez (art. 62) y fecha de cargue al día
+ * hábil siguiente. Corre desde la notificación de la resolución si no hay
+ * reposición, o desde la respuesta del Consejo si la hubo.
+ */
+export function judicialDeadlines(startsOn: string) {
   const judicialDeadline = addCalendarMonthsToBusinessDay(
-    notifiedOn,
+    startsOn,
     JUDICIAL_TERM_MONTHS,
   );
   return {
-    resolutionNotifiedOn: notifiedOn,
-    appealDeadline: addBusinessDays(notifiedOn, terms.appealTermDays),
     judicialDeadline,
     accountingChargeOn: addBusinessDays(judicialDeadline, 1),
   };
 }
 
-/**
- * Plazo del Consejo para resolver la reposición: corre desde su presentación,
- * pero nunca llega a menos de [DIAS MARGEN] del vencimiento judicial.
- */
-export function councilAppealDeadline(
-  appealFiledOn: string,
-  judicialDeadline: string,
-  terms: CaseTerms,
-): string {
-  const byTerm = addBusinessDays(appealFiledOn, terms.councilResponseDays);
-  const byMargin = subtractBusinessDays(
-    judicialDeadline,
-    terms.judicialMarginDays,
-  );
-  return byTerm < byMargin ? byTerm : byMargin;
+/** Fechas que fija la notificación de la resolución de sanción. */
+export function resolutionDeadlines(notifiedOn: string, terms: CaseTerms) {
+  return {
+    resolutionNotifiedOn: notifiedOn,
+    appealDeadline: addBusinessDays(notifiedOn, terms.appealTermDays),
+    ...judicialDeadlines(notifiedOn),
+  };
 }
+
+/** Plazo del Consejo para resolver la reposición, desde su presentación. */
+export const councilAppealDeadline = (
+  appealFiledOn: string,
+  terms: CaseTerms,
+): string => addBusinessDays(appealFiledOn, terms.councilResponseDays);
 
 type CaseDates = Pick<
   SanctionCaseFile,

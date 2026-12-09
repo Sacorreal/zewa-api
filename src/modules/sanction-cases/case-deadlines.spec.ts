@@ -4,6 +4,7 @@ import {
   councilAppealDeadline,
   defenseDeadlines,
   isStageDue,
+  judicialDeadlines,
   resolutionDeadlines,
 } from './case-deadlines';
 import { formatResolutionNumber } from './resolution-number';
@@ -12,7 +13,6 @@ const terms = {
   defenseTermDays: 15,
   appealTermDays: 5,
   councilResponseDays: 15,
-  judicialMarginDays: 5,
 };
 
 const noDates = {
@@ -42,19 +42,16 @@ describe('plazos del expediente', () => {
     });
   });
 
-  it('el Consejo responde la reposición sin acercarse al vencimiento judicial', () => {
-    // Recurso el último día: el tope por margen (con el festivo del 8 de
-    // junio) es anterior al término.
-    expect(councilAppealDeadline('2026-05-15', '2026-06-09', terms)).toBe(
-      '2026-06-01',
-    );
-    // Con un término corto, manda el término.
-    expect(
-      councilAppealDeadline('2026-05-15', '2026-06-09', {
-        ...terms,
-        councilResponseDays: 3,
-      }),
-    ).toBe('2026-05-21');
+  it('el Consejo responde la reposición en su término, desde el recurso', () => {
+    // 18 de mayo y 8 de junio son festivos.
+    expect(councilAppealDeadline('2026-05-15', terms)).toBe('2026-06-09');
+  });
+
+  it('con reposición, el mes judicial corre desde la respuesta del Consejo', () => {
+    expect(judicialDeadlines('2026-06-05')).toEqual({
+      judicialDeadline: '2026-07-06',
+      accountingChargeOn: '2026-07-07',
+    });
   });
 
   it('el temporizador cuenta los días hábiles que faltan', () => {

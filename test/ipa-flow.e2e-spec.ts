@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import type { DataSource } from 'typeorm';
 import { bootstrapSuperAdmin } from '../src/cli/superadmin-bootstrap';
+import { judicialDeadlines } from '../src/modules/sanction-cases/case-deadlines';
 import { SanctionCaseLinks } from '../src/modules/sanction-cases/links/sanction-case-links';
 import { SanctionDeadlineSweeper } from '../src/modules/sanction-cases/timer/sanction-deadline.sweeper';
 import {
@@ -11,6 +12,7 @@ import {
 } from '../src/modules/users/entities/membership.entity';
 import { User, UserStatus } from '../src/modules/users/entities/user.entity';
 import { PasswordHasher } from '../src/shared/security/password-hasher';
+import { todayInColombia } from '../src/utils/colombia-date';
 import type {
   InMemoryEmailProvider,
   InMemoryStorageProvider,
@@ -48,6 +50,8 @@ interface CaseBody {
     resolutionNumber: string | null;
     appealOutcome: string | null;
     accountingVoucher: string | null;
+    judicialDeadline: string | null;
+    accountingChargeOn: string | null;
   };
   assessment: { amount: number } | null;
   timer: { deadline: string } | null;
@@ -495,7 +499,14 @@ describe('Flujo IPA (e2e)', () => {
         concept: 'El recurso no aporta hechos nuevos.',
       })
       .expect(200);
-    await waitStatus(processes['101'], 'JUDICIAL_WINDOW');
+    const judicialWindow = await waitStatus(
+      processes['101'],
+      'JUDICIAL_WINDOW',
+    );
+    // El mes para acudir al juez corre desde la respuesta del Consejo.
+    expect(judicialWindow.caseFile).toMatchObject(
+      judicialDeadlines(todayInColombia()),
+    );
 
     await expire(processes['101'], 'judicial_deadline', 'accounting_charge_on');
     expect(await sweep()).toMatchObject({ failed: 0 });
