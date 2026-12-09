@@ -39,6 +39,15 @@ import {
   submissionOf,
 } from './case-action-rules';
 
+/** Fechas judiciales esperadas si el acto se notifica el día en que se expide. */
+const expectedJudicialValues = (issuedOn: string) => {
+  const expected = judicialDeadlines(issuedOn);
+  return {
+    judicialDeadline: formatLongDate(expected.judicialDeadline),
+    accountingChargeOn: formatLongDate(expected.accountingChargeOn),
+  };
+};
+
 /**
  * Acciones del Consejo de Administración sobre el expediente (IPA y PSC):
  * decisiones sobre descargos y reposición, impugnación judicial y su fallo.
@@ -184,7 +193,9 @@ export class CouncilCaseActions {
 
   /**
    * Paso 3.4.1.1.1: el Consejo resuelve el recurso de reposición. Si lo
-   * rechaza, el mes para acudir al juez corre de nuevo desde esta respuesta.
+   * rechaza, el mes para acudir al juez corre desde la notificación de esta
+   * respuesta: hasta entonces el plazo queda sin fecha (lo fija
+   * `CaseNotifiedListener`) y el documento lleva la fecha esperada.
    */
   decideAppeal(
     tenantId: string,
@@ -220,7 +231,8 @@ export class CouncilCaseActions {
         if (dismissed) {
           await updateCaseFile(work.manager, context, {
             appealOutcome: APPEAL_OUTCOMES.appealDismissed,
-            ...judicialDeadlines(today),
+            judicialDeadline: null,
+            accountingChargeOn: null,
           });
         }
         const decision = await this.acts.issue(
@@ -236,6 +248,7 @@ export class CouncilCaseActions {
               councilSessionDate: dto.sessionDate,
             }),
             appealStatement: appeal?.statement,
+            ...(dismissed && expectedJudicialValues(today)),
           },
         );
         await this.acts.notifyDocument(

@@ -30,7 +30,7 @@ export function defenseDeadlines(notifiedOn: string, terms: CaseTerms) {
 /**
  * Mes calendario para impugnar ante el juez (art. 62) y fecha de cargue al día
  * hábil siguiente. Corre desde la notificación de la resolución si no hay
- * reposición, o desde la respuesta del Consejo si la hubo.
+ * reposición, o desde la notificación de la respuesta del Consejo si la hubo.
  */
 export function judicialDeadlines(startsOn: string) {
   const judicialDeadline = addCalendarMonthsToBusinessDay(

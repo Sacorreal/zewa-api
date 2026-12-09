@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 /**
- * El mes para impugnar ante el juez corre desde la respuesta del Consejo a la
+ * El mes para impugnar ante el juez corre desde la notificación de la respuesta del Consejo a la
  * reposición (o desde la notificación de la resolución si no la hay), así que
  * el Consejo ya no responde contra el vencimiento judicial y el margen
  * [DIAS MARGEN ANTES DEL VENCIMIENTO JUDICIAL] deja de existir. Los `terms`

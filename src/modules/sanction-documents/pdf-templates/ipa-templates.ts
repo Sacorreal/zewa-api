@@ -34,13 +34,13 @@ const DEFENSE_MECHANISMS = (values: {
     `a. Recurso interno ante el Consejo de Administración: el propietario podrá presentar recurso de reposición o solicitud de reconsideración ante el Consejo de Administración hasta el ${values.appealDeadline}. Su justificación y soportes deben ser enviados EXCLUSIVAMENTE a través del formulario electrónico cuyo enlace se encuentra en el cuerpo del correo electrónico mediante el cual se remite esta comunicación. No se recibirán documentos por otros medios.`,
   ),
   text(
-    `b. Impugnación judicial: ante un Juez Civil, antes del ${values.judicialDeadline} si no presenta el recurso de reposición; si lo presenta, dentro del mes calendario siguiente a la respuesta del Consejo de Administración, conforme al artículo 62 de la Ley 675 de 2001.`,
+    `b. Impugnación judicial: ante un Juez Civil, antes del ${values.judicialDeadline} si no presenta el recurso de reposición; si lo presenta, dentro del mes calendario siguiente a la notificación de la respuesta del Consejo de Administración, conforme al artículo 62 de la Ley 675 de 2001.`,
   ),
 ];
 
 const CHARGE_ARTICLE = (accountingChargeOn: string) =>
   text(
-    `ARTÍCULO SEGUNDO: CARGUE. Instruir a la Administración para que proceda con el cobro de dicho valor en el estado de cuenta del inmueble a partir del ${accountingChargeOn}. Si el propietario presenta recurso de reposición, el cargue procede al día hábil siguiente al vencimiento del mes calendario contado desde la respuesta del Consejo de Administración, siempre que no se haya acudido ante el juez civil.`,
+    `ARTÍCULO SEGUNDO: CARGUE. Instruir a la Administración para que proceda con el cobro de dicho valor en el estado de cuenta del inmueble a partir del ${accountingChargeOn}. Si el propietario presenta recurso de reposición, el cargue procede al día hábil siguiente al vencimiento del mes calendario contado desde la notificación de la respuesta del Consejo de Administración, siempre que no se haya acudido ante el juez civil.`,
   );
 
 const RESOLUTION_VARIABLES = [
@@ -325,7 +325,7 @@ export const IPA_TEMPLATES: SanctionTemplateSet = {
         `ARTÍCULO TERCERO: AGOTAMIENTO DE LA VÍA INTERNA. Se informa al interesado que con la presente decisión se da por terminada la etapa de reclamación ante los órganos de administración del ${values.tenantName}.`,
       ),
       text(
-        `ARTÍCULO CUARTO: RECURSOS JUDICIALES. Se reitera que, de persistir la inconformidad, el sancionado podrá acudir ante la justicia ordinaria mediante el recurso de impugnación ante un Juez Civil, antes del ${values.judicialDeadline} (un mes calendario contado desde la presente decisión), según lo previsto en el artículo 62 de la Ley 675 de 2001.`,
+        `ARTÍCULO CUARTO: RECURSOS JUDICIALES. Se reitera que, de persistir la inconformidad, el sancionado podrá acudir ante la justicia ordinaria mediante el recurso de impugnación ante un Juez Civil, antes del ${values.judicialDeadline} (un mes calendario contado desde la notificación de la presente decisión), según lo previsto en el artículo 62 de la Ley 675 de 2001.`,
       ),
       text(
         `ARTÍCULO QUINTO: CARGUE. Si no se acude ante el Juez Civil dentro de ese término, la Administración procederá con el cobro de la multa en el estado de cuenta del inmueble a partir del ${values.accountingChargeOn}.`,

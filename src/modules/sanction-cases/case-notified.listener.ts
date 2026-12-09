@@ -3,7 +3,11 @@ import { type AppEventPayload, OnAppEvent } from '../../shared/events';
 import { SanctionProcessStatus } from '../sanction-processes/entities/sanction-process.entity';
 import { SanctionProcessAction } from '../sanction-processes/sanction-process-transitions';
 import { SANCTION_RESOLUTIONS } from './acts/case-acts';
-import { defenseDeadlines, resolutionDeadlines } from './case-deadlines';
+import {
+  defenseDeadlines,
+  judicialDeadlines,
+  resolutionDeadlines,
+} from './case-deadlines';
 import { CaseUnitOfWork } from './case-unit-of-work';
 import {
   SanctionDocument,
@@ -13,9 +17,10 @@ import { loadCase, updateCaseFile } from './flow/case-context';
 import { SanctionCaseLifecycle } from './sanction-case-lifecycle';
 
 /**
- * Un acto quedó notificado: la citación abre el plazo de descargos y la
- * resolución de sanción el de reposición e impugnación. Idempotente: si el
- * expediente ya avanzó, no hace nada.
+ * Un acto quedó notificado: la citación abre el plazo de descargos, la
+ * resolución de sanción el de reposición e impugnación, y el rechazo de la
+ * reposición el mes para acudir al juez. Idempotente: si el expediente ya
+ * avanzó (o el plazo ya tiene fecha), no hace nada.
  */
 @Injectable()
 export class CaseNotifiedListener {
@@ -69,6 +74,18 @@ export class CaseNotifiedListener {
           process,
           SanctionProcessAction.ResolutionNotified,
           null,
+        );
+      }
+
+      if (
+        document.kind === SanctionDocumentKind.AppealDismissed &&
+        process.status === SanctionProcessStatus.JudicialWindow &&
+        !caseFile.judicialDeadline
+      ) {
+        await updateCaseFile(
+          work.manager,
+          context,
+          judicialDeadlines(notifiedOn),
         );
       }
     });

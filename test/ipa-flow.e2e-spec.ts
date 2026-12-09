@@ -107,20 +107,27 @@ describe('Flujo IPA (e2e)', () => {
         .expect(200)
     ).body as CaseBody;
 
-  /** La notificación cambia el estado por eventos, fuera de la petición. */
-  const waitStatus = async (processId: string, status: string) => {
+  /** La notificación avanza el expediente por eventos, fuera de la petición. */
+  const waitCase = async (
+    processId: string,
+    reached: (current: CaseBody) => boolean,
+    expected: string,
+  ) => {
     const deadline = Date.now() + 5_000;
     for (;;) {
       const current = await caseOf(processId);
-      if (current.process.status === status) return current;
+      if (reached(current)) return current;
       if (Date.now() > deadline) {
         throw new Error(
-          `El expediente quedó en ${current.process.status}, se esperaba ${status}`,
+          `El expediente quedó en ${current.process.status}, se esperaba ${expected}`,
         );
       }
       await new Promise((resolve) => setTimeout(resolve, 30));
     }
   };
+
+  const waitStatus = (processId: string, status: string) =>
+    waitCase(processId, (current) => current.process.status === status, status);
 
   /** Lleva fechas del expediente al pasado (simula el paso del tiempo). */
   const expire = (processId: string, ...columns: string[]) =>
@@ -499,12 +506,14 @@ describe('Flujo IPA (e2e)', () => {
         concept: 'El recurso no aporta hechos nuevos.',
       })
       .expect(200);
-    const judicialWindow = await waitStatus(
+    await waitStatus(processes['101'], 'JUDICIAL_WINDOW');
+    // El mes para acudir al juez corre desde la notificación de la respuesta.
+    const notified = await waitCase(
       processes['101'],
-      'JUDICIAL_WINDOW',
+      (current) => current.caseFile.judicialDeadline !== null,
+      'el plazo judicial fijado por la notificación del rechazo',
     );
-    // El mes para acudir al juez corre desde la respuesta del Consejo.
-    expect(judicialWindow.caseFile).toMatchObject(
+    expect(notified.caseFile).toMatchObject(
       judicialDeadlines(todayInColombia()),
     );
 

@@ -47,7 +47,7 @@ describe('plazos del expediente', () => {
     expect(councilAppealDeadline('2026-05-15', terms)).toBe('2026-06-09');
   });
 
-  it('con reposición, el mes judicial corre desde la respuesta del Consejo', () => {
+  it('con reposición, el mes judicial corre desde la notificación de la respuesta del Consejo', () => {
     expect(judicialDeadlines('2026-06-05')).toEqual({
       judicialDeadline: '2026-07-06',
       accountingChargeOn: '2026-07-07',
