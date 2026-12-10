@@ -2,10 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { todayInColombia } from '../../utils/colombia-date';
 import { CouncilNotificationRecipient } from '../council/council-notification-recipient';
-import {
-  PropertyOccupant,
-  PropertyRelation,
-} from '../properties/entities/property-occupant.entity';
+import { PropertyRelation } from '../properties/entities/property-occupant.entity';
 import {
   ProxyAuthorization,
   ProxyAuthorizationScope,
@@ -21,6 +18,7 @@ import {
   effectiveOnParams,
   effectiveRoleExistsSql,
 } from '../users/role-assignment-rules';
+import { registeredOccupantsOf } from './case-occupants';
 import type { CaseOwner } from './entities/sanction-case-file.entity';
 import { SanctionRecipientRole } from './entities/sanction-notification.entity';
 import type { CaseRecipient } from './sanction-case-notices';
@@ -45,32 +43,17 @@ export class CaseRecipients {
    * expediente). Incluye los pendientes de activar su cuenta: el censo los
    * registra con su correo y la notificación no depende de que inicien sesión.
    */
-  async ownersOf(
+  ownersOf(
     manager: EntityManager,
     tenantId: string,
     propertyId: string,
   ): Promise<CaseOwner[]> {
-    const occupants = await manager.getRepository(PropertyOccupant).find({
-      where: {
-        tenantId,
-        propertyId,
-        relation: PropertyRelation.Owner,
-      },
-      relations: { membership: { user: true } },
-      order: { createdAt: 'ASC' },
-    });
-    return occupants
-      .filter(
-        ({ membership }) => membership?.status !== MembershipStatus.Revoked,
-      )
-      .map(({ membership }) => {
-        const email = membership!.user?.email ?? null;
-        return {
-          membershipId: membership!.id,
-          name: memberDisplayName(membership!, email ?? ''),
-          email,
-        };
-      });
+    return registeredOccupantsOf(
+      manager,
+      tenantId,
+      propertyId,
+      PropertyRelation.Owner,
+    );
   }
 
   /** Propietarios y apoderados: los destinatarios de los actos del expediente. */

@@ -23,6 +23,7 @@ export const Capability = {
   SanctionNumberingManage: 'sanctions.numbering.manage',
   SanctionSettingsManage: 'sanctions.settings.manage',
   SanctionsIpaOpen: 'sanctions.ipa.open',
+  SanctionsPscOpen: 'sanctions.psc.open',
   SanctionsCouncilDecide: 'sanctions.council.decide',
   SanctionNoticesManage: 'sanctions.notices.manage',
   SanctionAccountingCharge: 'sanctions.accounting.charge',

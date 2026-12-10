@@ -8,8 +8,8 @@ import {
   type FineCaseFile,
   FineCaseSource,
 } from '../src/modules/fine-assessment/case/fine-case-file';
-import { FineCaseRegistry } from '../src/modules/fine-assessment/case/fine-case.registry';
 import { IpaFineCaseSource } from '../src/modules/ipa-flow/sources/ipa-fine-case.source';
+import { PscFineCaseSource } from '../src/modules/psc-flow/sources/psc-fine-case.source';
 import { ipaRule } from '../src/modules/fine-assessment/rules/fine-rule.fixtures';
 import {
   FineRuleOrigin,
@@ -446,13 +446,17 @@ describe('Agente tasador de multas (e2e)', () => {
 
   beforeAll(async () => {
     ({ app, dataSource, email, storage, llm } = await createTestApp());
-    // IPA ya tiene su fuente real (flujo IPA): se reemplaza su lectura por la memoria.
+    // IPA y PSC ya tienen su fuente real (sus flujos): se reemplaza su lectura por la memoria.
     jest
       .spyOn(app.get(IpaFineCaseSource), 'load')
       .mockImplementation((tenantId, processId) =>
         ipaCases.load(tenantId, processId),
       );
-    app.get(FineCaseRegistry).register(pscCases);
+    jest
+      .spyOn(app.get(PscFineCaseSource), 'load')
+      .mockImplementation((tenantId, processId) =>
+        pscCases.load(tenantId, processId),
+      );
     assessments = app.get(FineAssessmentService);
     await bootstrapSuperAdmin(ROOT, dataSource, new PasswordHasher());
     const { body } = await http()

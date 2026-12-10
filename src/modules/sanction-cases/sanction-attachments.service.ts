@@ -24,6 +24,30 @@ export const SANCTION_ATTACHMENT_TYPES = [
   'image/png',
 ] as const;
 
+/** Pruebas del hecho: además, audio y video corto. */
+export const SANCTION_EVIDENCE_TYPES = [
+  ...SANCTION_ATTACHMENT_TYPES,
+  'audio/mpeg',
+  'audio/mp4',
+  'video/mp4',
+] as const;
+
+/** Formatos admitidos en una subida y cómo nombrarlos en el error. */
+export interface AttachmentFormats {
+  types: readonly string[];
+  label: string;
+}
+
+export const DOCUMENT_FORMATS: AttachmentFormats = {
+  types: SANCTION_ATTACHMENT_TYPES,
+  label: 'PDF, JPG o PNG',
+};
+
+export const EVIDENCE_FORMATS: AttachmentFormats = {
+  types: SANCTION_EVIDENCE_TYPES,
+  label: 'PDF, JPG, PNG, MP3, M4A o MP4',
+};
+
 export interface DeclaredAttachment {
   fileName: string;
   contentType: string;
@@ -57,8 +81,9 @@ export class SanctionAttachments {
     { tenantId, processId, origin }: AttachmentScope,
     file: DeclaredAttachment,
     uploadedById: string | null,
+    formats: AttachmentFormats = DOCUMENT_FORMATS,
   ): Promise<AttachmentTarget> {
-    assertSanctionFile(file);
+    assertSanctionFile(file, formats);
     const repository = this.dataSource.getRepository(SanctionAttachment);
     const count = await repository.countBy({
       tenantId,
@@ -128,6 +153,23 @@ export class SanctionAttachments {
       );
     }
     await this.discard(attachment);
+  }
+
+  /**
+   * Quita un archivo confirmado y devuelve su key para borrarla tras el
+   * commit. El trigger de la tabla solo lo admite para las pruebas de un
+   * expediente PSC en registro: quien llama valida antes el estado.
+   */
+  async removeUploaded(
+    manager: EntityManager,
+    scope: AttachmentScope,
+    attachmentId: string,
+  ): Promise<string> {
+    const attachment = await this.requireUploaded(manager, scope, attachmentId);
+    await manager
+      .getRepository(SanctionAttachment)
+      .delete({ id: attachment.id, tenantId: attachment.tenantId });
+    return attachment.storageKey;
   }
 
   /** Archivo confirmado del expediente y del origen pedido (400 si no). */
@@ -215,12 +257,12 @@ export class SanctionAttachments {
   }
 }
 
-export function assertSanctionFile({
-  contentType,
-  sizeBytes,
-}: DeclaredAttachment) {
-  if (!(SANCTION_ATTACHMENT_TYPES as readonly string[]).includes(contentType)) {
-    throw new BadRequestException('Solo se admiten archivos PDF, JPG o PNG.');
+export function assertSanctionFile(
+  { contentType, sizeBytes }: DeclaredAttachment,
+  { types, label }: AttachmentFormats = DOCUMENT_FORMATS,
+) {
+  if (!types.includes(contentType)) {
+    throw new BadRequestException(`Solo se admiten archivos ${label}.`);
   }
   if (sizeBytes <= 0 || sizeBytes > SANCTION_ATTACHMENT_LIMITS.maxBytes) {
     throw new BadRequestException('Cada archivo debe pesar como máximo 20 MB.');

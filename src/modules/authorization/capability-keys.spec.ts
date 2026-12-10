@@ -13,6 +13,7 @@ import {
   PSC_CAPABILITY_SEED,
   PSC_ROLE_GRANTS,
 } from '../../migrations/1797700000000-PscFineCapabilities';
+import { PSC_REGISTRATION_CAPABILITY_SEED } from '../../migrations/1797900000000-PscRegistration';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import {
   CAPABILITY_DOMAIN_PATTERN,
@@ -27,6 +28,7 @@ const ALL_CAPABILITY_SEEDS = [
   ...FINE_CAPABILITY_SEED,
   ...SANCTION_FLOW_CAPABILITY_SEED,
   ...PSC_CAPABILITY_SEED,
+  ...PSC_REGISTRATION_CAPABILITY_SEED,
 ];
 
 describe('catálogo de roles y capacidades', () => {

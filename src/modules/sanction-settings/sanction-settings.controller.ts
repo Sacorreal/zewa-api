@@ -13,7 +13,11 @@ import {
 } from '../auth/decorators/auth.decorators';
 import { Capability } from '../authorization/capability-keys';
 import { RequireCapability } from '../authorization/decorators/require-capability.decorator';
-import { UpdateIpaFineSettingDto } from './dto/sanction-settings.dto';
+import { CouncilAuthorityService } from './council-authority.service';
+import {
+  UpdateCouncilAuthorityDto,
+  UpdateIpaFineSettingDto,
+} from './dto/sanction-settings.dto';
 import { IpaFineSettingsService } from './ipa-fine-settings.service';
 import { SanctionScheduleService } from './sanction-schedule.service';
 
@@ -25,6 +29,7 @@ export class SanctionSettingsController {
   constructor(
     private readonly schedules: SanctionScheduleService,
     private readonly ipaFines: IpaFineSettingsService,
+    private readonly councilAuthority: CouncilAuthorityService,
   ) {}
 
   /** Cronograma (solo lectura: lo edita ZEWA). */
@@ -47,5 +52,26 @@ export class SanctionSettingsController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.ipaFines.update(tenantId, dto, auditActorOf(principal, meta));
+  }
+
+  /** Facultad sancionatoria del Consejo ([FUNDAMENTO COMPETENCIA CONSEJO]). */
+  @Get('council-authority')
+  councilAuthorityBasis(@CurrentTenant() { tenantId }: TenantContext) {
+    return this.councilAuthority.view(tenantId);
+  }
+
+  @Put('council-authority')
+  @RequireCapability(Capability.SanctionSettingsManage)
+  updateCouncilAuthority(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Body() { document, article, numeral }: UpdateCouncilAuthorityDto,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.councilAuthority.update(
+      tenantId,
+      { document, article, numeral: numeral ?? null },
+      auditActorOf(principal, meta),
+    );
   }
 }

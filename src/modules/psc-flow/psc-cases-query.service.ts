@@ -1,0 +1,189 @@
+import { Injectable } from '@nestjs/common';
+import { DataSource, In } from 'typeorm';
+import { StorageService } from '../../shared/storage';
+import { PropertyRelation } from '../properties/entities/property-occupant.entity';
+import { findTenantProperty } from '../properties/find-tenant-property';
+import { UnitLocationSchemes } from '../properties/unit-location/unit-location-schemes';
+import { registeredOccupantsOf } from '../sanction-cases/case-occupants';
+import { CaseRespondents } from '../sanction-cases/case-respondents';
+import { loadCaseTrail } from '../sanction-cases/queries/case-trail';
+import {
+  SanctionProcess,
+  SanctionProcessType,
+} from '../sanction-processes/entities/sanction-process.entity';
+import { FIRM_STATUSES } from '../sanction-processes/sanction-process-transitions';
+import { formatCouncilAuthority } from '../sanction-settings/council-authority';
+import { formatUnitLocation } from '../tenants/unit-location-scheme';
+import { describeIncidentTime } from './incident-time';
+import { uploadedEvidenceOf } from './psc-evidence';
+import { describeReportSource } from './psc-incident';
+import { findPscIncidentOrFail, isRegistered } from './psc-incidents';
+import {
+  PscOpeningRequirements,
+  type PscRequirementsView,
+  requirementsView,
+  unitRequirements,
+} from './psc-opening-requirements';
+import type { PscCaseView, PscUnitView } from './psc-cases.views';
+
+/** Lecturas del registro del hecho PSC. */
+@Injectable()
+export class PscCasesQueryService {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly requirements: PscOpeningRequirements,
+    private readonly respondents: CaseRespondents,
+    private readonly schemes: UnitLocationSchemes,
+    private readonly storage: StorageService,
+  ) {}
+
+  requirementsOf(tenantId: string): Promise<PscRequirementsView> {
+    return this.requirements.view(this.dataSource.manager, tenantId);
+  }
+
+  async unit(tenantId: string, propertyId: string): Promise<PscUnitView> {
+    const manager = this.dataSource.manager;
+    const property = await findTenantProperty(manager, tenantId, propertyId);
+    const [scheme, respondents, owners, lessees, previousCases] =
+      await Promise.all([
+        this.schemes.of(tenantId),
+        this.respondents.of(manager, tenantId, propertyId),
+        registeredOccupantsOf(
+          manager,
+          tenantId,
+          propertyId,
+          PropertyRelation.Owner,
+        ),
+        registeredOccupantsOf(
+          manager,
+          tenantId,
+          propertyId,
+          PropertyRelation.Lessee,
+        ),
+        manager.getRepository(SanctionProcess).find({
+          select: { id: true, code: true },
+          where: {
+            tenantId,
+            propertyId,
+            type: SanctionProcessType.Coexistence,
+            status: In([...FIRM_STATUSES]),
+          },
+          order: { createdAt: 'DESC' },
+        }),
+      ]);
+    return {
+      propertyId,
+      unitLocation: formatUnitLocation(scheme, property),
+      monthlyFee: property.monthlyFee,
+      requirements: requirementsView(unitRequirements(property)),
+      respondents,
+      occupants: [
+        ...owners.map((person) => ({
+          ...person,
+          relation: PropertyRelation.Owner,
+        })),
+        ...lessees.map((person) => ({
+          ...person,
+          relation: PropertyRelation.Lessee,
+        })),
+      ],
+      previousCases: previousCases.map(({ id, code }) => ({ id, code })),
+    };
+  }
+
+  async detail(tenantId: string, processId: string): Promise<PscCaseView> {
+    const manager = this.dataSource.manager;
+    const incident = await findPscIncidentOrFail(manager, tenantId, processId);
+    const process = incident.sanctionProcess!;
+    const [scheme, respondents, evidence, trail, previous] = await Promise.all([
+      this.schemes.of(tenantId),
+      this.respondents.of(manager, tenantId, process.propertyId),
+      uploadedEvidenceOf(manager, tenantId, processId),
+      loadCaseTrail(manager, tenantId, processId),
+      incident.previousProcessId
+        ? manager.getRepository(SanctionProcess).findOneBy({
+            tenantId,
+            id: incident.previousProcessId,
+          })
+        : null,
+    ]);
+    const reporterProperty = incident.reporterPropertyId
+      ? await findTenantProperty(manager, tenantId, incident.reporterPropertyId)
+      : null;
+    const time = {
+      kind: incident.timeKind,
+      from: incident.timeFrom,
+      to: incident.timeTo,
+    };
+    return {
+      process: {
+        id: process.id,
+        code: process.code,
+        type: process.type,
+        status: process.status,
+        propertyId: process.propertyId,
+        createdAt: process.createdAt,
+      },
+      unitLocation: formatUnitLocation(scheme, process.property!),
+      monthlyFee: process.property!.monthlyFee,
+      editable: isRegistered(process),
+      incident: {
+        occurredOn: incident.occurredOn,
+        time,
+        timeLabel: describeIncidentTime(time),
+        place: incident.place,
+        reportSource: incident.reportSource,
+        reportSourceOther: incident.reportSourceOther,
+        reportSourceLabel: describeReportSource(
+          incident.reportSource,
+          incident.reportSourceOther,
+        ),
+        reporter: {
+          name: incident.reporterName,
+          contact: incident.reporterContact,
+          property: reporterProperty && {
+            id: reporterProperty.id,
+            section: reporterProperty.section,
+            unit: reporterProperty.unit,
+            location: formatUnitLocation(scheme, reporterProperty),
+          },
+        },
+        offenderCapacity: incident.offenderCapacity,
+        description: incident.description,
+        affectedParty: incident.affectedPartyName
+          ? {
+              membershipId: incident.affectedPartyMembershipId,
+              name: incident.affectedPartyName,
+              email: incident.affectedPartyEmail,
+            }
+          : null,
+        previousProcess: previous
+          ? { id: previous.id, code: previous.code }
+          : null,
+        councilAuthority: {
+          basis: incident.councilAuthority,
+          text: formatCouncilAuthority(incident.councilAuthority),
+        },
+        updatedAt: incident.updatedAt,
+      },
+      respondents,
+      evidence: await Promise.all(
+        evidence.map(async ({ attachment, kind, description }) => ({
+          id: attachment!.id,
+          kind,
+          description,
+          fileName: attachment!.fileName,
+          contentType: attachment!.contentType,
+          sizeBytes: attachment!.sizeBytes,
+          url: await this.storage.getAccessUrl(
+            tenantId,
+            attachment!.storageKey,
+            'private',
+          ),
+          createdAt: attachment!.createdAt,
+        })),
+      ),
+      ...trail,
+    };
+  }
+}

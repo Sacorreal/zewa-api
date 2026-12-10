@@ -23,6 +23,9 @@ import {
 
 /** Tablas del módulo, en orden seguro para vaciarlas entre suites. */
 const TABLES = [
+  'psc_evidence',
+  'psc_incidents',
+  'council_authority_settings',
   'ipa_batch_items',
   'ipa_batches',
   'sanction_judicial_rulings',

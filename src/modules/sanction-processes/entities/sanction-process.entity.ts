@@ -29,6 +29,10 @@ export enum SanctionProcessType {
 export enum SanctionProcessStatus {
   Open = 'OPEN',
   Closed = 'CLOSED',
+  /** PSC: hecho registrado por el administrador, aún editable. */
+  Registered = 'REGISTERED',
+  /** PSC: anulado antes de la citación, con motivo. */
+  Voided = 'VOIDED',
   /** Citación expedida, a la espera de una entrega efectiva. */
   PendingNotification = 'PENDING_NOTIFICATION',
   AwaitingDefense = 'AWAITING_DEFENSE',

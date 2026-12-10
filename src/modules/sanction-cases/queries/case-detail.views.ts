@@ -1,4 +1,4 @@
-import type { AuditValues } from '../../audit/entities/audit-log.entity';
+import type { CaseTrailView } from './case-trail';
 import type { DefenseDecisionView } from '../../defense-analysis/defense-analysis.views';
 import type { FineBreakdown } from '../../fine-assessment/rules/fine-calculator';
 import type {
@@ -65,7 +65,7 @@ export interface CaseDocumentView {
 }
 
 /** Expediente completo para la administración, el Consejo y el contador. */
-export interface CaseDetailView {
+export interface CaseDetailView extends CaseTrailView {
   process: {
     id: string;
     code: string;
@@ -118,20 +118,4 @@ export interface CaseDetailView {
     attachmentId: string;
     createdAt: Date;
   } | null;
-  history: {
-    fromStatus: SanctionProcessStatus;
-    toStatus: SanctionProcessStatus;
-    action: string;
-    actorUserId: string | null;
-    reason: string | null;
-    createdAt: Date;
-  }[];
-  audit: {
-    id: string;
-    action: string;
-    actorUserId: string | null;
-    previousValues: AuditValues | null;
-    newValues: AuditValues | null;
-    createdAt: Date;
-  }[];
 }

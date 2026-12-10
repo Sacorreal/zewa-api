@@ -63,6 +63,11 @@ import { FineScheduleService } from './schedule/fine-schedule.service';
     FineAssessmentListener,
     { provide: ConciliationStage, useClass: DisabledConciliationStage },
   ],
-  exports: [FineCaseRegistry, FineAssessor, FineAssessmentService],
+  exports: [
+    FineCaseRegistry,
+    FineAssessor,
+    FineAssessmentService,
+    FineScheduleQueryService,
+  ],
 })
 export class FineAssessmentModule {}

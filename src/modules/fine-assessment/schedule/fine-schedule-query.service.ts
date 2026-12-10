@@ -10,6 +10,7 @@ import {
 import { ASSEMBLY_CONTEXT_KIND } from '../../assemblies/assembly-context.source';
 import { AssembliesQueryService } from '../../assemblies/assemblies-query.service';
 import type { AssemblySummaryView } from '../../assemblies/assemblies.views';
+import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import { MembershipsService } from '../../users/memberships.service';
 import { FineScheduleProposal } from '../entities/fine-schedule-proposal.entity';
 import {
@@ -25,6 +26,7 @@ import {
   toProposalView,
   toScheduleView,
 } from '../fine-assessment.views';
+import type { FineRule } from '../rules/fine-rule';
 import { legalCapWarnings } from '../rules/fine-rule-set';
 import { ConciliationStage } from './conciliation-stage';
 
@@ -84,6 +86,12 @@ const sameDocuments = (
 };
 
 /** Lecturas de la tabla de tasación, siempre acotadas al conjunto (y a la asamblea pedida). */
+/** Catálogo de conductas de convivencia de una versión de la tabla. */
+export const coexistenceCatalog = (schedule: FineSchedule): FineRule[] =>
+  schedule.rules.filter(
+    ({ processType }) => processType === SanctionProcessType.Coexistence,
+  );
+
 @Injectable()
 export class FineScheduleQueryService {
   constructor(
@@ -183,6 +191,15 @@ export class FineScheduleQueryService {
       where: { tenantId, assemblyId: assemblyId ?? IsNull() },
       order: { version: 'DESC' },
     });
+  }
+
+  /** Si la tabla vigente del conjunto tiene conductas de convivencia (requisito del PSC). */
+  async hasCoexistenceRules(
+    tenantId: string,
+    manager?: EntityManager,
+  ): Promise<boolean> {
+    const schedule = await this.current(tenantId, null, manager);
+    return Boolean(schedule && coexistenceCatalog(schedule).length);
   }
 
   async findOrFail(

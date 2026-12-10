@@ -11,6 +11,7 @@ import { OfficeCaseActions } from './actions/office-case-actions';
 import { CaseActs } from './acts/case-acts';
 import { CaseNotifiedListener } from './case-notified.listener';
 import { CaseRecipients } from './case-recipients';
+import { CaseRespondents } from './case-respondents';
 import { CaseUnitOfWork } from './case-unit-of-work';
 import { SanctionAttachment } from './entities/sanction-attachment.entity';
 import { SanctionCaseFile } from './entities/sanction-case-file.entity';
@@ -59,6 +60,7 @@ const ENGINE = [
   SanctionCaseLinks,
   SanctionFlowRegistry,
   CaseRecipients,
+  CaseRespondents,
   CaseActs,
   CaseTimerRunner,
   SanctionDeadlineSweeper,

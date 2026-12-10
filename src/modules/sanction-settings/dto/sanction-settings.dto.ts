@@ -1,6 +1,16 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { Trim } from '../../../shared/http/transforms';
+import { COUNCIL_AUTHORITY_LIMITS } from '../council-authority';
 import {
   IPA_FINE_LIMITS,
   IPA_FINE_UNITS,
@@ -47,4 +57,24 @@ export class UpdateIpaFineSettingDto {
   @IsString()
   @MaxLength(IPA_FINE_LIMITS.basis)
   basis: string;
+}
+
+export class UpdateCouncilAuthorityDto {
+  @Trim()
+  @IsString()
+  @IsNotEmpty({ message: 'Indica el documento que delega la facultad.' })
+  @MaxLength(COUNCIL_AUTHORITY_LIMITS.document)
+  document: string;
+
+  @Trim()
+  @IsString()
+  @IsNotEmpty({ message: 'Indica el artículo que delega la facultad.' })
+  @MaxLength(COUNCIL_AUTHORITY_LIMITS.article)
+  article: string;
+
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(COUNCIL_AUTHORITY_LIMITS.numeral)
+  numeral?: string | null;
 }

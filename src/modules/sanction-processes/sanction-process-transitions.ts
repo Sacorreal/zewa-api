@@ -34,6 +34,8 @@ export enum SanctionProcessAction {
   AccountingCharged = 'ACCOUNTING_CHARGED',
   PaymentPending = 'PAYMENT_PENDING',
   PaymentReceived = 'PAYMENT_RECEIVED',
+  /** PSC: el administrador anula el expediente en registro, con motivo. */
+  CaseVoided = 'CASE_VOIDED',
   /** Solo el SUPERADMIN en desarrollo: cualquier estado. */
   DevelopmentOverride = 'DEVELOPMENT_OVERRIDE',
 }
@@ -156,6 +158,11 @@ export const SANCTION_TRANSITIONS: Readonly<
     to: S.Paid,
     actor: TransitionActor.Accountant,
   },
+  [A.CaseVoided]: {
+    from: [S.Registered],
+    to: S.Voided,
+    actor: TransitionActor.Administrator,
+  },
 };
 
 export type FlowAction = keyof typeof SANCTION_TRANSITIONS;
@@ -166,6 +173,7 @@ export const TERMINAL_STATUSES: readonly S[] = [
   S.Revoked,
   S.ExpiredTerms,
   S.Closed,
+  S.Voided,
 ];
 
 /**

@@ -24,7 +24,6 @@ import { AuditAction, AuditEntityType } from '../../audit/audit-action';
 import type { AuditActor } from '../../audit/audit-actor';
 import { AuditService } from '../../audit/audit.service';
 import type { AuditValues } from '../../audit/entities/audit-log.entity';
-import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import type { ConfirmFineClassificationDto } from '../dto/fine-assessment.dto';
 import {
   FINE_CONFIRMATION_PROCESS_UNIQUE,
@@ -34,7 +33,6 @@ import {
   FINE_CLASSIFICATION_RUNNING_UNIQUE,
   FineClassification,
 } from '../entities/fine-classification.entity';
-import type { FineSchedule } from '../entities/fine-schedule.entity';
 import { type FineSuggestion, suggestAmounts } from './fine-suggestions';
 import {
   backgroundActor,
@@ -51,8 +49,10 @@ import {
   toConfirmationView,
 } from '../fine-assessment.views';
 import { FineProcesses } from '../fine-processes';
-import type { FineRule } from '../rules/fine-rule';
-import { FineScheduleQueryService } from '../schedule/fine-schedule-query.service';
+import {
+  coexistenceCatalog,
+  FineScheduleQueryService,
+} from '../schedule/fine-schedule-query.service';
 import {
   type FineClassificationRun,
   FineClassificationAgent,
@@ -63,12 +63,6 @@ export const FINE_CLASSIFICATION_NOT_FOUND = 'La clasificación no existe.';
 const ALREADY_CONFIRMED = 'El Consejo ya confirmó la conducta de este proceso.';
 const NO_SCHEDULE =
   'El conjunto no tiene una tabla de tasación confirmada con conductas de convivencia.';
-
-/** Catálogo de conductas de convivencia de una versión de la tabla. */
-export const coexistenceCatalog = (schedule: FineSchedule): FineRule[] =>
-  schedule.rules.filter(
-    ({ processType }) => processType === SanctionProcessType.Coexistence,
-  );
 
 const sameKeys = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((key) => b.includes(key));

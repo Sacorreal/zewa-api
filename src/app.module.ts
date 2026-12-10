@@ -5,6 +5,7 @@ import { AppService } from './app.service';
 import { AiContextModule } from './modules/ai-context/ai-context.module';
 import { AssembliesModule } from './modules/assemblies/assemblies.module';
 import { IpaFlowModule } from './modules/ipa-flow/ipa-flow.module';
+import { PscFlowModule } from './modules/psc-flow/psc-flow.module';
 import { SanctionCaseDevModule } from './modules/sanction-cases/dev/sanction-case-dev.module';
 import { SanctionCasesModule } from './modules/sanction-cases/sanction-cases.module';
 import { SanctionProcessesModule } from './modules/sanction-processes/sanction-processes.module';
@@ -64,6 +65,7 @@ import { StorageDevModule, StorageModule } from './shared/storage';
     SanctionCasesModule,
     SanctionCaseDevModule.forEnvironment(process.env.NODE_ENV),
     IpaFlowModule,
+    PscFlowModule,
     CouncilModule,
     AiContextModule,
     DefenseAnalysisModule,

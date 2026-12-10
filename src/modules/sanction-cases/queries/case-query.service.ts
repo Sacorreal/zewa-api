@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { StorageService } from '../../../shared/storage';
 import { colombiaDateOf, todayInColombia } from '../../../utils/colombia-date';
-import { AuditLog } from '../../audit/entities/audit-log.entity';
 import { DefenseAnalysisQueryService } from '../../defense-analysis/defense-analysis-query.service';
 import { availableActions } from '../../sanction-processes/sanction-process-transitions';
 import { caseTimer } from '../case-deadlines';
@@ -18,10 +17,10 @@ import {
   SanctionNotification,
 } from '../entities/sanction-notification.entity';
 import { SanctionPhysicalNotice } from '../entities/sanction-physical-notice.entity';
-import { SanctionProcessStatusChange } from '../entities/sanction-process-status-change.entity';
 import { SanctionSubmission } from '../entities/sanction-submission.entity';
 import { loadCase } from '../flow/case-context';
 import type { CaseDetailView, CaseDocumentView } from './case-detail.views';
+import { loadCaseTrail } from './case-trail';
 
 /** Lectura del expediente completo (todo el flujo y su trazabilidad). */
 @Injectable()
@@ -47,9 +46,8 @@ export class CaseQueryService {
       submissions,
       attachments,
       ruling,
-      history,
+      trail,
       decisions,
-      audit,
     ] = await Promise.all([
       manager
         .getRepository(SanctionDocument)
@@ -68,20 +66,8 @@ export class CaseQueryService {
         order: { createdAt: 'ASC' },
       }),
       manager.getRepository(SanctionJudicialRuling).findOneBy(where),
-      manager
-        .getRepository(SanctionProcessStatusChange)
-        .find({ where, order: { createdAt: 'ASC' } }),
+      loadCaseTrail(manager, tenantId, processId),
       this.decisions.decisionsOf(tenantId, processId),
-      manager
-        .getRepository(AuditLog)
-        .createQueryBuilder('log')
-        .where('log.tenantId = :tenantId', { tenantId })
-        .andWhere(
-          `(log.entityId = :processId OR log.newValues ->> 'sanctionProcessId' = :processId)`,
-          { processId },
-        )
-        .orderBy('log.createdAt', 'ASC')
-        .getMany(),
     ]);
 
     const url = (key: string) =>
@@ -190,22 +176,7 @@ export class CaseQueryService {
             createdAt: ruling.createdAt,
           }
         : null,
-      history: history.map((change) => ({
-        fromStatus: change.fromStatus,
-        toStatus: change.toStatus,
-        action: change.action,
-        actorUserId: change.actorUserId,
-        reason: change.reason,
-        createdAt: change.createdAt,
-      })),
-      audit: audit.map((log) => ({
-        id: log.id,
-        action: log.action,
-        actorUserId: log.actorUserId,
-        previousValues: log.previousValues,
-        newValues: log.newValues,
-        createdAt: log.createdAt,
-      })),
+      ...trail,
     };
   }
 }
