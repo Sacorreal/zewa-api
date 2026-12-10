@@ -2,12 +2,16 @@ import type { AssemblyDocumentType } from './entities/assembly-document.entity';
 import type { AssemblyUploadStatus } from './entities/assembly-upload.entity';
 import type { AssemblyStatus, AssemblyType } from './entities/assembly.entity';
 
-export interface AssemblyView {
+/** Identificación de la asamblea, sin sus archivos. */
+export interface AssemblySummaryView {
   id: string;
   code: string;
   type: AssemblyType;
   heldOn: string;
   status: AssemblyStatus;
+}
+
+export interface AssemblyView extends AssemblySummaryView {
   documentCount: number;
   createdAt: Date;
   closedAt: Date | null;

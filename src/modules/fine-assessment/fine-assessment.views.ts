@@ -34,6 +34,9 @@ interface FineRunDetail {
 
 export interface FineProposalSummaryView extends FineRunSummaryView {
   assemblyId: string | null;
+  requestedById: string;
+  /** `null` si quien la pidió ya no es miembro del conjunto. */
+  requestedByName: string | null;
 }
 
 export interface FineProposalView
@@ -59,6 +62,8 @@ export interface FineScheduleView {
   proposalId: string | null;
   justification: string | null;
   confirmedById: string;
+  /** `null` si quien la confirmó ya no es miembro del conjunto. */
+  confirmedByName: string | null;
   confirmedAt: Date;
   /** Valores que superan el tope legal: al tasar se limitan. */
   warnings: string[];
@@ -116,15 +121,19 @@ const runDetail = (run: FineAgentRun): FineRunDetail => ({
 
 export const toProposalSummaryView = (
   proposal: FineScheduleProposal,
+  requestedByName: string | null,
 ): FineProposalSummaryView => ({
   ...runSummary(proposal),
   assemblyId: proposal.assemblyId,
+  requestedById: proposal.requestedById,
+  requestedByName,
 });
 
 export const toProposalView = (
   proposal: FineScheduleProposal,
+  requestedByName: string | null,
 ): FineProposalView => ({
-  ...toProposalSummaryView(proposal),
+  ...toProposalSummaryView(proposal, requestedByName),
   ...runDetail(proposal),
   proposal: proposal.proposal,
 });
@@ -147,6 +156,7 @@ export const toClassificationView = (
 export const toScheduleView = (
   schedule: FineSchedule,
   warnings: string[],
+  confirmedByName: string | null,
 ): FineScheduleView => ({
   id: schedule.id,
   assemblyId: schedule.assemblyId,
@@ -156,6 +166,7 @@ export const toScheduleView = (
   proposalId: schedule.proposalId,
   justification: schedule.justification,
   confirmedById: schedule.confirmedById,
+  confirmedByName,
   confirmedAt: schedule.confirmedAt,
   warnings,
 });

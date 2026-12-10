@@ -9,6 +9,8 @@ import {
 } from '../../ai-context/agent-kit/labeled-sources';
 import { ASSEMBLY_CONTEXT_KIND } from '../../assemblies/assembly-context.source';
 import { AssembliesQueryService } from '../../assemblies/assemblies-query.service';
+import type { AssemblySummaryView } from '../../assemblies/assemblies.views';
+import { MembershipsService } from '../../users/memberships.service';
 import { FineScheduleProposal } from '../entities/fine-schedule-proposal.entity';
 import {
   FineSchedule,
@@ -24,6 +26,19 @@ import {
   toScheduleView,
 } from '../fine-assessment.views';
 import { legalCapWarnings } from '../rules/fine-rule-set';
+import { ConciliationStage } from './conciliation-stage';
+
+/** Asamblea que puede tener su propia tabla, con la versión vigente si la hay. */
+export interface FineScheduleAssemblyScopeView extends AssemblySummaryView {
+  currentVersion: number | null;
+}
+
+/** Lo que la interfaz necesita para elegir el alcance y avisar antes de confirmar. */
+export interface FineScheduleContextView {
+  assemblies: FineScheduleAssemblyScopeView[];
+  /** Sin la etapa habilitada no se confirman conductas que exigen la conciliación previa. */
+  conciliationStageEnabled: boolean;
+}
 
 export const FINE_SCHEDULE_NOT_FOUND =
   'La versión de la tabla de tasación no existe.';
@@ -78,7 +93,76 @@ export class FineScheduleQueryService {
     private readonly proposals: Repository<FineScheduleProposal>,
     private readonly assemblies: AssembliesQueryService,
     private readonly context: AgentContextComposer,
+    private readonly memberships: MembershipsService,
+    private readonly conciliationStage: ConciliationStage,
   ) {}
+
+  async contextOf(tenantId: string): Promise<FineScheduleContextView> {
+    const [assemblies, versions, conciliationStageEnabled] = await Promise.all([
+      this.assemblies.summaries(tenantId),
+      this.assemblyVersions(tenantId),
+      this.conciliationStage.isEnabled(tenantId),
+    ]);
+    return {
+      assemblies: assemblies.map((assembly) => ({
+        ...assembly,
+        currentVersion: versions.get(assembly.id) ?? null,
+      })),
+      conciliationStageEnabled,
+    };
+  }
+
+  /** Última versión confirmada de cada asamblea que tiene tabla propia. */
+  private async assemblyVersions(
+    tenantId: string,
+  ): Promise<Map<string, number>> {
+    const rows = await this.schedules
+      .createQueryBuilder('schedule')
+      .select('schedule.assemblyId', 'assemblyId')
+      .addSelect('MAX(schedule.version)', 'version')
+      .where('schedule.tenantId = :tenantId', { tenantId })
+      .andWhere('schedule.assemblyId IS NOT NULL')
+      .groupBy('schedule.assemblyId')
+      .getRawMany<{ assemblyId: string; version: number | string }>();
+    return new Map(
+      rows.map(({ assemblyId, version }) => [assemblyId, Number(version)]),
+    );
+  }
+
+  /** Vistas con el nombre de quien confirmó cada versión. */
+  async scheduleViews(
+    tenantId: string,
+    schedules: readonly FineSchedule[],
+  ): Promise<FineScheduleView[]> {
+    const names = await this.memberships.displayNamesOf(
+      tenantId,
+      schedules.map(({ confirmedById }) => confirmedById),
+    );
+    return schedules.map((schedule) =>
+      toScheduleView(
+        schedule,
+        legalCapWarnings(schedule.rules),
+        names.get(schedule.confirmedById) ?? null,
+      ),
+    );
+  }
+
+  async scheduleView(
+    tenantId: string,
+    schedule: FineSchedule,
+  ): Promise<FineScheduleView> {
+    const [view] = await this.scheduleViews(tenantId, [schedule]);
+    return view;
+  }
+
+  async proposalViewOf(
+    proposal: FineScheduleProposal,
+  ): Promise<FineProposalView> {
+    const names = await this.memberships.displayNamesOf(proposal.tenantId, [
+      proposal.requestedById,
+    ]);
+    return toProposalView(proposal, names.get(proposal.requestedById) ?? null);
+  }
 
   /** 404 si la asamblea no es del conjunto. */
   async assertScope(
@@ -121,7 +205,7 @@ export class FineScheduleQueryService {
     if (!schedule) return null;
     const current = await this.currentFingerprints(tenantId, assemblyId);
     return {
-      ...toScheduleView(schedule, legalCapWarnings(schedule.rules)),
+      ...(await this.scheduleView(tenantId, schedule)),
       outdated: !sameDocuments(schedule.sourceFingerprints, current),
     };
   }
@@ -135,14 +219,11 @@ export class FineScheduleQueryService {
       where: { tenantId, assemblyId: assemblyId ?? IsNull() },
       order: { version: 'DESC' },
     });
-    return schedules.map((schedule) =>
-      toScheduleView(schedule, legalCapWarnings(schedule.rules)),
-    );
+    return this.scheduleViews(tenantId, schedules);
   }
 
   async version(tenantId: string, id: string): Promise<FineScheduleView> {
-    const schedule = await this.findOrFail(tenantId, id);
-    return toScheduleView(schedule, legalCapWarnings(schedule.rules));
+    return this.scheduleView(tenantId, await this.findOrFail(tenantId, id));
   }
 
   /** Versiones actuales de los documentos que fijan las reglas del alcance. */
@@ -178,11 +259,20 @@ export class FineScheduleQueryService {
       where: { tenantId, assemblyId: assemblyId ?? IsNull() },
       order: { createdAt: 'DESC', id: 'ASC' },
     });
-    return proposals.map(toProposalSummaryView);
+    const names = await this.memberships.displayNamesOf(
+      tenantId,
+      proposals.map(({ requestedById }) => requestedById),
+    );
+    return proposals.map((proposal) =>
+      toProposalSummaryView(
+        proposal,
+        names.get(proposal.requestedById) ?? null,
+      ),
+    );
   }
 
   async proposalView(tenantId: string, id: string): Promise<FineProposalView> {
-    return toProposalView(await this.findProposalOrFail(tenantId, id));
+    return this.proposalViewOf(await this.findProposalOrFail(tenantId, id));
   }
 
   async findProposalOrFail(

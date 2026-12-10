@@ -13,6 +13,7 @@ import {
   Membership,
   MembershipStatus,
 } from './entities/membership.entity';
+import { memberDisplayName } from './member-display-name';
 import {
   effectiveOnParams,
   effectiveRoleExistsSql,
@@ -131,6 +132,25 @@ export class MembershipsService {
       order: { createdAt: 'ASC' },
     });
     return memberships.map(withEffectiveRoles);
+  }
+
+  /** Nombre para mostrar de cada usuario en el conjunto (los que no son miembros no aparecen). */
+  async displayNamesOf(
+    tenantId: string,
+    userIds: readonly string[],
+  ): Promise<Map<string, string>> {
+    const ids = [...new Set(userIds)];
+    if (!ids.length) return new Map();
+    const memberships = await this.memberships.find({
+      where: { tenantId, userId: In(ids) },
+      relations: { user: true },
+    });
+    return new Map(
+      memberships.map((membership) => [
+        membership.userId,
+        memberDisplayName(membership, membership.user?.email ?? ''),
+      ]),
+    );
   }
 
   private operableWithRoles(roles: readonly MembershipRoleName[]) {

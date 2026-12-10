@@ -44,6 +44,12 @@ export class FineSchedulesController {
     private readonly queries: FineScheduleQueryService,
   ) {}
 
+  /** Asambleas que pueden tener tabla propia y si la etapa de conciliación está habilitada. */
+  @Get('context')
+  context(@CurrentTenant() { tenantId }: TenantContext) {
+    return this.queries.contextOf(tenantId);
+  }
+
   /** Responde 202: el agente trabaja en segundo plano; consultar la propuesta para ver el resultado. */
   @Post('proposals')
   @HttpCode(HttpStatus.ACCEPTED)

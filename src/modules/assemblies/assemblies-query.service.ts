@@ -13,6 +13,7 @@ import { compareByProperty } from '../properties/property-key';
 import type {
   AssemblyDetailView,
   AssemblyProxyView,
+  AssemblySummaryView,
   AssemblyView,
   UploadedFileView,
 } from './assemblies.views';
@@ -119,6 +120,15 @@ export class AssembliesQueryService {
     return proxies.sort((a, b) => compareByProperty(a.property!, b.property!));
   }
 
+  /** Todas las asambleas del conjunto, de la más reciente a la más antigua. */
+  async summaries(tenantId: string): Promise<AssemblySummaryView[]> {
+    const assemblies = await this.assemblies.find({
+      where: { tenantId },
+      order: { heldOn: 'DESC', number: 'DESC' },
+    });
+    return assemblies.map(toAssemblySummaryView);
+  }
+
   /** Asamblea del conjunto o 404 (nunca revela asambleas de otro conjunto). */
   async findOrFail(
     tenantId: string,
@@ -186,16 +196,20 @@ export class AssembliesQueryService {
   }
 }
 
+const toAssemblySummaryView = (assembly: Assembly): AssemblySummaryView => ({
+  id: assembly.id,
+  code: formatAssemblyCode(assembly.heldOn, assembly.number),
+  type: assembly.type,
+  heldOn: assembly.heldOn,
+  status: assembly.status,
+});
+
 function toAssemblyView(
   assembly: Assembly,
   documentCount: number,
 ): AssemblyView {
   return {
-    id: assembly.id,
-    code: formatAssemblyCode(assembly.heldOn, assembly.number),
-    type: assembly.type,
-    heldOn: assembly.heldOn,
-    status: assembly.status,
+    ...toAssemblySummaryView(assembly),
     documentCount,
     createdAt: assembly.createdAt,
     closedAt: assembly.closedAt,

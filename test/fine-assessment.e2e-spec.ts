@@ -58,6 +58,7 @@ interface ProposalBody extends RunBody {
     adjustments: string[];
   } | null;
   sources: { label: string; role: string; documentId: string }[];
+  requestedByName: string | null;
 }
 
 interface ClassificationBody extends RunBody {
@@ -503,7 +504,13 @@ describe('Agente tasador de multas (e2e)', () => {
         proposalId: proposal.id,
         rules: confirmedRules(manualId),
       }).expect(201);
-      expect(v1).toMatchObject({ version: 1, assemblyId: null, warnings: [] });
+      expect(v1).toMatchObject({
+        version: 1,
+        assemblyId: null,
+        warnings: [],
+        confirmedByName: expect.any(String),
+      });
+      expect(proposal.requestedByName).toBe(v1.confirmedByName);
       expect(v1.rules[0].citations[0]).toMatchObject({
         documentName: 'Manual de convivencia',
         documentId: manualId,
@@ -654,6 +661,36 @@ describe('Agente tasador de multas (e2e)', () => {
         .set(bearer(tokens.pinos))
         .expect(200);
       expect(other).toEqual({});
+    });
+
+    it('expone las asambleas con su versión vigente y el estado de la etapa de conciliación', async () => {
+      const { body } = await http()
+        .get(`${API}/tenant/fine-schedules/context`)
+        .set(bearer(tokens.pinos))
+        .expect(200);
+      const context = body as {
+        assemblies: {
+          id: string;
+          code: string;
+          currentVersion: number | null;
+        }[];
+        conciliationStageEnabled: boolean;
+      };
+      expect(context.conciliationStageEnabled).toBe(false);
+      expect(context.assemblies).toEqual([
+        expect.objectContaining({
+          id: assemblies.main,
+          code: expect.stringMatching(/^ASM-2027-/),
+          currentVersion: 1,
+        }),
+        expect.objectContaining({ id: assemblies.other, currentVersion: null }),
+      ]);
+
+      const { body: robles } = await http()
+        .get(`${API}/tenant/fine-schedules/context`)
+        .set(bearer(tokens.robles))
+        .expect(200);
+      expect((robles as typeof context).assemblies).toEqual([]);
     });
   });
 

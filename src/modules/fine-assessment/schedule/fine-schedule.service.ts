@@ -51,17 +51,14 @@ import {
   failStaleRuns,
   finishRun,
 } from '../fine-agent-runs';
-import {
-  type FineProposalView,
-  type FineScheduleView,
-  toProposalView,
-  toScheduleView,
+import type {
+  FineProposalView,
+  FineScheduleView,
 } from '../fine-assessment.views';
 import type { FineConciliation, FineRule, FineStep } from '../rules/fine-rule';
 import {
   conciliationRequiredRules,
   type FineScheduleScope,
-  legalCapWarnings,
   validateRuleSet,
 } from '../rules/fine-rule-set';
 import { ConciliationStage } from './conciliation-stage';
@@ -151,7 +148,7 @@ export class FineScheduleService {
       proposalId: proposal.id,
       tenantId,
     });
-    return toProposalView(proposal);
+    return this.queries.proposalViewOf(proposal);
   }
 
   /** Ejecuta el agente; nunca lanza: el resultado o el fallo quedan en la propuesta. */
@@ -291,7 +288,7 @@ export class FineScheduleService {
         );
         return saved;
       });
-      return toScheduleView(schedule, legalCapWarnings(schedule.rules));
+      return await this.queries.scheduleView(tenantId, schedule);
     } catch (error) {
       if (
         isUniqueViolation(error, FINE_SCHEDULE_TENANT_VERSION_UNIQUE) ||
