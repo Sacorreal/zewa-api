@@ -36,6 +36,7 @@ export async function failStaleRuns<E extends FineAgentRun>(
 /**
  * Cierra una ejecución `RUNNING` y, solo si este proceso la cerró, deja la
  * auditoría en la misma transacción (otra ejecución pudo liberarla antes).
+ * Devuelve si este proceso la cerró.
  */
 export async function finishRun<E extends FineAgentRun>(
   dataSource: DataSource,
@@ -43,15 +44,17 @@ export async function finishRun<E extends FineAgentRun>(
   run: E,
   values: QueryDeepPartialEntity<E>,
   audit: (manager: EntityManager) => Promise<void>,
-): Promise<void> {
-  await dataSource.transaction(async (manager) => {
+): Promise<boolean> {
+  return dataSource.transaction(async (manager) => {
     const updated = await manager
       .getRepository(entity)
       .update(
         { id: run.id, status: AgentRunStatus.Running } as FindOptionsWhere<E>,
         { ...values, completedAt: new Date() },
       );
-    if (updated.affected) await audit(manager);
+    if (!updated.affected) return false;
+    await audit(manager);
+    return true;
   });
 }
 

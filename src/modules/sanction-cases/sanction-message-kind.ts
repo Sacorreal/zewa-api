@@ -22,4 +22,10 @@ export enum SanctionMessageKind {
   DeadlineAlert = 'DEADLINE_ALERT',
   /** Aviso interno de un cambio de estado relevante. */
   StatusNotice = 'STATUS_NOTICE',
+  /** PSC: aviso al Consejo de que la clasificación del agente está lista. */
+  ClassificationReady = 'CLASSIFICATION_READY',
+  /** PSC: aviso de clasificación confirmada con el auto de apertura. */
+  ClassificationConfirmed = 'CLASSIFICATION_CONFIRMED',
+  /** PSC: aviso de proceso descartado por el Consejo. */
+  CaseDiscarded = 'CASE_DISCARDED',
 }

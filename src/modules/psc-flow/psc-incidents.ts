@@ -36,6 +36,9 @@ export const isRegistered = (process: Pick<SanctionProcess, 'status'>) =>
   process.status === SanctionProcessStatus.Registered;
 
 /** 409 si el proceso ya salió de REGISTRO. */
-export function assertRegistered(process: Pick<SanctionProcess, 'status'>) {
-  if (!isRegistered(process)) throw new ConflictException(PSC_NOT_EDITABLE);
+export function assertRegistered(
+  process: Pick<SanctionProcess, 'status'>,
+  message: string = PSC_NOT_EDITABLE,
+) {
+  if (!isRegistered(process)) throw new ConflictException(message);
 }

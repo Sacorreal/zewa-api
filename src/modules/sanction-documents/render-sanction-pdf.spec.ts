@@ -1,5 +1,7 @@
 import { SanctionDocumentKind } from '../sanction-cases/entities/sanction-document.entity';
 import { IPA_TEMPLATES } from './pdf-templates/ipa-templates';
+import type { SanctionTemplateSet } from './pdf-templates/pdf-template';
+import { PSC_TEMPLATES } from './pdf-templates/psc-templates';
 import { renderSanctionPdf } from './render-sanction-pdf';
 import {
   MissingTemplateVariablesError,
@@ -12,22 +14,44 @@ const ALL_VALUES = Object.fromEntries(
   Object.keys(TEMPLATE_VARIABLES).map((key) => [key, `valor de ${key}`]),
 ) as TemplateValues;
 
+/** Actos propios de PSC: el flujo IPA no los expide. */
+const PSC_ONLY: readonly SanctionDocumentKind[] = [
+  SanctionDocumentKind.PscOpeningOrder,
+];
+
+const rendersEveryTemplate = (
+  templates: SanctionTemplateSet,
+  kinds: readonly SanctionDocumentKind[],
+) =>
+  it.each(kinds)('genera %s sin corchetes', async (kind) => {
+    const template = templates[kind]!;
+    expect(template).toBeDefined();
+    const { content, variables } = await renderSanctionPdf(
+      template,
+      ALL_VALUES,
+      null,
+    );
+    expect(content.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(Object.keys(variables).sort()).toEqual(
+      [...new Set(template.variables)].sort(),
+    );
+  });
+
+describe('plantillas PDF del flujo PSC', () => {
+  rendersEveryTemplate(PSC_TEMPLATES, [
+    ...PSC_ONLY,
+    SanctionDocumentKind.ClosureExpiredTerms,
+    SanctionDocumentKind.ClosureRevoked,
+    SanctionDocumentKind.ClosurePaid,
+  ]);
+});
+
 describe('plantillas PDF del flujo IPA', () => {
-  it.each(Object.values(SanctionDocumentKind))(
-    'genera %s sin corchetes',
-    async (kind) => {
-      const template = IPA_TEMPLATES[kind]!;
-      expect(template).toBeDefined();
-      const { content, variables } = await renderSanctionPdf(
-        template,
-        ALL_VALUES,
-        null,
-      );
-      expect(content.subarray(0, 5).toString()).toBe('%PDF-');
-      expect(Object.keys(variables).sort()).toEqual(
-        [...new Set(template.variables)].sort(),
-      );
-    },
+  rendersEveryTemplate(
+    IPA_TEMPLATES,
+    Object.values(SanctionDocumentKind).filter(
+      (kind) => !PSC_ONLY.includes(kind),
+    ),
   );
 
   it('no genera el documento si falta una variable', async () => {

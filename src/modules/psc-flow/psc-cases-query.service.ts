@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
 import { StorageService } from '../../shared/storage';
+import { FineClassificationService } from '../fine-assessment/classification/fine-classification.service';
 import { PropertyRelation } from '../properties/entities/property-occupant.entity';
 import { findTenantProperty } from '../properties/find-tenant-property';
 import { UnitLocationSchemes } from '../properties/unit-location/unit-location-schemes';
 import { registeredOccupantsOf } from '../sanction-cases/case-occupants';
 import { CaseRespondents } from '../sanction-cases/case-respondents';
+import { SanctionDocument } from '../sanction-cases/entities/sanction-document.entity';
 import { loadCaseTrail } from '../sanction-cases/queries/case-trail';
 import {
   SanctionProcess,
@@ -24,7 +26,11 @@ import {
   requirementsView,
   unitRequirements,
 } from './psc-opening-requirements';
-import type { PscCaseView, PscUnitView } from './psc-cases.views';
+import type {
+  PscCaseDocumentView,
+  PscCaseView,
+  PscUnitView,
+} from './psc-cases.views';
 
 /** Lecturas del registro del hecho PSC. */
 @Injectable()
@@ -35,6 +41,7 @@ export class PscCasesQueryService {
     private readonly respondents: CaseRespondents,
     private readonly schemes: UnitLocationSchemes,
     private readonly storage: StorageService,
+    private readonly classifications: FineClassificationService,
   ) {}
 
   requirementsOf(tenantId: string): Promise<PscRequirementsView> {
@@ -110,6 +117,10 @@ export class PscCasesQueryService {
     const reporterProperty = incident.reporterPropertyId
       ? await findTenantProperty(manager, tenantId, incident.reporterPropertyId)
       : null;
+    const [confirmation, documents] = await Promise.all([
+      this.classifications.confirmationOf(tenantId, processId),
+      this.documentsOf(tenantId, processId),
+    ]);
     const time = {
       kind: incident.timeKind,
       from: incident.timeFrom,
@@ -183,7 +194,37 @@ export class PscCasesQueryService {
           createdAt: attachment!.createdAt,
         })),
       ),
+      classification: confirmation
+        ? await this.classifications.confirmationView(confirmation)
+        : null,
+      documents,
       ...trail,
     };
+  }
+
+  /** Actos expedidos (hoy, el auto de apertura), con su enlace temporal. */
+  private async documentsOf(
+    tenantId: string,
+    processId: string,
+  ): Promise<PscCaseDocumentView[]> {
+    const documents = await this.dataSource
+      .getRepository(SanctionDocument)
+      .find({
+        where: { tenantId, sanctionProcessId: processId },
+        order: { createdAt: 'ASC' },
+      });
+    return Promise.all(
+      documents.map(async (document) => ({
+        id: document.id,
+        kind: document.kind,
+        title: document.title,
+        issuedOn: document.issuedOn,
+        url: await this.storage.getAccessUrl(
+          tenantId,
+          document.storageKey,
+          'private',
+        ),
+      })),
+    );
   }
 }

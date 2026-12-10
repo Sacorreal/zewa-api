@@ -1,7 +1,6 @@
 import type { FineCaseFile } from '../case/fine-case-file';
-import { factsOf } from '../case/fine-case-facts';
-import { calculateFine, type FineCalculation } from '../rules/fine-calculator';
 import type { FineRule } from '../rules/fine-rule';
+import { type ConductEvaluation, evaluateConduct } from './conduct-evaluation';
 import {
   ClassificationOutcome,
   type VerifiedClassification,
@@ -16,12 +15,11 @@ export enum SuggestionKind {
  * Monto sugerido para una conducta de la propuesta del agente. No es el valor
  * de la multa: se fija solo después de que el Consejo confirma la conducta.
  */
-export interface FineSuggestion {
+export interface FineSuggestion extends ConductEvaluation {
   kind: SuggestionKind;
   conductKey: string;
   conductName: string;
   modifierKeys: string[];
-  calculation: FineCalculation;
 }
 
 export interface FineClassificationResult extends VerifiedClassification {
@@ -33,7 +31,8 @@ export interface FineClassificationResult extends VerifiedClassification {
  * Montos sugeridos con los mismos datos y reglas con los que se tasará:
  * la conducta propuesta con sus agravantes y atenuantes acreditados, y cada
  * alternativa sin modificadores (el agente solo los acredita para la
- * propuesta). Determinista: no llama al modelo.
+ * propuesta), con la decisión de conciliación de cada una. Determinista: no
+ * llama al modelo.
  */
 export function suggestAmounts(
   classification: VerifiedClassification,
@@ -65,7 +64,7 @@ export function suggestAmounts(
       {
         ...candidate,
         conductName: rule.conduct?.name ?? rule.key,
-        calculation: calculateFine(rule, factsOf(caseFile, candidate)),
+        ...evaluateConduct(rule, caseFile, candidate.modifierKeys),
       },
     ];
   });

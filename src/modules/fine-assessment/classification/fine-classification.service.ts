@@ -24,7 +24,14 @@ import { AuditAction, AuditEntityType } from '../../audit/audit-action';
 import type { AuditActor } from '../../audit/audit-actor';
 import { AuditService } from '../../audit/audit.service';
 import type { AuditValues } from '../../audit/entities/audit-log.entity';
-import type { ConfirmFineClassificationDto } from '../dto/fine-assessment.dto';
+import type { SanctionProcess } from '../../sanction-processes/entities/sanction-process.entity';
+import { TERMINAL_STATUSES } from '../../sanction-processes/sanction-process-transitions';
+import { MembershipsService } from '../../users/memberships.service';
+import type { FineCaseFile } from '../case/fine-case-file';
+import type {
+  ClassificationSimulationQueryDto,
+  ConfirmFineClassificationDto,
+} from '../dto/fine-assessment.dto';
 import {
   FINE_CONFIRMATION_PROCESS_UNIQUE,
   FineClassificationConfirmation,
@@ -33,7 +40,11 @@ import {
   FINE_CLASSIFICATION_RUNNING_UNIQUE,
   FineClassification,
 } from '../entities/fine-classification.entity';
+import type { FineSchedule } from '../entities/fine-schedule.entity';
+import type { ConciliationDecision } from '../rules/fine-conciliation';
+import type { FineRule } from '../rules/fine-rule';
 import { type FineSuggestion, suggestAmounts } from './fine-suggestions';
+import { type ConductEvaluation, evaluateConduct } from './conduct-evaluation';
 import {
   backgroundActor,
   completedRunValues,
@@ -41,11 +52,13 @@ import {
   finishRun,
 } from '../fine-agent-runs';
 import {
+  type ClassificationOptionsView,
   type FineClassificationSummaryView,
   type FineClassificationView,
   type FineConfirmationView,
   toClassificationSummaryView,
   toClassificationView,
+  toConductView,
   toConfirmationView,
 } from '../fine-assessment.views';
 import { FineProcesses } from '../fine-processes';
@@ -63,6 +76,48 @@ export const FINE_CLASSIFICATION_NOT_FOUND = 'La clasificación no existe.';
 const ALREADY_CONFIRMED = 'El Consejo ya confirmó la conducta de este proceso.';
 const NO_SCHEDULE =
   'El conjunto no tiene una tabla de tasación confirmada con conductas de convivencia.';
+const CLOSED_PROCESS = 'El proceso está cerrado o anulado: ya no se clasifica.';
+
+/** Lo que confirmó el Consejo, con lo que el flujo necesita para seguir (auto de apertura, conciliación). */
+export interface ConfirmedClassification {
+  confirmation: FineClassificationConfirmation;
+  schedule: FineSchedule;
+  rule: FineRule;
+  caseFile: FineCaseFile;
+  conciliation: ConciliationDecision;
+}
+
+/** Regla de la conducta elegida; 400 si no es del catálogo o un modificador no es suyo. */
+function conductOf(
+  schedule: FineSchedule,
+  conductKey: string,
+  modifierKeys: readonly string[],
+): FineRule {
+  const rule = coexistenceCatalog(schedule).find(
+    ({ key }) => key === conductKey,
+  );
+  if (!rule) {
+    throw new BadRequestException(
+      `La conducta «${conductKey}» no está en la versión ${schedule.version} de la tabla.`,
+    );
+  }
+  const unknown = modifierKeys.filter(
+    (key) => !rule.modifiers.some((modifier) => modifier.key === key),
+  );
+  if (unknown.length) {
+    throw new BadRequestException(
+      `Agravantes o atenuantes que no son de la conducta: ${unknown.join(', ')}.`,
+    );
+  }
+  return rule;
+}
+
+/** 409 si el proceso ya terminó (p. ej. ANULADO): no se clasifica ni se confirma. */
+function assertOpen(process: SanctionProcess): void {
+  if (TERMINAL_STATUSES.includes(process.status)) {
+    throw new ConflictException(CLOSED_PROCESS);
+  }
+}
 
 const sameKeys = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((key) => b.includes(key));
@@ -82,6 +137,7 @@ export class FineClassificationService {
     private readonly agent: FineClassificationAgent,
     private readonly audit: AuditService,
     private readonly eventBus: EventBusService,
+    private readonly memberships: MembershipsService,
     @Inject(LLM_OPTIONS) private readonly llm: LlmOptions,
     @InjectRepository(FineClassification)
     private readonly classifications: Repository<FineClassification>,
@@ -101,6 +157,7 @@ export class FineClassificationService {
       tenantId,
       processId,
     );
+    assertOpen(process);
     await this.processes.caseFileOf(tenantId, process);
     const schedule = await this.schedules.current(tenantId, null);
     if (!schedule || !coexistenceCatalog(schedule).length) {
@@ -197,7 +254,7 @@ export class FineClassificationService {
       return;
     }
 
-    await finishRun(
+    const finished = await finishRun(
       this.dataSource,
       FineClassification,
       classification,
@@ -218,45 +275,45 @@ export class FineClassificationService {
           },
         }),
     );
+    if (finished) {
+      this.eventBus.emit('fine-classification.completed', {
+        classificationId,
+        tenantId,
+        processId: classification.sanctionProcessId,
+        outcome: result.classification.outcome,
+      });
+    }
   }
 
-  /** Lo que confirma el Consejo; queda fijado para la tasación del proceso. */
+  /**
+   * Lo que confirma el Consejo; queda fijado para la tasación del proceso,
+   * con la decisión de conciliación tomada con la regla de la conducta
+   * (CA-24). Corre en la transacción del flujo, que cambia el estado.
+   */
   async confirm(
+    manager: EntityManager,
     tenantId: string,
     processId: string,
     dto: ConfirmFineClassificationDto,
     actor: AuditActor,
-  ): Promise<FineConfirmationView> {
-    await this.processes.findCoexistenceOrFail(tenantId, processId);
+  ): Promise<ConfirmedClassification> {
+    const process = await this.processes.findCoexistenceOrFail(
+      tenantId,
+      processId,
+      manager,
+    );
+    assertOpen(process);
     const proposed = dto.classificationId
       ? await this.completedClassification(
           tenantId,
           processId,
           dto.classificationId,
+          manager,
         )
       : null;
-    const schedule = proposed
-      ? await this.schedules.findOrFail(tenantId, proposed.scheduleId)
-      : await this.schedules.current(tenantId, null);
-    if (!schedule) throw new ConflictException(NO_SCHEDULE);
-
+    const schedule = await this.scheduleOf(tenantId, proposed, manager);
     const modifierKeys = [...new Set(dto.modifierKeys)];
-    const rule = coexistenceCatalog(schedule).find(
-      ({ key }) => key === dto.conductKey,
-    );
-    if (!rule) {
-      throw new BadRequestException(
-        `La conducta «${dto.conductKey}» no está en la versión ${schedule.version} de la tabla.`,
-      );
-    }
-    const unknown = modifierKeys.filter(
-      (key) => !rule.modifiers.some((modifier) => modifier.key === key),
-    );
-    if (unknown.length) {
-      throw new BadRequestException(
-        `Agravantes o atenuantes que no son de la conducta: ${unknown.join(', ')}.`,
-      );
-    }
+    const rule = conductOf(schedule, dto.conductKey, modifierKeys);
     const result = proposed?.result;
     const deviates =
       !result ||
@@ -272,51 +329,105 @@ export class FineClassificationService {
         'Explica en la justificación por qué la clasificación se aparta de la propuesta del agente (o por qué se hace sin ella).',
       );
     }
+    if (await this.isConfirmed(tenantId, processId, manager)) {
+      throw new ConflictException(ALREADY_CONFIRMED);
+    }
 
+    const caseFile = await this.processes.caseFileOf(
+      tenantId,
+      process,
+      manager,
+    );
+    const { conciliation } = evaluateConduct(rule, caseFile, modifierKeys);
+    const repository = manager.getRepository(FineClassificationConfirmation);
+    let confirmation: FineClassificationConfirmation;
     try {
-      return await this.dataSource.transaction(async (manager) => {
-        const repository = manager.getRepository(
-          FineClassificationConfirmation,
-        );
-        const saved = await repository.save(
-          repository.create({
-            tenantId,
-            sanctionProcessId: processId,
-            classificationId: proposed?.id ?? null,
-            scheduleId: schedule.id,
-            conductKey: dto.conductKey,
-            modifierKeys,
-            justification,
-            confirmedById: actor.actorUserId,
-          }),
-        );
-        await this.audit.record(
-          {
-            actorUserId: actor.actorUserId,
-            tenantId,
-            action: AuditAction.FineClassificationConfirmed,
-            entityType: AuditEntityType.FineClassification,
-            entityId: proposed?.id ?? saved.id,
-            newValues: {
-              sanctionProcessId: processId,
-              confirmationId: saved.id,
-              conductKey: dto.conductKey,
-              modifierKeys,
-              proposedConductKey: result?.conductKey ?? null,
-              deviates,
-            },
-            meta: actor.meta,
-          },
-          manager,
-        );
-        return toConfirmationView(saved);
-      });
+      confirmation = await repository.save(
+        repository.create({
+          tenantId,
+          sanctionProcessId: processId,
+          classificationId: proposed?.id ?? null,
+          scheduleId: schedule.id,
+          conductKey: dto.conductKey,
+          modifierKeys,
+          justification,
+          conciliation,
+          confirmedById: actor.actorUserId,
+        }),
+      );
     } catch (error) {
       if (isUniqueViolation(error, FINE_CONFIRMATION_PROCESS_UNIQUE)) {
         throw new ConflictException(ALREADY_CONFIRMED);
       }
       throw error;
     }
+    await this.audit.record(
+      {
+        actorUserId: actor.actorUserId,
+        tenantId,
+        action: AuditAction.FineClassificationConfirmed,
+        entityType: AuditEntityType.FineClassification,
+        entityId: proposed?.id ?? confirmation.id,
+        newValues: {
+          sanctionProcessId: processId,
+          confirmationId: confirmation.id,
+          conductKey: dto.conductKey,
+          modifierKeys,
+          proposedConductKey: result?.conductKey ?? null,
+          deviates,
+          conciliationRequired: conciliation.required,
+        },
+        meta: actor.meta,
+      },
+      manager,
+    );
+    return { confirmation, schedule, rule, caseFile, conciliation };
+  }
+
+  /**
+   * Catálogo de conductas con el que se confirma (la versión de la propuesta
+   * o la vigente) y, por cada una, el valor y la conciliación que resultarían.
+   */
+  async options(
+    tenantId: string,
+    processId: string,
+    classificationId: string | undefined,
+  ): Promise<ClassificationOptionsView> {
+    const { schedule, caseFile } = await this.confirmationContext(
+      tenantId,
+      processId,
+      classificationId,
+    );
+    return {
+      scheduleId: schedule.id,
+      version: schedule.version,
+      conducts: coexistenceCatalog(schedule).map((rule) =>
+        toConductView(rule, evaluateConduct(rule, caseFile, [])),
+      ),
+    };
+  }
+
+  /** Valor y conciliación de la combinación elegida, sin guardar nada. */
+  async simulate(
+    tenantId: string,
+    processId: string,
+    {
+      classificationId,
+      conductKey,
+      modifierKeys = [],
+    }: ClassificationSimulationQueryDto,
+  ): Promise<ConductEvaluation> {
+    const { schedule, caseFile } = await this.confirmationContext(
+      tenantId,
+      processId,
+      classificationId,
+    );
+    const keys = [...new Set(modifierKeys)];
+    return evaluateConduct(
+      conductOf(schedule, conductKey, keys),
+      caseFile,
+      keys,
+    );
   }
 
   async list(
@@ -347,7 +458,22 @@ export class FineClassificationService {
   ): Promise<FineConfirmationView | null> {
     await this.processes.findOrFail(tenantId, processId);
     const confirmation = await this.confirmationOf(tenantId, processId);
-    return confirmation ? toConfirmationView(confirmation) : null;
+    return confirmation ? this.confirmationView(confirmation) : null;
+  }
+
+  async confirmationView(
+    confirmation: FineClassificationConfirmation,
+  ): Promise<FineConfirmationView> {
+    const { tenantId, scheduleId, conductKey, confirmedById } = confirmation;
+    const [names, schedule] = await Promise.all([
+      this.memberships.displayNamesOf(tenantId, [confirmedById]),
+      this.schedules.findOrFail(tenantId, scheduleId),
+    ]);
+    return toConfirmationView(
+      confirmation,
+      schedule.rules.find(({ key }) => key === conductKey) ?? null,
+      names.get(confirmedById) ?? null,
+    );
   }
 
   confirmationOf(
@@ -373,8 +499,11 @@ export class FineClassificationService {
     tenantId: string,
     processId: string,
     classificationId: string,
+    manager?: EntityManager,
   ): Promise<FineClassification> {
-    const classification = await this.classifications.findOneBy({
+    const repository =
+      manager?.getRepository(FineClassification) ?? this.classifications;
+    const classification = await repository.findOneBy({
       tenantId,
       sanctionProcessId: processId,
       id: classificationId,
@@ -389,11 +518,13 @@ export class FineClassificationService {
     tenantId: string,
     processId: string,
     classificationId: string,
+    manager?: EntityManager,
   ): Promise<FineClassification> {
     const classification = await this.findOrFail(
       tenantId,
       processId,
       classificationId,
+      manager,
     );
     if (classification.status !== AgentRunStatus.Completed) {
       throw new ConflictException(
@@ -401,6 +532,44 @@ export class FineClassificationService {
       );
     }
     return classification;
+  }
+
+  /** Versión de la tabla de la propuesta o, sin ella, la vigente (409 si no hay). */
+  private async scheduleOf(
+    tenantId: string,
+    proposed: FineClassification | null,
+    manager?: EntityManager,
+  ): Promise<FineSchedule> {
+    const schedule = proposed
+      ? await this.schedules.findOrFail(tenantId, proposed.scheduleId, manager)
+      : await this.schedules.current(tenantId, null, manager);
+    if (!schedule || !coexistenceCatalog(schedule).length) {
+      throw new ConflictException(NO_SCHEDULE);
+    }
+    return schedule;
+  }
+
+  private async confirmationContext(
+    tenantId: string,
+    processId: string,
+    classificationId: string | undefined,
+  ): Promise<{ schedule: FineSchedule; caseFile: FineCaseFile }> {
+    const process = await this.processes.findCoexistenceOrFail(
+      tenantId,
+      processId,
+    );
+    const proposed = classificationId
+      ? await this.completedClassification(
+          tenantId,
+          processId,
+          classificationId,
+        )
+      : null;
+    const [schedule, caseFile] = await Promise.all([
+      this.scheduleOf(tenantId, proposed),
+      this.processes.caseFileOf(tenantId, process),
+    ]);
+    return { schedule, caseFile };
   }
 
   private record(

@@ -42,3 +42,14 @@ export const ToTrimmedArray = () =>
       typeof item === 'string' ? item.trim() : item,
     );
   });
+
+/** Lista en la consulta: `?keys=A,B` o `?keys=A&keys=B` → `['A', 'B']`; vacía → `undefined`. */
+export const ToQueryList = () =>
+  Transform(({ value }: { value: unknown }) => {
+    if (value === undefined || value === null || value === '') return undefined;
+    const values: unknown[] = Array.isArray(value) ? value : [value];
+    return values
+      .flatMap((item) => (typeof item === 'string' ? item.split(',') : [item]))
+      .map((item) => (typeof item === 'string' ? item.trim() : item))
+      .filter((item) => item !== '');
+  });

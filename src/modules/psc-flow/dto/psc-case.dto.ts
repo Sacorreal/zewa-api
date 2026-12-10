@@ -111,6 +111,7 @@ export class RegisterPscCaseDto extends PscIncidentDto {
   propertyId: string;
 }
 
+/** Anulación por el administrador o descarte por el Consejo ([MOTIVO ANULACION]). */
 export class VoidPscCaseDto {
   @Trim()
   @IsString()

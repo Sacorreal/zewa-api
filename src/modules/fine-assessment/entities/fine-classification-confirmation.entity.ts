@@ -13,6 +13,7 @@ import { User } from '../../users/entities/user.entity';
 import { FineSchedule } from './fine-schedule.entity';
 import { FineClassification } from './fine-classification.entity';
 import { TenantScopedEntity } from '../../../shared/tenancy/tenant-scoped.entity';
+import type { ConciliationDecision } from '../rules/fine-conciliation';
 
 export const FINE_CONFIRMATION_PROCESS_UNIQUE =
   'UQ_fine_classification_confirmations_process';
@@ -48,6 +49,14 @@ export class FineClassificationConfirmation extends TenantScopedEntity {
   /** Obligatoria si se aparta de la propuesta del agente o no la hay. */
   @Column({ type: 'text', nullable: true })
   justification: string | null;
+
+  /**
+   * Si el expediente pasa por la conciliación previa, decidido al confirmar
+   * con la regla de la conducta (CA-24). `null` en las confirmaciones
+   * anteriores a la decisión.
+   */
+  @Column({ type: 'jsonb', nullable: true })
+  conciliation: ConciliationDecision | null;
 
   @Column({ name: 'confirmed_by', type: 'uuid' })
   confirmedById: string;

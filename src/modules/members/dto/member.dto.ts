@@ -1,4 +1,3 @@
-import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsEnum,
@@ -11,7 +10,7 @@ import {
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
 import { ReasonDto } from '../../../shared/http/reason.dto';
-import { Trim, TrimToNull } from '../../../shared/http/transforms';
+import { ToQueryList, Trim, TrimToNull } from '../../../shared/http/transforms';
 import { IsCalendarDate } from '../../../shared/http/validators/is-calendar-date.validator';
 import {
   MANUAL_ROLES,
@@ -42,16 +41,6 @@ const SEARCH_MAX_LENGTH = 100;
 const ROLE_MESSAGE =
   'Elige un rol que se asigne desde el conjunto: contador, revisor fiscal, proveedor, operador o comité de convivencia.';
 
-/** `?roles=A,B` o `?roles=A&roles=B` → `['A', 'B']`. */
-const toList = ({ value }: { value: unknown }): unknown => {
-  if (value === undefined || value === null || value === '') return undefined;
-  const values: unknown[] = Array.isArray(value) ? value : [value];
-  return values
-    .flatMap((item) => (typeof item === 'string' ? item.split(',') : [item]))
-    .map((item) => (typeof item === 'string' ? item.trim() : item))
-    .filter((item) => item !== '');
-};
-
 export enum RoleMatch {
   Any = 'any',
   All = 'all',
@@ -67,7 +56,7 @@ export class ListMembersQueryDto extends PaginationQueryDto {
   search?: string;
 
   @IsOptional()
-  @Transform(toList)
+  @ToQueryList()
   @ArrayMaxSize(Object.values(MembershipRoleName).length)
   @IsEnum(MembershipRoleName, { each: true, message: 'Rol desconocido.' })
   roles?: MembershipRoleName[];

@@ -1,8 +1,10 @@
+import type { FineConfirmationView } from '../fine-assessment/fine-assessment.views';
 import type { PropertyRelation } from '../properties/entities/property-occupant.entity';
 import type {
   RespondentCapacity,
   RespondentWarning,
 } from '../sanction-cases/case-respondents';
+import type { SanctionDocumentKind } from '../sanction-cases/entities/sanction-document.entity';
 import type { CaseTrailView } from '../sanction-cases/queries/case-trail';
 import type {
   SanctionProcessStatus,
@@ -54,6 +56,14 @@ export interface PscEvidenceView {
   createdAt: Date;
 }
 
+export interface PscCaseDocumentView {
+  id: string;
+  kind: SanctionDocumentKind;
+  title: string;
+  issuedOn: string;
+  url: string;
+}
+
 export interface PscCaseView extends CaseTrailView {
   process: {
     id: string;
@@ -102,4 +112,8 @@ export interface PscCaseView extends CaseTrailView {
   /** Responsables calculados hoy; se fijan al citar. */
   respondents: PscRespondentsView;
   evidence: PscEvidenceView[];
+  /** Conducta confirmada por el Consejo con la decisión de conciliación; `null` en REGISTRO. */
+  classification: FineConfirmationView | null;
+  /** Actos expedidos (el auto de apertura al confirmar la clasificación). */
+  documents: PscCaseDocumentView[];
 }

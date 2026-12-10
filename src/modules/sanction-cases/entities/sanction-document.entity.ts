@@ -22,6 +22,8 @@ export enum SanctionDocumentKind {
   ClosureRevoked = 'CLOSURE_REVOKED',
   ClosurePaid = 'CLOSURE_PAID',
   AccountingOrder = 'ACCOUNTING_ORDER',
+  /** PSC: auto de apertura, al confirmar la clasificación (paso 5.3). */
+  PscOpeningOrder = 'PSC_OPENING_ORDER',
 }
 
 /** Documento PDF expedido. Inmutable: conserva las variables con que se generó. */

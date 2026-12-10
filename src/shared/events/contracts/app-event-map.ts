@@ -145,6 +145,15 @@ export interface AppEventMap {
     classificationId: string;
     tenantId: string;
   };
+
+  /** El agente terminó la clasificación de un hecho PSC (con o sin conducta). */
+  'fine-classification.completed': {
+    classificationId: string;
+    tenantId: string;
+    processId: string;
+    /** `CLASSIFIED` | `INCONCLUSIVE`. */
+    outcome: string;
+  };
 }
 
 export type AppEventName = keyof AppEventMap;

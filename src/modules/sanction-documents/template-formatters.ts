@@ -1,4 +1,5 @@
 import { parseCalendarDate } from '../../utils/business-days';
+import type { VerifiedCitation } from '../ai-context/agent-kit/labeled-sources';
 import {
   formatPesos,
   spanishNumberWords,
@@ -43,3 +44,23 @@ export function joinNames(names: readonly string[]): string {
 export const longDateOrNull = (
   date: string | null | undefined,
 ): string | null => (date ? formatLongDate(date) : null);
+
+/** «Reglamento de Propiedad Horizontal, artículo 45, numeral 3». */
+export function formatCitation({
+  documentName,
+  article,
+  numeral,
+}: Pick<VerifiedCitation, 'documentName' | 'article' | 'numeral'>): string {
+  const parts = [documentName];
+  if (article) parts.push(`artículo ${article}`);
+  if (numeral) parts.push(`numeral ${numeral}`);
+  return parts.join(', ');
+}
+
+/** Varias citas, sin repetir: «A, artículo 1; B, artículo 2». */
+export const formatCitations = (
+  citations: readonly Pick<
+    VerifiedCitation,
+    'documentName' | 'article' | 'numeral'
+  >[],
+): string => [...new Set(citations.map(formatCitation))].join('; ');

@@ -19,6 +19,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { ToQueryList } from '../../../shared/http/transforms';
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import {
   ConciliationRequirement,
@@ -334,4 +335,24 @@ export class ConfirmFineClassificationDto {
   @IsString()
   @MaxLength(FINE_TEXT_LIMITS.justification)
   justification?: string;
+}
+
+export class ClassificationOptionsQueryDto {
+  /** Propuesta del agente cuya versión de la tabla se usa; sin ella, la vigente. */
+  @IsOptional()
+  @IsUUID('all', { message: 'La clasificación no es válida.' })
+  classificationId?: string;
+}
+
+/** Combinación de conducta y modificadores que el Consejo está por confirmar. */
+export class ClassificationSimulationQueryDto extends ClassificationOptionsQueryDto {
+  @IsString()
+  @Matches(RULE_KEY, { message: 'Elige una conducta del catálogo.' })
+  conductKey: string;
+
+  @IsOptional()
+  @ToQueryList()
+  @ArrayMaxSize(FINE_TEXT_LIMITS.modifiers)
+  @IsString({ each: true })
+  modifierKeys?: string[];
 }

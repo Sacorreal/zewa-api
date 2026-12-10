@@ -31,6 +31,8 @@ export enum SanctionProcessStatus {
   Closed = 'CLOSED',
   /** PSC: hecho registrado por el administrador, aún editable. */
   Registered = 'REGISTERED',
+  /** PSC: el Consejo confirmó la conducta; espera la fijación del valor y la citación. */
+  Classified = 'CLASSIFIED',
   /** PSC: anulado antes de la citación, con motivo. */
   Voided = 'VOIDED',
   /** Citación expedida, a la espera de una entrega efectiva. */

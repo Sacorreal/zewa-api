@@ -4,6 +4,8 @@ import type { App } from 'supertest/types';
 import type { DataSource } from 'typeorm';
 import { bootstrapSuperAdmin } from '../src/cli/superadmin-bootstrap';
 import { FineAssessmentService } from '../src/modules/fine-assessment/assessment/fine-assessment.service';
+import { FineClassificationService } from '../src/modules/fine-assessment/classification/fine-classification.service';
+import type { ConfirmFineClassificationDto } from '../src/modules/fine-assessment/dto/fine-assessment.dto';
 import {
   type FineCaseFile,
   FineCaseSource,
@@ -263,6 +265,7 @@ describe('Agente tasador de multas (e2e)', () => {
   let storage: InMemoryStorageProvider;
   let llm: FakeLlmProvider;
   let assessments: FineAssessmentService;
+  let classifications: FineClassificationService;
   const ipaCases = new InMemoryFineCases(
     SanctionProcessType.AssemblyParticipation,
   );
@@ -279,6 +282,23 @@ describe('Agente tasador de multas (e2e)', () => {
   const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
   const processBase = (processId: string) =>
     `${API}/tenant/sanction-processes/${processId}`;
+
+  /** La confirmación la hace el flujo PSC (cambia el estado); aquí se prueba el núcleo. */
+  const confirmClassification = async (
+    processId: string,
+    dto: ConfirmFineClassificationDto,
+  ) => {
+    const [{ id }] = await dataSource.query<{ id: string }[]>(
+      `SELECT id FROM users WHERE email = $1`,
+      [PINOS.administratorEmail],
+    );
+    return dataSource.transaction((manager) =>
+      classifications.confirm(manager, tenants.pinos, processId, dto, {
+        actorUserId: id,
+        meta: { ipAddress: null, userAgent: null },
+      }),
+    );
+  };
 
   const createActiveClient = async (client: typeof PINOS) => {
     const { body } = await http()
@@ -458,6 +478,7 @@ describe('Agente tasador de multas (e2e)', () => {
         pscCases.load(tenantId, processId),
       );
     assessments = app.get(FineAssessmentService);
+    classifications = app.get(FineClassificationService);
     await bootstrapSuperAdmin(ROOT, dataSource, new PasswordHasher());
     const { body } = await http()
       .post(`${API}/auth/login`)
@@ -808,23 +829,6 @@ describe('Agente tasador de multas (e2e)', () => {
   });
 
   describe('clasificación de convivencia', () => {
-    it('el administrador pide la clasificación pero no la confirma: es del Consejo', async () => {
-      const process = await createProcess(SanctionProcessType.Coexistence);
-      fileCase(process, SanctionProcessType.Coexistence);
-      const { body } = await http()
-        .post(`${processBase(process.id)}/fine-classification/confirmation`)
-        .set(bearer(tokens.pinos))
-        .send({ conductKey: 'ruido', modifierKeys: [], justification: 'X' })
-        .expect(403);
-      expect(body.code).toBe('CAPABILITY_DENIED');
-
-      // El resto de la suite confirma con la sesión del administrador:
-      // se le concede la capacidad del Consejo (`resetDatabase` la restaura).
-      await dataSource.query(
-        `INSERT INTO "role_capabilities" ("role_code", "capability_id") SELECT 'ADMINISTRADOR', "id" FROM "capabilities" WHERE "key" = 'fines.classification.confirm'`,
-      );
-    });
-
     it('un hecho sin conducta del catálogo queda sin clasificar y el Consejo lo clasifica con justificación', async () => {
       await confirmSchedule({
         proposalId: tenantProposalId,
@@ -872,24 +876,20 @@ describe('Agente tasador de multas (e2e)', () => {
         conductKey: 'ruido',
         modifierKeys: ['nocturno'],
       };
-      await http()
-        .post(`${processBase(process.id)}/fine-classification/confirmation`)
-        .set(bearer(tokens.pinos))
-        .send(confirmation)
-        .expect(400);
-      await http()
-        .post(`${processBase(process.id)}/fine-classification/confirmation`)
-        .set(bearer(tokens.pinos))
-        .send({
+      await expect(
+        confirmClassification(process.id, confirmation),
+      ).rejects.toThrow('justificación');
+      const confirmed = await confirmClassification(process.id, {
+        ...confirmation,
+        justification: 'El video muestra música a alto volumen.',
+      });
+      expect(confirmed.conciliation).toMatchObject({ required: false });
+      await expect(
+        confirmClassification(process.id, {
           ...confirmation,
-          justification: 'El video muestra música a alto volumen.',
-        })
-        .expect(201);
-      await http()
-        .post(`${processBase(process.id)}/fine-classification/confirmation`)
-        .set(bearer(tokens.pinos))
-        .send({ ...confirmation, justification: 'Otra vez.' })
-        .expect(409);
+          justification: 'Otra vez.',
+        }),
+      ).rejects.toThrow('ya confirmó');
       await http()
         .post(`${processBase(process.id)}/fine-classifications`)
         .set(bearer(tokens.pinos))

@@ -165,6 +165,43 @@ export function internalNoticeEmail(
   };
 }
 
+export interface StaffNoticeInput {
+  recipientName: string;
+  /** [ASUNTO AVISO]. */
+  subject: string;
+  /** [TEXTO AVISO]: uno o varios párrafos. */
+  paragraphs: string[];
+  /** [ESTADO EXPEDIENTE]. */
+  statusLabel: string;
+  /** [ENLACE EXPEDIENTE ZEWA]. */
+  caseUrl: string;
+}
+
+/**
+ * [EMAIL-AVISOS INTERNOS PSC]: aviso a la administración, al Consejo, al
+ * comité o al contador, con el enlace a la ficha del expediente en ZEWA.
+ */
+export function staffNoticeEmail(
+  context: Pick<CaseEmailContext, 'processCode' | 'unitLocation'>,
+  input: StaffNoticeInput,
+): EmailContent {
+  return {
+    subject: `${input.subject} – Expediente ${context.processCode} – ${context.unitLocation}`,
+    title: input.subject,
+    blocks: [
+      paragraph(`Hola, ${input.recipientName}:`),
+      ...input.paragraphs.map(paragraph),
+      field('Expediente', context.processCode),
+      field('Unidad privada', context.unitLocation),
+      field('Estado actual', input.statusLabel),
+      button('VER EXPEDIENTE', input.caseUrl),
+      paragraph(
+        'Este aviso es informativo. Las acciones del expediente se realizan en ZEWA con su usuario y según los permisos de su rol.',
+      ),
+    ],
+  };
+}
+
 /** Recordatorio o aviso al propietario sin acto adjunto. */
 export function ownerNoticeEmail(
   context: CaseEmailContext,

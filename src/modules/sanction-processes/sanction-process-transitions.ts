@@ -36,6 +36,10 @@ export enum SanctionProcessAction {
   PaymentReceived = 'PAYMENT_RECEIVED',
   /** PSC: el administrador anula el expediente en registro, con motivo. */
   CaseVoided = 'CASE_VOIDED',
+  /** PSC: un consejero confirma la conducta del hecho (paso 5.3). */
+  ClassificationConfirmed = 'CLASSIFICATION_CONFIRMED',
+  /** PSC: un consejero descarta el proceso porque el hecho no es sancionable. */
+  CaseDiscarded = 'CASE_DISCARDED',
   /** Solo el SUPERADMIN en desarrollo: cualquier estado. */
   DevelopmentOverride = 'DEVELOPMENT_OVERRIDE',
 }
@@ -162,6 +166,16 @@ export const SANCTION_TRANSITIONS: Readonly<
     from: [S.Registered],
     to: S.Voided,
     actor: TransitionActor.Administrator,
+  },
+  [A.ClassificationConfirmed]: {
+    from: [S.Registered],
+    to: S.Classified,
+    actor: TransitionActor.Council,
+  },
+  [A.CaseDiscarded]: {
+    from: [S.Registered],
+    to: S.Voided,
+    actor: TransitionActor.Council,
   },
 };
 

@@ -31,6 +31,10 @@ export const CASE_PUBLIC_PATHS = {
   appealForm: (token: string) => `/expedientes/${token}/reposicion`,
 } as const;
 
+/** Ficha del expediente en la zona del conjunto (con sesión). */
+export const caseWorkspacePath = (processId: string) =>
+  `/conjunto/procesos-sancionatorios/${processId}`;
+
 export interface CaseUrls {
   caseStatusUrl: string;
   defenseFormUrl: string;
@@ -58,6 +62,11 @@ export class SanctionCaseLinks {
       defenseFormUrl: url(CASE_PUBLIC_PATHS.defenseForm(token)),
       appealFormUrl: url(CASE_PUBLIC_PATHS.appealForm(token)),
     };
+  }
+
+  /** [ENLACE EXPEDIENTE ZEWA]: ficha interna, solo para avisos al personal. */
+  workspaceUrlFor(processId: string): string {
+    return buildUrl(this.options.appWebUrl, caseWorkspacePath(processId));
   }
 
   tokenFor(processId: string): string {

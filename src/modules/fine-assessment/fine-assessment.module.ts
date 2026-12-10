@@ -65,6 +65,7 @@ import { FineScheduleService } from './schedule/fine-schedule.service';
   ],
   exports: [
     FineCaseRegistry,
+    FineClassificationService,
     FineAssessor,
     FineAssessmentService,
     FineScheduleQueryService,

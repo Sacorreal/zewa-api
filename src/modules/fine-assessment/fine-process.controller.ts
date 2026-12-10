@@ -1,5 +1,4 @@
 import {
-  Body,
   Controller,
   Get,
   HttpCode,
@@ -7,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
 import {
   ReqMeta,
@@ -24,12 +24,16 @@ import {
 } from '../auth/decorators/auth.decorators';
 import { FineAssessmentService } from './assessment/fine-assessment.service';
 import { FineClassificationService } from './classification/fine-classification.service';
-import { ConfirmFineClassificationDto } from './dto/fine-assessment.dto';
+import {
+  ClassificationOptionsQueryDto,
+  ClassificationSimulationQueryDto,
+} from './dto/fine-assessment.dto';
 
 /**
  * Tasación de un proceso sancionatorio del conjunto de la sesión: clasificación
- * PSC (agente + confirmación del Consejo) y consulta del valor. El valor lo
- * fijan los flujos de cada tipo; aquí solo se consulta. Las lecturas son de
+ * PSC (agente, opciones y simulación para el Consejo) y consulta del valor.
+ * La confirmación de la conducta y la fijación del valor las hace el flujo de
+ * cada tipo, porque cambian el estado del expediente. Las lecturas son de
  * quien pide, confirma o consulta la tasación.
  */
 @RequireScope(AuthScope.Tenant)
@@ -88,22 +92,24 @@ export class FineProcessController {
     return this.classifications.confirmation(tenantId, processId);
   }
 
-  /** Solo el Consejo: el administrador no confirma la clasificación (FLUJO PSC, apartado 8). */
-  @Post('fine-classification/confirmation')
-  @RequireCapability(Capability.FineClassificationConfirm)
-  confirm(
+  /** Conductas de la tabla con el valor y la conciliación que resultarían (CA-24). */
+  @Get('fine-classification/options')
+  classificationOptions(
     @CurrentTenant() { tenantId }: TenantContext,
     @Param('processId', ParseUUIDPipe) processId: string,
-    @Body() dto: ConfirmFineClassificationDto,
-    @CurrentPrincipal() principal: AuthPrincipal,
-    @ReqMeta() meta: RequestMeta,
+    @Query() { classificationId }: ClassificationOptionsQueryDto,
   ) {
-    return this.classifications.confirm(
-      tenantId,
-      processId,
-      dto,
-      auditActorOf(principal, meta),
-    );
+    return this.classifications.options(tenantId, processId, classificationId);
+  }
+
+  /** Valor y conciliación de una conducta con sus modificadores, sin guardar. */
+  @Get('fine-classification/simulation')
+  simulateClassification(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Param('processId', ParseUUIDPipe) processId: string,
+    @Query() query: ClassificationSimulationQueryDto,
+  ) {
+    return this.classifications.simulate(tenantId, processId, query);
   }
 
   /** `null` mientras el flujo no haya fijado el valor. */

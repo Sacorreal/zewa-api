@@ -37,6 +37,21 @@ export const TEMPLATE_VARIABLES = {
   councilSessionDate: 'FECHA SESION CONSEJO',
   appealOutcome: 'TRAMITE DE RECURSOS',
   accountingVoucher: 'NUMERO SOPORTE CONTABLE',
+  // Flujo PSC: hecho, partes y clasificación (FLUJO PSC, apartado 4).
+  councilAuthorityBasis: 'FUNDAMENTO COMPETENCIA CONSEJO',
+  occurredOn: 'FECHA HECHO',
+  occurredTime: 'HORA HECHO',
+  occurredPlace: 'LUGAR HECHO',
+  reportSource: 'FUENTE REPORTE',
+  offenderCapacity: 'CALIDAD INFRACTOR',
+  respondentNames: 'NOMBRE RESPONSABLE',
+  respondentCapacity: 'CALIDAD RESPONSABLE',
+  evidenceList: 'RELACION PRUEBAS',
+  conduct: 'CONDUCTA',
+  infringedRule: 'NORMA INFRINGIDA',
+  appliedModifiers: 'AGRAVANTES Y ATENUANTES',
+  precedentsSummary: 'ANTECEDENTES',
+  nextStep: 'SIGUIENTE ACTUACION',
 } as const;
 
 export type TemplateVariable = keyof typeof TEMPLATE_VARIABLES;

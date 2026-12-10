@@ -25,6 +25,7 @@ import {
 } from '../auth/decorators/auth.decorators';
 import { Capability } from '../authorization/capability-keys';
 import { RequireCapability } from '../authorization/decorators/require-capability.decorator';
+import { ConfirmFineClassificationDto } from '../fine-assessment/dto/fine-assessment.dto';
 import {
   PscEvidenceDetailsDto,
   PscIncidentDto,
@@ -32,6 +33,7 @@ import {
   ReservePscEvidenceDto,
   VoidPscCaseDto,
 } from './dto/psc-case.dto';
+import { PscClassificationService } from './psc-classification.service';
 import { PscCasesQueryService } from './psc-cases-query.service';
 import { PscCasesService } from './psc-cases.service';
 
@@ -39,8 +41,9 @@ const ProcessId = () => Param('processId', ParseUUIDPipe);
 const AttachmentId = () => Param('attachmentId', ParseUUIDPipe);
 
 /**
- * Registro del hecho de convivencia (FLUJO PSC, paso 5.1): requisitos,
- * vista previa de la unidad, alta, edición en REGISTRO, pruebas y anulación.
+ * Proceso de convivencia (FLUJO PSC): registro del hecho (paso 5.1:
+ * requisitos, vista previa de la unidad, alta, edición en REGISTRO, pruebas y
+ * anulación) y su clasificación por el Consejo (paso 5.3: confirmar o descartar).
  */
 @RequireScope(AuthScope.Tenant)
 @RequireCapability(Capability.SanctionsPscOpen)
@@ -49,6 +52,7 @@ export class PscCasesController {
   constructor(
     private readonly cases: PscCasesService,
     private readonly queries: PscCasesQueryService,
+    private readonly classification: PscClassificationService,
   ) {}
 
   @Get('requirements')
@@ -111,6 +115,44 @@ export class PscCasesController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.cases.void(
+      tenantId,
+      processId,
+      reason,
+      auditActorOf(principal, meta),
+    );
+  }
+
+  /** Solo el Consejo, sin acta: REGISTRO → CLASIFICADO con el auto de apertura (CA-10). */
+  @Post(':processId/classification')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequireCapability(Capability.FineClassificationConfirm)
+  confirmClassification(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @ProcessId() processId: string,
+    @Body() dto: ConfirmFineClassificationDto,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.classification.confirm(
+      tenantId,
+      processId,
+      dto,
+      auditActorOf(principal, meta),
+    );
+  }
+
+  /** El Consejo descarta el proceso porque el hecho no es sancionable (ANULADO). */
+  @Post(':processId/discard')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @RequireCapability(Capability.FineClassificationConfirm)
+  discard(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @ProcessId() processId: string,
+    @Body() { reason }: VoidPscCaseDto,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.classification.discard(
       tenantId,
       processId,
       reason,

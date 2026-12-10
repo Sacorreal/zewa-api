@@ -1,5 +1,9 @@
 import { AgentRunStatus, isStaleRun } from '../ai-context/agent-kit/agent-run';
-import type { LabeledSource } from '../ai-context/agent-kit/labeled-sources';
+import type {
+  LabeledSource,
+  VerifiedCitation,
+} from '../ai-context/agent-kit/labeled-sources';
+import type { ConductEvaluation } from './classification/conduct-evaluation';
 import type { FineClassificationResult } from './classification/fine-suggestions';
 import type { FineAgentRun } from './entities/fine-agent-run.entity';
 import type { FineAssessment } from './entities/fine-assessment.entity';
@@ -11,7 +15,8 @@ import type {
   ScheduleSourceFingerprint,
 } from './entities/fine-schedule.entity';
 import type { FineBreakdown } from './rules/fine-calculator';
-import type { FineRule } from './rules/fine-rule';
+import type { ConciliationDecision } from './rules/fine-conciliation';
+import type { FineModifier, FineRule } from './rules/fine-rule';
 import type { VerifiedScheduleProposal } from './schedule/fine-schedule-proposal';
 
 export const STALE_RUN_REASON =
@@ -79,10 +84,33 @@ export interface FineConfirmationView {
   classificationId: string | null;
   scheduleId: string;
   conductKey: string;
+  /** Nombre de la conducta en la versión de la tabla con la que se confirmó. */
+  conductName: string;
   modifierKeys: string[];
+  /** Agravantes y atenuantes confirmados, con su etiqueta y porcentaje. */
+  modifiers: Omit<FineModifier, 'citations'>[];
   justification: string | null;
+  conciliation: ConciliationDecision | null;
   confirmedById: string;
+  /** `null` si quien confirmó ya no es miembro del conjunto. */
+  confirmedByName: string | null;
   confirmedAt: Date;
+}
+
+/** Conducta del catálogo con lo que resultaría de elegirla (sin modificadores). */
+export interface ClassificationConductView extends ConductEvaluation {
+  key: string;
+  name: string;
+  description: string | null;
+  citations: VerifiedCitation[];
+  modifiers: FineModifier[];
+}
+
+/** Catálogo con el que el Consejo confirma o clasifica a mano (CA-24). */
+export interface ClassificationOptionsView {
+  scheduleId: string;
+  version: number;
+  conducts: ClassificationConductView[];
 }
 
 export interface FineAssessmentView {
@@ -173,14 +201,22 @@ export const toScheduleView = (
 
 export const toConfirmationView = (
   confirmation: FineClassificationConfirmation,
+  rule: FineRule | null,
+  confirmedByName: string | null,
 ): FineConfirmationView => ({
   id: confirmation.id,
   classificationId: confirmation.classificationId,
   scheduleId: confirmation.scheduleId,
   conductKey: confirmation.conductKey,
+  conductName: rule?.conduct?.name ?? confirmation.conductKey,
   modifierKeys: confirmation.modifierKeys,
+  modifiers: (rule?.modifiers ?? [])
+    .filter(({ key }) => confirmation.modifierKeys.includes(key))
+    .map(({ key, label, kind, percent }) => ({ key, label, kind, percent })),
   justification: confirmation.justification,
+  conciliation: confirmation.conciliation,
   confirmedById: confirmation.confirmedById,
+  confirmedByName,
   confirmedAt: confirmation.confirmedAt,
 });
 
@@ -197,4 +233,16 @@ export const toAssessmentView = (
   conduct: assessment.conduct,
   assessedById: assessment.assessedById,
   assessedAt: assessment.assessedAt,
+});
+
+export const toConductView = (
+  rule: FineRule,
+  evaluation: ConductEvaluation,
+): ClassificationConductView => ({
+  key: rule.key,
+  name: rule.conduct?.name ?? rule.key,
+  description: rule.conduct?.description ?? null,
+  citations: rule.citations,
+  modifiers: rule.modifiers,
+  ...evaluation,
 });
