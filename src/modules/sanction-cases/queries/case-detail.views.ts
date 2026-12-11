@@ -17,7 +17,12 @@ import type {
   SanctionRecipientRole,
 } from '../entities/sanction-notification.entity';
 import type { PhysicalNoticeMethod } from '../entities/sanction-physical-notice.entity';
-import type { SanctionSubmissionKind } from '../entities/sanction-submission.entity';
+import type { RespondentCapacity } from '../respondent-capacity';
+import type {
+  SanctionSubmissionChannel,
+  SanctionSubmissionKind,
+} from '../entities/sanction-submission.entity';
+import type { CouncilDecisionRules } from '../flow/sanction-flow-policy';
 
 export interface CaseFileView {
   url: string;
@@ -78,6 +83,9 @@ export interface CaseDetailView extends CaseTrailView {
     reason: string;
     ownerNames: string;
     owners: CaseOwner[];
+    /** Responsables del proceso (en IPA, los propietarios). */
+    respondents: CaseOwner[];
+    respondentCapacity: RespondentCapacity;
     unitLocation: string;
     assemblyId: string | null;
     assemblyDate: string | null;
@@ -113,8 +121,22 @@ export interface CaseDetailView extends CaseTrailView {
   submissions: {
     kind: SanctionSubmissionKind;
     statement: string;
+    channel: SanctionSubmissionChannel;
+    /** Fecha de presentación o de radicación en físico. */
+    filedOn: string;
+    /** Quién registró el escrito físico. */
+    recordedByName: string | null;
+    supportAttachmentId: string | null;
     submittedAt: Date;
   }[];
+  /** Escrito que la administración puede registrar en físico ahora (CA-19), o `null`. */
+  physicalSubmission: {
+    kind: SanctionSubmissionKind;
+    deadline: string;
+    notifiedOn: string | null;
+  } | null;
+  /** Reglas de la decisión del Consejo del tipo de proceso. */
+  councilRules: CouncilDecisionRules;
   attachments: CaseAttachmentView[];
   decisions: DefenseDecisionView[];
   judicialRuling: {

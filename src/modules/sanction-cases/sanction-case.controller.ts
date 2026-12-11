@@ -34,6 +34,7 @@ import {
   MarkPaidDto,
   NoDefenseResolutionDto,
   PhysicalNoticeDto,
+  PhysicalSubmissionDto,
   ReserveAttachmentDto,
 } from './dto/sanction-case.dto';
 import { SanctionAttachmentOrigin } from './entities/sanction-attachment.entity';
@@ -45,6 +46,8 @@ enum TenantAttachmentRoute {
   CouncilSupport = 'council-support',
   Judicial = 'judicial',
   PhysicalNotice = 'physical-notice',
+  Defense = 'defense',
+  Appeal = 'appeal',
 }
 
 const ORIGIN_OF_ROUTE = {
@@ -53,6 +56,8 @@ const ORIGIN_OF_ROUTE = {
   [TenantAttachmentRoute.Judicial]: SanctionAttachmentOrigin.Judicial,
   [TenantAttachmentRoute.PhysicalNotice]:
     SanctionAttachmentOrigin.PhysicalNotice,
+  [TenantAttachmentRoute.Defense]: SanctionAttachmentOrigin.Defense,
+  [TenantAttachmentRoute.Appeal]: SanctionAttachmentOrigin.Appeal,
 } as const;
 
 const ATTACHMENT_CAPABILITIES = [
@@ -239,6 +244,62 @@ export class SanctionCaseController {
       tenantId,
       processId,
       documentId,
+      dto,
+      auditActorOf(principal, meta),
+    );
+  }
+
+  @Post('submissions/physical')
+  @HttpCode(HttpStatus.OK)
+  @RequireCapability(Capability.SanctionNoticesManage)
+  recordPhysicalSubmission(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Param('processId', ParseUUIDPipe) processId: string,
+    @Body() dto: PhysicalSubmissionDto,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.office.recordPhysicalSubmission(
+      tenantId,
+      processId,
+      dto,
+      auditActorOf(principal, meta),
+    );
+  }
+
+  /** Soporte escaneado de los descargos radicados en físico. */
+  @Post('attachments/defense')
+  @RequireCapability(Capability.SanctionNoticesManage)
+  reserveDefenseSupport(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Param('processId', ParseUUIDPipe) processId: string,
+    @Body() dto: ReserveAttachmentDto,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.office.reserveAttachment(
+      tenantId,
+      processId,
+      SanctionAttachmentOrigin.Defense,
+      dto,
+      auditActorOf(principal, meta),
+    );
+  }
+
+  /** Soporte escaneado del recurso de reposición radicado en físico. */
+  @Post('attachments/appeal')
+  @RequireCapability(Capability.SanctionNoticesManage)
+  reserveAppealSupport(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Param('processId', ParseUUIDPipe) processId: string,
+    @Body() dto: ReserveAttachmentDto,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.office.reserveAttachment(
+      tenantId,
+      processId,
+      SanctionAttachmentOrigin.Appeal,
       dto,
       auditActorOf(principal, meta),
     );

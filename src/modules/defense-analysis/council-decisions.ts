@@ -16,7 +16,7 @@ import {
 import {
   CouncilDecisionStage,
   DECISIONS_BY_STAGE,
-  type DefenseDecisionType,
+  DefenseDecisionType,
   DefenseStage,
 } from './defense-stage';
 import {
@@ -30,7 +30,7 @@ export interface CouncilDecisionInput {
   processId: string;
   stage: CouncilDecisionStage;
   decision: DefenseDecisionType;
-  /** [CONCEPTO CONSEJO]: obligatorio salvo sin descargos. */
+  /** [CONCEPTO CONSEJO]: obligatorio salvo al imponer sin descargos (el flujo decide si lo exige). */
   concept: string | null;
   minutesNumber: string;
   sessionDate: string;
@@ -67,7 +67,10 @@ export class CouncilDecisions {
       );
     }
     const concept = input.concept?.trim() || null;
-    if (stage !== CouncilDecisionStage.NoDefense && !concept) {
+    const conceptOptional =
+      stage === CouncilDecisionStage.NoDefense &&
+      decision === DefenseDecisionType.Impose;
+    if (!conceptOptional && !concept) {
       throw new BadRequestException('Escribe el concepto del Consejo.');
     }
     if (analysisId) await this.assertAnalysis(manager, input);

@@ -1,36 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { StorageService } from '../../../shared/storage';
-import {
-  type ContextDocumentRef,
-  fingerprintOf,
-} from '../../ai-context/agent-context/agent-context.types';
 import { formatAssemblyCode } from '../../assemblies/assembly-code';
+import { ASSEMBLY_CONTEXT_KIND } from '../../assemblies/assembly-context.source';
 import {
   type DefenseCaseFile,
   DefenseCaseFileSource,
 } from '../../defense-analysis/case-file/defense-case-file';
+import { DEFENSE_STAGE_SUBMISSIONS } from '../../defense-analysis/case-file/defense-stage-submissions';
 import { DefenseStage } from '../../defense-analysis/defense-stage';
-import { SanctionAttachmentOrigin } from '../../sanction-cases/entities/sanction-attachment.entity';
-import {
-  SanctionSubmission,
-  SanctionSubmissionKind,
-} from '../../sanction-cases/entities/sanction-submission.entity';
+import { attachmentDocumentRef } from '../../sanction-cases/attachment-document-ref';
+import { SanctionSubmission } from '../../sanction-cases/entities/sanction-submission.entity';
 import { SanctionAttachments } from '../../sanction-cases/sanction-attachments.service';
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import { findIpaCaseFile } from './ipa-case-files';
-
-/** Escrito y pruebas de cada etapa. */
-const STAGES = {
-  [DefenseStage.Defense]: {
-    kind: SanctionSubmissionKind.Defense,
-    origin: SanctionAttachmentOrigin.Defense,
-  },
-  [DefenseStage.Appeal]: {
-    kind: SanctionSubmissionKind.Appeal,
-    origin: SanctionAttachmentOrigin.Appeal,
-  },
-} as const;
 
 /** Descargos o reposición de un expediente IPA, para el analista. */
 @Injectable()
@@ -53,7 +36,7 @@ export class IpaDefenseCaseFileSource extends DefenseCaseFileSource {
     const manager = this.dataSource.manager;
     const file = await findIpaCaseFile(manager, tenantId, processId);
     if (!file?.assembly) return null;
-    const { kind, origin } = STAGES[stage];
+    const { kind, origin } = DEFENSE_STAGE_SUBMISSIONS[stage];
     const submission = await manager
       .getRepository(SanctionSubmission)
       .findOneBy({ tenantId, sanctionProcessId: processId, kind });
@@ -67,30 +50,33 @@ export class IpaDefenseCaseFileSource extends DefenseCaseFileSource {
       stage === DefenseStage.Defense
         ? file.summonsNotifiedOn
         : file.resolutionNotifiedOn;
+    const assemblyCode = formatAssemblyCode(
+      file.assembly.heldOn,
+      file.assembly.number,
+    );
     return {
       processId,
+      processType: this.processType,
       processCode: file.sanctionProcess!.code,
       stage,
-      assembly: {
-        id: file.assembly.id,
-        code: formatAssemblyCode(file.assembly.heldOn, file.assembly.number),
-        heldOn: file.assembly.heldOn,
+      // Capa de proceso: la asamblea del expediente, nunca otra.
+      processContext: {
+        kind: ASSEMBLY_CONTEXT_KIND,
+        referenceId: file.assembly.id,
       },
-      ownerName: file.ownerNames,
+      respondent: { name: file.ownerNames, capacity: 'propietario' },
       unitLocation: file.unitLocation,
+      matter: [
+        `Asamblea: ${assemblyCode}, celebrada el ${file.assembly.heldOn}`,
+      ],
       allegation: file.reason,
       notifiedAt: notifiedOn ? new Date(`${notifiedOn}T12:00:00-05:00`) : null,
       submittedAt: submission.submittedAt,
       statement: submission.statement,
-      evidence: evidence.map((attachment): ContextDocumentRef => ({
-        id: attachment.id,
-        name: attachment.fileName,
-        fileName: attachment.fileName,
-        contentType: attachment.contentType,
-        sizeBytes: attachment.sizeBytes,
-        fingerprint: fingerprintOf(attachment.storageKey),
-        read: () => this.storage.read(tenantId, attachment.storageKey),
-      })),
+      caseEvidence: [],
+      evidence: evidence.map((attachment) =>
+        attachmentDocumentRef(this.storage, attachment),
+      ),
     };
   }
 }

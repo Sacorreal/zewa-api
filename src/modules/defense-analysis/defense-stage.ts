@@ -39,7 +39,11 @@ export const DECISIONS_BY_STAGE: Record<
     DefenseDecisionType.Impose,
     DefenseDecisionType.NotImpose,
   ],
-  [CouncilDecisionStage.NoDefense]: [DefenseDecisionType.Impose],
+  // No imponer sin descargos solo si el flujo lo admite (PSC, falta de mérito).
+  [CouncilDecisionStage.NoDefense]: [
+    DefenseDecisionType.Impose,
+    DefenseDecisionType.NotImpose,
+  ],
   [CouncilDecisionStage.Appeal]: [
     DefenseDecisionType.DismissAppeal,
     DefenseDecisionType.GrantAppeal,

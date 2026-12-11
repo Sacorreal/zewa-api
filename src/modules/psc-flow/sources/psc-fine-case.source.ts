@@ -1,10 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { StorageService } from '../../../shared/storage';
-import {
-  type ContextDocumentRef,
-  fingerprintOf,
-} from '../../ai-context/agent-context/agent-context.types';
+import { attachmentDocumentRef } from '../../sanction-cases/attachment-document-ref';
 import {
   type FineCaseFile,
   FineCaseSource,
@@ -87,16 +84,8 @@ export class PscFineCaseSource extends FineCaseSource {
       successiveAmounts,
       allegation: incident.description,
       statement: null,
-      evidence: files.map(
-        ({ attachment, description }): ContextDocumentRef => ({
-          id: attachment!.id,
-          name: description,
-          fileName: attachment!.fileName,
-          contentType: attachment!.contentType,
-          sizeBytes: attachment!.sizeBytes,
-          fingerprint: fingerprintOf(attachment!.storageKey),
-          read: () => this.storage.read(tenantId, attachment!.storageKey),
-        }),
+      evidence: files.map(({ attachment, description }) =>
+        attachmentDocumentRef(this.storage, attachment!, description),
       ),
       hasAffectedParty: Boolean(incident.affectedPartyName),
       breachedAgreementOf: null,

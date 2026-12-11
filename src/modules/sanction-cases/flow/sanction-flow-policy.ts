@@ -10,6 +10,20 @@ import type { SanctionProcessType } from '../../sanction-processes/entities/sanc
 import type { SanctionDocumentKind } from '../entities/sanction-document.entity';
 import type { CaseContext } from './case-context';
 
+/** Reglas de la decisión del Consejo que dependen del tipo de proceso. */
+export interface CouncilDecisionRules {
+  /** Sin descargos, la resolución va motivada con el concepto del Consejo (PSC, CA-15). */
+  noDefenseConceptRequired: boolean;
+  /** Sin descargos, el Consejo puede no imponer la sanción por falta de mérito (PSC). */
+  noDefenseCanNotImpose: boolean;
+}
+
+/** IPA: sin descargos el Consejo solo registra el acta y expide la sanción. */
+export const DEFAULT_COUNCIL_RULES: CouncilDecisionRules = {
+  noDefenseConceptRequired: false,
+  noDefenseCanNotImpose: false,
+};
+
 /**
  * Lo propio de cada tipo de proceso (IPA, PSC) para el motor común del
  * expediente: su juego de plantillas PDF, los cuerpos de los correos de sus
@@ -29,6 +43,8 @@ export interface SanctionFlowPolicy {
     manager: EntityManager,
     context: CaseContext,
   ) => Promise<TemplateValues>;
+  /** Sin ellas, las de IPA (`DEFAULT_COUNCIL_RULES`). */
+  councilRules?: CouncilDecisionRules;
 }
 
 @Injectable()
@@ -55,6 +71,10 @@ export class SanctionFlowRegistry {
       );
     }
     return policy;
+  }
+
+  councilRulesOf(type: SanctionProcessType): CouncilDecisionRules {
+    return this.policyOf(type).councilRules ?? DEFAULT_COUNCIL_RULES;
   }
 
   templateOf(

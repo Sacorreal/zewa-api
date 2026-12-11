@@ -340,18 +340,13 @@ export class CaseActs {
   }
 
   /**
-   * Resolución de sanción: asigna el número, la expide con los plazos que
-   * corren desde hoy (fecha prevista de notificación) y la envía con el
-   * [OFICIO DE REMISIÓN DE SANCIÓN]. Los plazos del expediente se fijan con
-   * la fecha real de notificación (nunca antes de lo impreso).
+   * Asigna el número de resolución (`RES-AAAA-NNN`, consecutivo compartido
+   * IPA/PSC) y la fecha de expedición, y los fija en el expediente.
    */
-  async sendSanctionResolution(
+  async assignResolutionNumber(
     work: CaseWork,
     context: CaseContext,
-    kind: SanctionDocumentKind,
-    council: CouncilActValues,
-    values: TemplateValues = {},
-  ): Promise<SanctionDocument> {
+  ): Promise<TemplateValues & { resolutionNumber: string; issuedOn: string }> {
     const issuedOn = todayInColombia();
     const resolutionNumber = await this.resolutions.next(
       work.manager,
@@ -362,8 +357,32 @@ export class CaseActs {
       resolutionNumber,
       resolutionIssuedOn: issuedOn,
     });
+    return {
+      resolutionNumber,
+      issuedOn,
+      resolutionIssuedOn: formatLongDate(issuedOn),
+    };
+  }
+
+  /**
+   * Resolución de sanción: asigna el número, la expide con los plazos que
+   * corren desde hoy (fecha prevista de notificación) y la envía con el
+   * oficio de remisión del flujo. Los plazos del expediente se fijan con la
+   * fecha real de notificación (nunca antes de lo impreso).
+   */
+  async sendSanctionResolution(
+    work: CaseWork,
+    context: CaseContext,
+    kind: SanctionDocumentKind,
+    council: CouncilActValues,
+    values: TemplateValues = {},
+  ): Promise<SanctionDocument> {
+    const numbering = await this.assignResolutionNumber(work, context);
+    const { resolutionNumber, issuedOn } = numbering;
     const expected = resolutionDeadlines(issuedOn, context.caseFile.terms);
     const expectedValues: TemplateValues = {
+      resolutionNumber,
+      resolutionIssuedOn: numbering.resolutionIssuedOn,
       appealDeadline: formatLongDate(expected.appealDeadline),
       judicialDeadline: formatLongDate(expected.judicialDeadline),
       accountingChargeOn: formatLongDate(expected.accountingChargeOn),
@@ -380,13 +399,20 @@ export class CaseActs {
 
     const emailContext = this.emailContextOf(context);
     const urls = this.links.urlsFor(context.process.id);
+    const remittance =
+      this.flows.policyOf(context.process.type).emails.sanctionRemittance ??
+      sanctionRemittanceEmail;
+    const actValues = {
+      ...(await this.valuesOf(work, context)),
+      ...expectedValues,
+    };
     await this.sendAct(work, context, {
       message: SanctionMessageKind.Resolution,
       document,
       attachments: [],
-      values: { ...(await this.valuesOf(work, context)), ...expectedValues },
+      values: actValues,
       principalContent: (recipient) =>
-        sanctionRemittanceEmail(emailContext, {
+        remittance(emailContext, {
           recipientName: recipient.name,
           issuedOn: formatLongDate(issuedOn),
           ownerNames: context.caseFile.ownerNames,
@@ -395,9 +421,46 @@ export class CaseActs {
           appealDeadline: formatLongDate(expected.appealDeadline),
           judicialDeadline: formatLongDate(expected.judicialDeadline),
           accountingChargeOn: formatLongDate(expected.accountingChargeOn),
+          values: actValues,
         }),
     });
     return document;
+  }
+
+  /**
+   * Resolución de no sanción (con o sin descargos): la numera, la expide,
+   * cierra el expediente con el auto de cierre por revocatoria y notifica
+   * ambos documentos a los responsables.
+   */
+  async sendNoSanctionResolution(
+    work: CaseWork,
+    context: CaseContext,
+    council: CouncilActValues,
+    values: TemplateValues,
+    closureReason: string,
+  ): Promise<SanctionDocument> {
+    const { resolutionNumber, resolutionIssuedOn } =
+      await this.assignResolutionNumber(work, context);
+    const resolution = await this.issue(
+      work,
+      context,
+      SanctionDocumentKind.NoSanctionResolution,
+      {
+        ...values,
+        ...councilValues(council),
+        resolutionNumber,
+        resolutionIssuedOn,
+      },
+    );
+    const closure = await this.closeRevoked(work, context, closureReason);
+    await this.notifyDocument(
+      work,
+      context,
+      resolution,
+      SanctionMessageKind.Resolution,
+      { attachments: [closure] },
+    );
+    return resolution;
   }
 
   /** Auto de cierre por revocatoria: va a la administración (y al propietario si se indica). */

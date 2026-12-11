@@ -1,3 +1,4 @@
+import type { RespondentCapacity } from '../respondent-capacity';
 import type { SanctionOutcome } from '../../sanction-documents/sanction-class-values';
 import type {
   SanctionProcessStatus,
@@ -14,13 +15,16 @@ export interface PublicFormView {
   submittedAt: Date | null;
 }
 
-/** Consulta pública del expediente (propietario y apoderados, sin login). */
+/** Consulta pública del expediente (responsables y apoderados, sin login). */
 export interface PublicCaseView {
   tenant: { name: string; logoUrl: string | null };
   processCode: string;
   type: SanctionProcessType;
   unitLocation: string;
   ownerNames: string;
+  /** Responsables del proceso (en IPA, los propietarios; en PSC, quien reside). */
+  respondentNames: string;
+  respondentCapacity: RespondentCapacity;
   reason: string;
   status: SanctionProcessStatus;
   /** Sanción fijada: la multa o la medida no pecuniaria. */

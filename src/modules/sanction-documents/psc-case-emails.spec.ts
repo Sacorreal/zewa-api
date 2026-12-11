@@ -6,6 +6,7 @@ import {
   PSC_NOTICE_USES,
   PscNoticeUse,
   pscNotificationEmail,
+  pscSanctionRemittanceEmail,
 } from './psc-case-emails';
 import { MissingTemplateVariablesError } from './template-variables';
 
@@ -248,5 +249,46 @@ describe('EMAIL-DESCARGOS PSC', () => {
       'vence el 22 de enero de 2027',
     );
     expect(hasButton(email.blocks)).toBe(true);
+  });
+});
+
+describe('OFICIO-REMISION-SANCION PSC', () => {
+  const remittance = (overrides: Record<string, string | null> = {}) =>
+    pscSanctionRemittanceEmail(context, {
+      recipientName: 'Luis Mora',
+      issuedOn: '10 de diciembre de 2026',
+      ownerNames: 'Ana Gómez',
+      resolutionNumber: 'RES-2026-007',
+      appealFormUrl: 'https://app.test/expedientes/token/reposicion',
+      appealDeadline: '18 de diciembre de 2026',
+      judicialDeadline: '12 de enero de 2027',
+      accountingChargeOn: '13 de enero de 2027',
+      values: {
+        ...values,
+        sanctionDescription: 'amonestación escrita',
+        enforcementNotice:
+          'La medida quedará consignada en el historial de la unidad.',
+        ...overrides,
+      },
+    });
+
+  it('describe la sanción impuesta al responsable, con la reposición y la consulta', () => {
+    const email = remittance();
+    expect(email.subject).toBe(
+      'NOTIFICACIÓN – Resolución de sanción RES-2026-007 – Expediente CRL-PSC-3101-2026-1 – Torre 3 - Apartamento 101',
+    );
+    const body = texts(email.blocks).join('\n');
+    expect(body).toContain(
+      'imponer a Luis Mora amonestación escrita, por la conducta Ruido excesivo',
+    );
+    expect(body).toContain('radicando su escrito en físico');
+    expect(body).toContain('consignada en el historial');
+    expect(hasButton(email.blocks)).toBe(true);
+  });
+
+  it('no se genera si falta el aviso de ejecución', () => {
+    expect(() => remittance({ enforcementNotice: null })).toThrow(
+      MissingTemplateVariablesError,
+    );
   });
 });

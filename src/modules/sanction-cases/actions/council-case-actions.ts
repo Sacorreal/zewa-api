@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { todayInColombia } from '../../../utils/colombia-date';
 import type { AuditActor } from '../../audit/audit-actor';
 import { CouncilDecisions } from '../../defense-analysis/council-decisions';
@@ -7,8 +7,15 @@ import {
   DefenseDecisionType,
 } from '../../defense-analysis/defense-stage';
 import { SanctionProcessAction as A } from '../../sanction-processes/sanction-process-transitions';
+import { defenseSummaryOf } from '../../sanction-documents/defense-summary';
+import { sanctionClassValues } from '../../sanction-documents/sanction-class-values';
 import { formatLongDate } from '../../sanction-documents/template-formatters';
-import { CaseActs, councilValues } from '../acts/case-acts';
+import type { TemplateValues } from '../../sanction-documents/template-variables';
+import {
+  CaseActs,
+  type CouncilActValues,
+  councilValues,
+} from '../acts/case-acts';
 import { judicialDeadlines } from '../case-deadlines';
 import { CaseRecipients } from '../case-recipients';
 import { CaseUnitOfWork, type CaseWork } from '../case-unit-of-work';
@@ -27,6 +34,11 @@ import type {
   NoDefenseResolutionDto,
 } from '../dto/sanction-case.dto';
 import { type CaseContext, updateCaseFile } from '../flow/case-context';
+import { sanctionOutcomeOf } from '../flow/case-template-values';
+import {
+  type CouncilDecisionRules,
+  SanctionFlowRegistry,
+} from '../flow/sanction-flow-policy';
 import { SanctionAttachments } from '../sanction-attachments.service';
 import { SanctionCaseLifecycle } from '../sanction-case-lifecycle';
 import { SanctionMessageKind } from '../sanction-message-kind';
@@ -39,14 +51,57 @@ import {
   submissionOf,
 } from './case-action-rules';
 
-/** Fechas judiciales esperadas si el acto se notifica el día en que se expide. */
-const expectedJudicialValues = (issuedOn: string) => {
+/**
+ * Fechas judiciales esperadas si el acto se notifica el día en que se expide,
+ * con las variables de la sanción que dependen de la fecha de cargue.
+ */
+const expectedJudicialValues = (
+  issuedOn: string,
+  context: CaseContext,
+): TemplateValues => {
   const expected = judicialDeadlines(issuedOn);
   return {
     judicialDeadline: formatLongDate(expected.judicialDeadline),
     accountingChargeOn: formatLongDate(expected.accountingChargeOn),
+    ...sanctionClassValues(
+      sanctionOutcomeOf(context.assessment),
+      expected.accountingChargeOn,
+    ),
   };
 };
+
+const councilActOf = (
+  dto: DefenseDecisionDto | AppealDecisionDto,
+): CouncilActValues => ({
+  councilConcept: dto.concept,
+  councilMinutesNumber: dto.minutesNumber,
+  councilSessionDate: dto.sessionDate,
+});
+
+/** Lo que el flujo admite en la decisión sin descargos (400 si no). */
+function assertNoDefenseDecision(
+  rules: CouncilDecisionRules,
+  decision: DefenseDecisionType,
+  concept: string | null,
+): void {
+  if (
+    decision === DefenseDecisionType.NotImpose &&
+    !rules.noDefenseCanNotImpose
+  ) {
+    throw new BadRequestException(
+      'En este tipo de proceso, sin descargos el Consejo solo puede expedir la resolución de sanción.',
+    );
+  }
+  if (
+    !concept &&
+    (rules.noDefenseConceptRequired ||
+      decision === DefenseDecisionType.NotImpose)
+  ) {
+    throw new BadRequestException(
+      'Este expediente exige el concepto del Consejo también sin descargos: la resolución debe ir motivada.',
+    );
+  }
+}
 
 /**
  * Acciones del Consejo de Administración sobre el expediente (IPA y PSC):
@@ -64,6 +119,7 @@ export class CouncilCaseActions {
     private readonly recipients: CaseRecipients,
     private readonly attachments: SanctionAttachments,
     private readonly timer: CaseTimerRunner,
+    private readonly flows: SanctionFlowRegistry,
   ) {}
 
   /** Paso 3.4.1: el Consejo decide sobre los descargos presentados. */
@@ -97,54 +153,41 @@ export class CouncilCaseActions {
           context,
           SanctionSubmissionKind.Defense,
         );
+        const council = councilActOf(dto);
         const values = {
-          ...councilValues({
-            councilConcept: dto.concept,
-            councilMinutesNumber: dto.minutesNumber,
-            councilSessionDate: dto.sessionDate,
-          }),
           defenseStatement: defense?.statement,
+          defenseSummary: defenseSummaryOf(
+            defense?.statement,
+            context.caseFile.defenseDeadline,
+          ),
         };
-
         if (impose) {
           await this.acts.sendSanctionResolution(
             work,
             context,
             SanctionDocumentKind.SanctionResolutionWithDefense,
-            {
-              councilConcept: dto.concept,
-              councilMinutesNumber: dto.minutesNumber,
-              councilSessionDate: dto.sessionDate,
-            },
+            council,
             values,
           );
-          return resultOf(context);
+        } else {
+          await this.acts.sendNoSanctionResolution(
+            work,
+            context,
+            council,
+            values,
+            'El Consejo de Administración decidió no imponer la sanción tras analizar los descargos.',
+          );
         }
-
-        const resolution = await this.acts.issue(
-          work,
-          context,
-          SanctionDocumentKind.NoSanctionResolution,
-          values,
-        );
-        const closure = await this.acts.closeRevoked(
-          work,
-          context,
-          'El Consejo de Administración decidió no imponer la sanción tras analizar los descargos.',
-        );
-        await this.acts.notifyDocument(
-          work,
-          context,
-          resolution,
-          SanctionMessageKind.Resolution,
-          { attachments: [closure] },
-        );
         return resultOf(context);
       },
     );
   }
 
-  /** Paso 3.4.2: sin descargos, el Consejo registra el acta y se expide la resolución. */
+  /**
+   * Paso 3.4.2: sin descargos, el Consejo registra el acta y se expide la
+   * resolución. Según el flujo (PSC), la motiva con su concepto (CA-15) y
+   * puede no imponer la sanción por falta de mérito.
+   */
   resolveWithoutDefense(
     tenantId: string,
     processId: string,
@@ -155,11 +198,19 @@ export class CouncilCaseActions {
       tenantId,
       processId,
       async (work, context) => {
+        const decision = dto.decision ?? DefenseDecisionType.Impose;
+        const concept = dto.concept?.trim() || null;
+        assertNoDefenseDecision(
+          this.flows.councilRulesOf(context.process.type),
+          decision,
+          concept,
+        );
         assertStageOpen(context, todayInColombia());
+        const impose = decision === DefenseDecisionType.Impose;
         await this.lifecycle.transition(
           work.manager,
           context.process,
-          A.NoDefenseResolved,
+          impose ? A.NoDefenseResolved : A.SanctionNotImposed,
           actor,
         );
         await this.decisions.record(
@@ -168,8 +219,8 @@ export class CouncilCaseActions {
             tenantId,
             processId,
             stage: CouncilDecisionStage.NoDefense,
-            decision: DefenseDecisionType.Impose,
-            concept: null,
+            decision,
+            concept,
             minutesNumber: dto.minutesNumber,
             sessionDate: dto.sessionDate,
             analysisId: null,
@@ -177,15 +228,32 @@ export class CouncilCaseActions {
           },
           actor,
         );
-        await this.acts.sendSanctionResolution(
-          work,
-          context,
-          SanctionDocumentKind.SanctionResolutionWithoutDefense,
-          {
-            councilMinutesNumber: dto.minutesNumber,
-            councilSessionDate: dto.sessionDate,
-          },
-        );
+        const council: CouncilActValues = {
+          councilConcept: concept,
+          councilMinutesNumber: dto.minutesNumber,
+          councilSessionDate: dto.sessionDate,
+        };
+        if (impose) {
+          await this.acts.sendSanctionResolution(
+            work,
+            context,
+            SanctionDocumentKind.SanctionResolutionWithoutDefense,
+            council,
+          );
+        } else {
+          await this.acts.sendNoSanctionResolution(
+            work,
+            context,
+            council,
+            {
+              defenseSummary: defenseSummaryOf(
+                null,
+                context.caseFile.defenseDeadline,
+              ),
+            },
+            'El Consejo de Administración decidió no imponer la sanción: las pruebas no acreditan el hecho.',
+          );
+        }
         return resultOf(context);
       },
     );
@@ -235,6 +303,9 @@ export class CouncilCaseActions {
             accountingChargeOn: null,
           });
         }
+        const expected = dismissed
+          ? expectedJudicialValues(today, context)
+          : {};
         const decision = await this.acts.issue(
           work,
           context,
@@ -242,13 +313,9 @@ export class CouncilCaseActions {
             ? SanctionDocumentKind.AppealDismissed
             : SanctionDocumentKind.AppealGranted,
           {
-            ...councilValues({
-              councilConcept: dto.concept,
-              councilMinutesNumber: dto.minutesNumber,
-              councilSessionDate: dto.sessionDate,
-            }),
+            ...councilValues(councilActOf(dto)),
             appealStatement: appeal?.statement,
-            ...(dismissed && expectedJudicialValues(today)),
+            ...expected,
           },
         );
         await this.acts.notifyDocument(
@@ -256,6 +323,7 @@ export class CouncilCaseActions {
           context,
           decision,
           SanctionMessageKind.AppealDecision,
+          { values: expected },
         );
         if (!dismissed) {
           await this.acts.closeRevoked(

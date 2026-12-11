@@ -206,7 +206,7 @@ export class DefenseAnalysisService {
     const caseFile = await source.load(tenantId, process.id, stage);
     if (!caseFile) {
       throw new ConflictException(
-        `El propietario aún no ha presentado ${DEFENSE_STAGE_LABELS[stage]} en este proceso.`,
+        `El investigado aún no ha presentado ${DEFENSE_STAGE_LABELS[stage]} en este proceso.`,
       );
     }
     return caseFile;

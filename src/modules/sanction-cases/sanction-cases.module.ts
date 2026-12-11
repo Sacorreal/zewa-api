@@ -5,6 +5,7 @@ import { AuditModule } from '../audit/audit.module';
 import { CouncilModule } from '../council/council.module';
 import { DefenseAnalysisModule } from '../defense-analysis/defense-analysis.module';
 import { TenantsModule } from '../tenants/tenants.module';
+import { UsersModule } from '../users/users.module';
 import { BulkCaseActions } from './actions/bulk-case-actions';
 import { CouncilCaseActions } from './actions/council-case-actions';
 import { OfficeCaseActions } from './actions/office-case-actions';
@@ -12,6 +13,7 @@ import { CaseActs } from './acts/case-acts';
 import { CaseNotifiedListener } from './case-notified.listener';
 import { CaseRecipients } from './case-recipients';
 import { CaseRespondents } from './case-respondents';
+import { CaseSubmissions } from './case-submissions';
 import { CaseUnitOfWork } from './case-unit-of-work';
 import { SanctionAttachment } from './entities/sanction-attachment.entity';
 import { SanctionCaseFile } from './entities/sanction-case-file.entity';
@@ -88,6 +90,7 @@ const ENGINE = [
     CouncilModule,
     DefenseAnalysisModule,
     TenantsModule,
+    UsersModule,
   ],
   controllers: [
     SanctionCaseBulkController,
@@ -102,6 +105,7 @@ const ENGINE = [
     CouncilCaseActions,
     OfficeCaseActions,
     BulkCaseActions,
+    CaseSubmissions,
     CasePublicService,
     CaseQueryService,
   ],

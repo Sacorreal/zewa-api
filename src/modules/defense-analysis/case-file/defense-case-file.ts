@@ -4,31 +4,35 @@ import type { DefenseStage } from '../defense-stage';
 
 /**
  * Expediente de descargos de un proceso, tal como lo analiza el agente. Lo
- * arma la fuente del tipo de proceso (p. ej. el flujo IPA), que conoce de
- * qué asamblea se trata y qué presentó el propietario.
+ * arma la fuente del tipo de proceso (IPA, PSC), que conoce el objeto del
+ * proceso y qué presentó el investigado.
  */
 export interface DefenseCaseFile {
   processId: string;
+  processType: SanctionProcessType;
   processCode: string;
   /** Escrito que se analiza: descargos o recurso de reposición. */
   stage: DefenseStage;
-  /** Asamblea objeto del proceso: su marco particular es la capa de proceso del contexto. */
-  assembly: {
-    id: string;
-    code: string;
-    /** `AAAA-MM-DD`. */
-    heldOn: string;
-  };
-  ownerName: string;
+  /**
+   * Capa de proceso del contexto normativo (en IPA, la asamblea del proceso:
+   * nunca la de otra); `null` si el tipo de proceso no la tiene.
+   */
+  processContext: { kind: string; referenceId: string } | null;
+  /** Quien presenta el escrito: nombre y calidad («propietario», «arrendatario»). */
+  respondent: { name: string; capacity: string };
   /** «Torre 3 - Apartamento 101». */
   unitLocation: string;
-  /** Motivo con el que se abrió el proceso (comentario del administrador). */
+  /** Objeto del proceso en líneas del resumen (la asamblea, o el hecho con modo, tiempo y lugar). */
+  matter: string[];
+  /** Motivo con el que se abrió el proceso (comentario o descripción del administrador). */
   allegation: string | null;
   /** Notificación del acto que se contesta (citación o resolución). */
   notifiedAt: Date | null;
   submittedAt: Date;
-  /** Escrito del propietario (descargos o recurso). */
+  /** Escrito del investigado (descargos o recurso). */
   statement: string;
+  /** Pruebas del expediente aportadas por la administración (PSC: las del registro del hecho). */
+  caseEvidence: ContextDocumentRef[];
   /** Pruebas aportadas con el escrito. */
   evidence: ContextDocumentRef[];
 }

@@ -157,15 +157,18 @@ describe('Analista de descargos (e2e)', () => {
   const fileCase = (process: { id: string; code: string }) => {
     caseFiles.set(`${tenants.pinos}:${process.id}`, {
       processId: process.id,
+      processType: SanctionProcessType.AssemblyParticipation,
       processCode: process.code,
       stage: DefenseStage.Defense,
-      assembly: { id: assemblyId, code: 'ASM-2026-001', heldOn: '2026-03-15' },
-      ownerName: 'Ana Gómez',
+      processContext: { kind: 'ASSEMBLY', referenceId: assemblyId },
+      respondent: { name: 'Ana Gómez', capacity: 'propietario' },
       unitLocation: 'Torre 3 - Apartamento 101',
+      matter: ['Asamblea: ASM-2026-001, celebrada el 2026-03-15'],
       allegation: 'No asistió ni otorgó poder.',
       notifiedAt: new Date('2026-03-20T15:00:00Z'),
       submittedAt: new Date('2026-03-25T15:00:00Z'),
       statement: 'Estaba incapacitada el día de la asamblea.',
+      caseEvidence: [],
       evidence: [evidenceRef('%PDF-1.4 incapacidad')],
     });
   };
@@ -243,11 +246,13 @@ describe('Analista de descargos (e2e)', () => {
     expect(body.message).toContain('aún no ha presentado descargos');
   });
 
-  it('no analiza tipos de proceso que aún no admiten descargos', async () => {
+  it('un proceso de convivencia sin expediente ni escrito no se analiza', async () => {
     const process = await createProcess(SanctionProcessType.Coexistence);
 
     const { body } = await startAnalysis(process.id).expect(409);
-    expect(body.message).toContain('aún no tiene descargos');
+    expect(body.message).toContain(
+      'El investigado aún no ha presentado descargos',
+    );
   });
 
   it('analiza con el contexto de la asamblea del proceso y conserva las ediciones del concepto', async () => {

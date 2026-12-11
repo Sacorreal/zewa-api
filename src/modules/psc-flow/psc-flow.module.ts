@@ -1,6 +1,8 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from '../audit/audit.module';
+import { DefenseCaseFileRegistry } from '../defense-analysis/case-file/defense-case-file.registry';
+import { DefenseAnalysisModule } from '../defense-analysis/defense-analysis.module';
 import { FineCaseRegistry } from '../fine-assessment/case/fine-case.registry';
 import { FineAssessmentModule } from '../fine-assessment/fine-assessment.module';
 import { PropertiesModule } from '../properties/properties.module';
@@ -23,13 +25,15 @@ import { PscCaseValues } from './psc-case-values';
 import { PscStaffNotices } from './psc-staff-notices';
 import { PscSummonsDeliveryListener } from './psc-summons-delivery.listener';
 import { PscSummonsService } from './psc-summons.service';
+import { PscDefenseCaseFileSource } from './sources/psc-defense-case-file.source';
 import { PscFineCaseSource } from './sources/psc-fine-case.source';
 
 /**
  * Flujo PSC (Proceso Sancionatorio de Convivencia): registro del hecho,
  * clasificación por el Consejo, fijación del valor y citación, y sus piezas en
- * el motor común del expediente y el tasador. Los pasos siguientes
- * (descargos, firmeza, conciliación) se suman sobre este módulo.
+ * el motor común del expediente y el tasador, y descargos, decisión y recursos
+ * (plantillas, oficio y analista de descargos). Los pasos siguientes
+ * (firmeza, conciliación) se suman sobre este módulo.
  */
 @Module({
   imports: [
@@ -40,6 +44,7 @@ import { PscFineCaseSource } from './sources/psc-fine-case.source';
     SanctionSettingsModule,
     SanctionCasesModule,
     FineAssessmentModule,
+    DefenseAnalysisModule,
   ],
   controllers: [PscCasesController],
   providers: [
@@ -53,6 +58,7 @@ import { PscFineCaseSource } from './sources/psc-fine-case.source';
     PscCaseValues,
     PscSummonsService,
     PscSummonsDeliveryListener,
+    PscDefenseCaseFileSource,
   ],
 })
 export class PscFlowModule implements OnModuleInit {
@@ -61,15 +67,24 @@ export class PscFlowModule implements OnModuleInit {
     private readonly fineSource: PscFineCaseSource,
     private readonly flows: SanctionFlowRegistry,
     private readonly caseValues: PscCaseValues,
+    private readonly defenseCases: DefenseCaseFileRegistry,
+    private readonly defenseSource: PscDefenseCaseFileSource,
   ) {}
 
   onModuleInit(): void {
     this.fineCases.register(this.fineSource);
+    this.defenseCases.register(this.defenseSource);
     this.flows.register({
       processType: SanctionProcessType.Coexistence,
       templates: PSC_TEMPLATES,
       emails: PSC_NOTICE_EMAILS,
       caseValues: (manager, context) => this.caseValues.of(manager, context),
+      // CA-15: la resolución va motivada aun sin descargos, y el Consejo puede
+      // no imponer la sanción si las pruebas no acreditan el hecho.
+      councilRules: {
+        noDefenseConceptRequired: true,
+        noDefenseCanNotImpose: true,
+      },
     });
   }
 }

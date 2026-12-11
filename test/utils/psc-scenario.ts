@@ -76,7 +76,7 @@ export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 /**
  * Conjunto Los Pinos listo para tramitar procesos de convivencia: unidad 3-101
  * arrendada (propietaria Ana, arrendatario Pedro, cuota de $ 300.000), Marta
- * en la presidencia del Consejo con sesión, correo del Consejo, facultad
+ * en la presidencia del Consejo con sesión, correo del Consejo, ciudad, facultad
  * sancionatoria, un documento de contexto y la tabla de tasación con `rules`
  * (se guarda directo: la etapa de conciliación aún no se habilita). Los
  * Robles es otro conjunto, para verificar el aislamiento.
@@ -196,6 +196,15 @@ export async function createPscScenario(rules: FineRule[]) {
     .send({ notificationEmail: COUNCIL_EMAIL })
     .expect(200);
 
+  await http()
+    .patch(`${API}/tenant/profile`)
+    .set(bearer(admin))
+    .field('name', PINOS.name)
+    .field('address', 'Calle 1 # 2-3')
+    .field('city', 'Bogotá')
+    .field('phone', '601 555 1234')
+    .field('contactEmail', 'administracion@pinos.test')
+    .expect(200);
   await http()
     .put(`${API}/tenant/sanction-settings/council-authority`)
     .set(bearer(admin))

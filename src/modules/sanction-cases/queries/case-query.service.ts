@@ -18,7 +18,10 @@ import {
 } from '../entities/sanction-notification.entity';
 import { SanctionPhysicalNotice } from '../entities/sanction-physical-notice.entity';
 import { SanctionSubmission } from '../entities/sanction-submission.entity';
+import { physicalSubmissionStageOf } from '../case-submissions';
 import { loadCase } from '../flow/case-context';
+import { SanctionFlowRegistry } from '../flow/sanction-flow-policy';
+import { MembershipsService } from '../../users/memberships.service';
 import type { CaseDetailView, CaseDocumentView } from './case-detail.views';
 import { loadCaseTrail } from './case-trail';
 
@@ -29,15 +32,14 @@ export class CaseQueryService {
     private readonly dataSource: DataSource,
     private readonly storage: StorageService,
     private readonly decisions: DefenseAnalysisQueryService,
+    private readonly memberships: MembershipsService,
+    private readonly flows: SanctionFlowRegistry,
   ) {}
 
   async detail(tenantId: string, processId: string): Promise<CaseDetailView> {
     const manager = this.dataSource.manager;
-    const { process, caseFile, assessment } = await loadCase(
-      manager,
-      tenantId,
-      processId,
-    );
+    const context = await loadCase(manager, tenantId, processId);
+    const { process, caseFile, assessment } = context;
     const where = { tenantId, sanctionProcessId: processId };
     const [
       documents,
@@ -69,6 +71,15 @@ export class CaseQueryService {
       loadCaseTrail(manager, tenantId, processId),
       this.decisions.decisionsOf(tenantId, processId),
     ]);
+    const [recorders, physicalSubmission] = await Promise.all([
+      this.memberships.displayNamesOf(
+        tenantId,
+        submissions.flatMap(({ recordedById }) =>
+          recordedById ? [recordedById] : [],
+        ),
+      ),
+      physicalSubmissionStageOf(manager, context),
+    ]);
 
     const url = (key: string) =>
       this.storage.getAccessUrl(tenantId, key, 'private');
@@ -86,6 +97,8 @@ export class CaseQueryService {
         reason: caseFile.reason,
         ownerNames: caseFile.ownerNames,
         owners: caseFile.owners,
+        respondents: caseFile.respondents,
+        respondentCapacity: caseFile.respondentCapacity,
         unitLocation: caseFile.unitLocation,
         assemblyId: caseFile.assemblyId,
         assemblyDate: caseFile.assemblyDate,
@@ -154,11 +167,19 @@ export class CaseQueryService {
           };
         }),
       ),
-      submissions: submissions.map(({ kind, statement, submittedAt }) => ({
-        kind,
-        statement,
-        submittedAt,
+      submissions: submissions.map((submission) => ({
+        kind: submission.kind,
+        statement: submission.statement,
+        channel: submission.channel,
+        filedOn: submission.filedOn,
+        recordedByName: submission.recordedById
+          ? (recorders.get(submission.recordedById) ?? null)
+          : null,
+        supportAttachmentId: submission.supportAttachmentId,
+        submittedAt: submission.submittedAt,
       })),
+      physicalSubmission,
+      councilRules: this.flows.councilRulesOf(process.type),
       attachments: await Promise.all(
         attachments.map(async (attachment) => ({
           id: attachment.id,

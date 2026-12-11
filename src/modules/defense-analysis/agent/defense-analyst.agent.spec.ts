@@ -4,6 +4,7 @@ import {
   type ContextDocumentRef,
   ContextLayerScope,
 } from '../../ai-context/agent-context/agent-context.types';
+import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import { DefenseStage } from '../defense-stage';
 import type { DefenseCaseFile } from '../case-file/defense-case-file';
 import { DefenseAnalystAgent } from './defense-analyst.agent';
@@ -27,15 +28,18 @@ const ref = (
 
 const caseFile: DefenseCaseFile = {
   processId: 'proceso-1',
+  processType: SanctionProcessType.AssemblyParticipation,
   processCode: 'LP-IPA-T3101-2026-1',
   stage: DefenseStage.Defense,
-  assembly: { id: 'asamblea-1', code: 'ASM-2026-001', heldOn: '2026-03-15' },
-  ownerName: 'Ana Gómez',
+  processContext: { kind: 'ASSEMBLY', referenceId: 'asamblea-1' },
+  respondent: { name: 'Ana Gómez', capacity: 'propietario' },
   unitLocation: 'Torre 3 - Apartamento 101',
+  matter: ['Asamblea: ASM-2026-001, celebrada el 2026-03-15'],
   allegation: 'No asistió ni otorgó poder.',
   notifiedAt: new Date('2026-03-20T15:00:00Z'),
   submittedAt: new Date('2026-03-25T15:00:00Z'),
   statement: 'Estaba incapacitada.',
+  caseEvidence: [],
   evidence: [ref('incapacidad'), ref('audio', 'audio/mpeg')],
 };
 
@@ -164,5 +168,40 @@ describe('DefenseAnalystAgent', () => {
       model: 'claude-opus-5-5',
       usage: { inputTokens: 100, outputTokens: 20 },
     });
+  });
+
+  it('en convivencia no pide capa de proceso y rotula primero las pruebas del hecho', async () => {
+    const coexistence: DefenseCaseFile = {
+      ...caseFile,
+      processType: SanctionProcessType.Coexistence,
+      processCode: 'LP-PSC-3101-2026-1',
+      processContext: null,
+      respondent: { name: 'Pedro Silva', capacity: 'arrendatario' },
+      matter: [
+        'Hecho: 18 de noviembre de 2026, a las 11:30 p. m., en el balcón',
+      ],
+      caseEvidence: [ref('minuta')],
+      evidence: [ref('descargo')],
+    };
+    await agent.analyze(TENANT_ID, coexistence);
+
+    expect(compose).toHaveBeenCalledWith({ tenantId: TENANT_ID });
+    const [request] = generateStructured.mock.calls[0] as [
+      LlmStructuredRequest,
+    ];
+    const texts = request.content.flatMap((part) =>
+      part.type === 'text' ? [part.text] : [],
+    );
+    expect(request.system).toContain('proceso sancionatorio de convivencia');
+    expect(texts[0]).toContain('- Arrendatario: Pedro Silva');
+    expect(texts[0]).toContain('- Hecho: 18 de noviembre de 2026');
+    const caseEvidence = texts.findIndex((text) =>
+      text.includes('Pruebas del expediente aportadas por la administración'),
+    );
+    expect(texts[caseEvidence + 1]).toMatch(/^\[P1\] Documento minuta/);
+    expect(
+      texts.some((text) => text.startsWith('[P2] Documento descargo')),
+    ).toBe(true);
+    expect(texts.at(-1)).toContain('del arrendatario');
   });
 });

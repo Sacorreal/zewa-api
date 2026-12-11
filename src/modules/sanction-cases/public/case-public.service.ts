@@ -6,18 +6,16 @@ import {
 import { DataSource, In, Not, type EntityManager } from 'typeorm';
 import { StorageService } from '../../../shared/storage';
 import { todayInColombia } from '../../../utils/colombia-date';
-import { AuditAction, AuditEntityType } from '../../audit/audit-action';
-import { AuditService } from '../../audit/audit.service';
-import { SanctionProcessStatus as S } from '../../sanction-processes/entities/sanction-process.entity';
-import { SanctionProcessAction as A } from '../../sanction-processes/sanction-process-transitions';
-import { formatLongDate } from '../../sanction-documents/template-formatters';
+import { joinNames } from '../../sanction-documents/template-formatters';
 import { TenantLogoStorage } from '../../tenants/tenant-logo';
-import { CaseActs } from '../acts/case-acts';
 import { sanctionOutcomeOf } from '../flow/case-template-values';
 import { submissionOf } from '../actions/case-action-rules';
-import { councilAppealDeadline } from '../case-deadlines';
-import { CaseRecipients } from '../case-recipients';
-import { CaseUnitOfWork, type CaseWork } from '../case-unit-of-work';
+import {
+  CaseSubmissions,
+  SUBMISSION_STAGES,
+  submissionScopeOf,
+} from '../case-submissions';
+import { CaseUnitOfWork } from '../case-unit-of-work';
 import type {
   ReserveAttachmentDto,
   SubmitStatementDto,
@@ -32,22 +30,13 @@ import {
   SanctionDocumentKind,
 } from '../entities/sanction-document.entity';
 import { SanctionProcessStatusChange } from '../entities/sanction-process-status-change.entity';
-import {
-  SanctionSubmission,
-  SanctionSubmissionKind,
-} from '../entities/sanction-submission.entity';
-import {
-  type CaseContext,
-  loadCase,
-  updateCaseFile,
-} from '../flow/case-context';
+import { SanctionSubmissionKind } from '../entities/sanction-submission.entity';
+import { type CaseContext, loadCase } from '../flow/case-context';
 import { SanctionCaseLinks } from '../links/sanction-case-links';
 import {
   type AttachmentTarget,
   SanctionAttachments,
 } from '../sanction-attachments.service';
-import { SanctionCaseLifecycle } from '../sanction-case-lifecycle';
-import { SanctionMessageKind } from '../sanction-message-kind';
 import type { PublicCaseView, PublicFormView } from './case-public.views';
 
 /** Actos internos que no se muestran en la consulta pública. */
@@ -55,24 +44,6 @@ const INTERNAL_DOCUMENTS = [
   SanctionDocumentKind.AccountingOrder,
   SanctionDocumentKind.PscOpeningOrder,
 ];
-
-/** Cada formulario: su estado, su plazo, la acción y el origen de sus pruebas. */
-const FORMS = {
-  [SanctionSubmissionKind.Defense]: {
-    status: S.AwaitingDefense,
-    deadlineOf: (context: CaseContext) => context.caseFile.defenseDeadline,
-    action: A.DefenseSubmitted,
-    origin: SanctionAttachmentOrigin.Defense,
-    label: 'descargos',
-  },
-  [SanctionSubmissionKind.Appeal]: {
-    status: S.AppealWindow,
-    deadlineOf: (context: CaseContext) => context.caseFile.appealDeadline,
-    action: A.AppealSubmitted,
-    origin: SanctionAttachmentOrigin.Appeal,
-    label: 'recurso de reposición',
-  },
-} as const;
 
 const NOT_FOUND = 'El enlace del expediente no es válido.';
 
@@ -86,13 +57,10 @@ export class CasePublicService {
     private readonly dataSource: DataSource,
     private readonly links: SanctionCaseLinks,
     private readonly unitOfWork: CaseUnitOfWork,
-    private readonly lifecycle: SanctionCaseLifecycle,
     private readonly attachments: SanctionAttachments,
-    private readonly acts: CaseActs,
-    private readonly recipients: CaseRecipients,
+    private readonly submissions: CaseSubmissions,
     private readonly storage: StorageService,
     private readonly logos: TenantLogoStorage,
-    private readonly audit: AuditService,
   ) {}
 
   async view(token: string): Promise<PublicCaseView> {
@@ -135,6 +103,8 @@ export class CasePublicService {
       type: process.type,
       unitLocation: caseFile.unitLocation,
       ownerNames: caseFile.ownerNames,
+      respondentNames: joinNames(caseFile.respondents.map(({ name }) => name)),
+      respondentCapacity: caseFile.respondentCapacity,
       reason: caseFile.reason,
       status: process.status,
       sanction: sanctionOutcomeOf(assessment),
@@ -228,100 +198,13 @@ export class CasePublicService {
       processId,
       async (work, context) => {
         await this.assertFormOpen(work.manager, context, kind);
-        const repository = work.manager.getRepository(SanctionSubmission);
-        const submission = await repository.save(
-          repository.create({
-            tenantId,
-            sanctionProcessId: processId,
-            kind,
-            statement,
-          }),
-        );
-        const discarded = await this.attachments.discardPending(
-          work.manager,
-          this.scopeOf(context, kind),
-        );
-        work.afterCommit(() =>
-          this.storage.removeAllQuietly(tenantId, discarded),
-        );
-        await this.lifecycle.transition(
-          work.manager,
-          context.process,
-          FORMS[kind].action,
-          null,
-        );
-        if (kind === SanctionSubmissionKind.Appeal) {
-          const today = todayInColombia();
-          await updateCaseFile(work.manager, context, {
-            appealFiledOn: today,
-            councilResponseDeadline: councilAppealDeadline(
-              today,
-              context.caseFile.terms,
-            ),
-          });
-        }
-        await this.audit.record(
-          {
-            actorUserId: null,
-            tenantId,
-            action: AuditAction.SanctionSubmissionReceived,
-            entityType: AuditEntityType.SanctionProcess,
-            entityId: processId,
-            newValues: { kind, submissionId: submission.id },
-          },
-          work.manager,
-        );
-        await this.notifyReceived(work, context, kind);
+        const submission = await this.submissions.record(work, context, {
+          kind,
+          statement,
+          filedOn: todayInColombia(),
+          physical: null,
+        });
         return { submittedAt: submission.submittedAt };
-      },
-    );
-  }
-
-  private async notifyReceived(
-    work: CaseWork,
-    context: CaseContext,
-    kind: SanctionSubmissionKind,
-  ): Promise<void> {
-    const { label } = FORMS[kind];
-    const councilDeadline =
-      kind === SanctionSubmissionKind.Defense
-        ? context.caseFile.councilDefenseResponseDeadline
-        : context.caseFile.councilResponseDeadline;
-    await this.acts.notifyRespondents(
-      work,
-      context,
-      SanctionMessageKind.SubmissionReceipt,
-      {
-        subject: `Constancia de recepción: ${label} del expediente ${context.process.code}`,
-        title: 'Constancia de recepción',
-        paragraphs: [
-          `Recibimos su ${label} el ${formatLongDate(todayInColombia())}. El Consejo de Administración los analizará y le notificará su decisión por este medio.`,
-        ],
-      },
-    );
-    const staff =
-      kind === SanctionSubmissionKind.Defense
-        ? await this.recipients.staffOf(work.manager, work.tenantId)
-        : await this.recipients.councilOf(work.manager, work.tenantId);
-    await this.acts.notifyStaff(
-      work,
-      context,
-      staff,
-      SanctionMessageKind.SubmissionReceived,
-      {
-        subject: `Expediente ${context.process.code}: se recibió el ${label}`,
-        title: `Se recibió el ${label}`,
-        paragraphs: [
-          `El propietario presentó su ${label} por el formulario del expediente. Revíselo en la plataforma y registre la decisión del Consejo con el número del acta y la fecha de la sesión.`,
-        ],
-        fields: councilDeadline
-          ? [
-              [
-                'Plazo del Consejo para responder',
-                formatLongDate(councilDeadline),
-              ],
-            ]
-          : [],
       },
     );
   }
@@ -331,7 +214,7 @@ export class CasePublicService {
     context: CaseContext,
     kind: SanctionSubmissionKind,
   ): Promise<PublicFormView> {
-    const form = FORMS[kind];
+    const form = SUBMISSION_STAGES[kind];
     const submission = await submissionOf(manager, context, kind);
     const until = form.deadlineOf(context);
     return {
@@ -355,18 +238,14 @@ export class CasePublicService {
     if (!form.open) {
       throw new ConflictException(
         form.submittedAt
-          ? `Ya se presentó el ${FORMS[kind].label} de este expediente.`
-          : `El formulario de ${FORMS[kind].label} no está disponible.`,
+          ? `Ya se presentó el ${SUBMISSION_STAGES[kind].label} de este expediente.`
+          : `El formulario de ${SUBMISSION_STAGES[kind].label} no está disponible.`,
       );
     }
   }
 
   private scopeOf(context: CaseContext, kind: SanctionSubmissionKind) {
-    return {
-      tenantId: context.tenant.id,
-      processId: context.process.id,
-      origin: FORMS[kind].origin,
-    };
+    return submissionScopeOf(context, kind);
   }
 
   private processIdOf(token: string): string {

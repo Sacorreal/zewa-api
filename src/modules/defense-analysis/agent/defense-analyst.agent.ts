@@ -9,13 +9,12 @@ import {
   labelDocuments,
   preparePromptDocuments,
 } from '../../ai-context/agent-kit/labeled-sources';
-import { ASSEMBLY_CONTEXT_KIND } from '../../assemblies/assembly-context.source';
 import type { DefenseCaseFile } from '../case-file/defense-case-file';
 import { verifyConcept, type VerifiedConcept } from './concept-guards';
 import { DEFENSE_CONCEPT_SCHEMA } from './defense-concept';
 import {
   buildDefenseAnalystContent,
-  DEFENSE_ANALYST_SYSTEM_PROMPT,
+  defenseAnalystSystemPrompt,
 } from './defense-analyst.prompt';
 import type { DefenseSource } from './defense-sources';
 import { parseDefenseConcept } from './parse-defense-concept';
@@ -37,8 +36,9 @@ export interface DefenseAnalysisResult {
 
 /**
  * Agente analista de descargos: contrasta descargos y pruebas con el marco
- * normativo del conjunto y de la asamblea del proceso. Solo recomienda: no
- * cambia el estado del proceso ni se comunica con el propietario.
+ * normativo del conjunto y, si lo hay, con el del proceso (IPA: la
+ * asamblea). Solo recomienda: no cambia el estado del proceso ni se comunica
+ * con el investigado.
  */
 @Injectable()
 export class DefenseAnalystAgent {
@@ -48,9 +48,10 @@ export class DefenseAnalystAgent {
   ) {}
 
   /**
-   * Normas primero (ZEWA → conjunto → asamblea del proceso) con etiquetas `D`,
-   * luego las pruebas con etiquetas `P`. La capa de asamblea se pide con el id
-   * del expediente: nunca la de otra asamblea.
+   * Normas primero (ZEWA → conjunto → documentos del proceso, si los tiene)
+   * con etiquetas `D`, luego las pruebas con etiquetas `P`: las del expediente
+   * y las del escrito. La capa de proceso la fija la fuente (en IPA, la
+   * asamblea del expediente: nunca la de otra).
    */
   async analyze(
     tenantId: string,
@@ -58,19 +59,16 @@ export class DefenseAnalystAgent {
   ): Promise<DefenseAnalysisResult> {
     const { layers } = await this.context.compose({
       tenantId,
-      process: {
-        kind: ASSEMBLY_CONTEXT_KIND,
-        referenceId: caseFile.assembly.id,
-      },
+      ...(caseFile.processContext && { process: caseFile.processContext }),
     });
     const documents = await preparePromptDocuments(
-      labelDocuments(layers, caseFile.evidence),
+      labelDocuments(layers, [...caseFile.caseEvidence, ...caseFile.evidence]),
       DEFENSE_DOCUMENTS_BUDGET_BYTES,
     );
     const sources = documents.map(({ source }) => source);
 
     const result = await this.llm.generateStructured({
-      system: DEFENSE_ANALYST_SYSTEM_PROMPT,
+      system: defenseAnalystSystemPrompt(caseFile.processType),
       content: buildDefenseAnalystContent(caseFile, documents),
       schema: DEFENSE_CONCEPT_SCHEMA,
       maxOutputTokens: MAX_OUTPUT_TOKENS,

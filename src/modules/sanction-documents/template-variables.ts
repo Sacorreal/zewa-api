@@ -68,6 +68,8 @@ export const TEMPLATE_VARIABLES = {
   conciliationHearingPlace: 'LUGAR AUDIENCIA CONCILIACION',
   conciliationWaiverUrl: 'ENLACE RENUNCIA CONCILIACION',
   measureStartsOn: 'FECHA INICIO MEDIDA',
+  // Flujo PSC: decisión.
+  defenseSummary: 'RESUMEN DESCARGOS',
   measureEndsOn: 'FECHA FIN MEDIDA',
 } as const;
 

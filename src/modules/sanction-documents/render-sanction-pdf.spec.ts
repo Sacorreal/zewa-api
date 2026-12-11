@@ -41,10 +41,47 @@ describe('plantillas PDF del flujo PSC', () => {
   rendersEveryTemplate(PSC_TEMPLATES, [
     ...PSC_ONLY,
     SanctionDocumentKind.Summons,
+    SanctionDocumentKind.SanctionResolutionWithDefense,
+    SanctionDocumentKind.SanctionResolutionWithoutDefense,
+    SanctionDocumentKind.NoSanctionResolution,
+    SanctionDocumentKind.AppealDismissed,
+    SanctionDocumentKind.AppealGranted,
     SanctionDocumentKind.ClosureExpiredTerms,
     SanctionDocumentKind.ClosureRevoked,
     SanctionDocumentKind.ClosurePaid,
   ]);
+});
+
+describe('resoluciones PSC (CA-15)', () => {
+  const RESOLUTIONS = [
+    SanctionDocumentKind.SanctionResolutionWithDefense,
+    SanctionDocumentKind.SanctionResolutionWithoutDefense,
+    SanctionDocumentKind.NoSanctionResolution,
+  ];
+
+  it.each(RESOLUTIONS)(
+    '%s exige el concepto, el acta, la sesión y la facultad del Consejo',
+    (kind) => {
+      expect(PSC_TEMPLATES[kind]!.variables).toEqual(
+        expect.arrayContaining([
+          'councilConcept',
+          'councilMinutesNumber',
+          'councilSessionDate',
+          'councilAuthorityBasis',
+        ]),
+      );
+    },
+  );
+
+  it('sin concepto no se genera la resolución sin descargos', async () => {
+    await expect(
+      renderSanctionPdf(
+        PSC_TEMPLATES.SANCTION_RESOLUTION_WITHOUT_DEFENSE!,
+        { ...ALL_VALUES, councilConcept: null },
+        null,
+      ),
+    ).rejects.toThrow(MissingTemplateVariablesError);
+  });
 });
 
 describe('plantillas PDF del flujo IPA', () => {

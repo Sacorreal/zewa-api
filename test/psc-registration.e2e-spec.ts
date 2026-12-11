@@ -267,6 +267,7 @@ describe('Flujo PSC: registro del hecho (e2e)', () => {
     ).body as UnitBody['requirements'];
     expect(requirements.ready).toBe(false);
     expect(requirements.missing.map(({ requirement }) => requirement)).toEqual([
+      'TENANT_CITY',
       'FINE_SCHEDULE',
       'COUNCIL_AUTHORITY',
     ]);
@@ -278,6 +279,7 @@ describe('Flujo PSC: registro del hecho (e2e)', () => {
       .expect(409);
     expect(body.message).toEqual(
       expect.arrayContaining([
+        expect.stringContaining('ciudad'),
         expect.stringContaining('tabla de tasación'),
         expect.stringContaining('facultad sancionatoria'),
       ]),
@@ -285,6 +287,15 @@ describe('Flujo PSC: registro del hecho (e2e)', () => {
   });
 
   it('el administrador registra la facultad del Consejo; el Consejo solo la consulta', async () => {
+    await http()
+      .patch(`${API}/tenant/profile`)
+      .set(bearer(admin))
+      .field('name', PINOS.name)
+      .field('address', 'Calle 1 # 2-3')
+      .field('city', 'Bogotá')
+      .field('phone', '601 555 1234')
+      .field('contactEmail', 'administracion@pinos.test')
+      .expect(200);
     await http()
       .put(`${API}/tenant/sanction-settings/council-authority`)
       .set(bearer(council))

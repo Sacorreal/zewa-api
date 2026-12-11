@@ -113,6 +113,14 @@ export interface CaseNoticeEmails {
     context: CaseEmailContext,
     input: NoticeEmailInput,
   ): EmailContent | null;
+  /**
+   * Cuerpo del correo con la resolución de sanción adjunta; sin él, el
+   * [OFICIO DE REMISIÓN DE SANCIÓN] de IPA (`sanctionRemittanceEmail`).
+   */
+  sanctionRemittance?: (
+    context: CaseEmailContext,
+    input: SanctionRemittanceInput,
+  ) => EmailContent;
   /** Recordatorio de descargos; sin él, el motor envía el aviso genérico. */
   defenseReminder?: (
     context: CaseEmailContext,
@@ -152,6 +160,8 @@ export interface SanctionRemittanceInput {
   appealDeadline: string;
   judicialDeadline: string;
   accountingChargeOn: string;
+  /** Variables del expediente y de la resolución (las usa el oficio PSC). */
+  values: TemplateValues;
 }
 
 /** [OFICIO DE REMISIÓN DE SANCIÓN]: cuerpo del correo con la resolución adjunta. */

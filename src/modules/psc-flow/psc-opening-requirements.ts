@@ -8,6 +8,7 @@ import { Tenant } from '../tenants/entities/tenant.entity';
 /** Configuración sin la que no se abre un expediente PSC (FLUJO PSC, apartado 3). */
 export enum PscRequirement {
   TenantCode = 'TENANT_CODE',
+  TenantCity = 'TENANT_CITY',
   FineSchedule = 'FINE_SCHEDULE',
   CouncilAuthority = 'COUNCIL_AUTHORITY',
   MonthlyFee = 'MONTHLY_FEE',
@@ -18,6 +19,8 @@ export const PSC_REQUIREMENT_MESSAGES: Readonly<
 > = {
   [PscRequirement.TenantCode]:
     'El conjunto no tiene sigla (NDP): sin ella no se puede numerar el proceso.',
+  [PscRequirement.TenantCity]:
+    'El conjunto no tiene ciudad registrada en su perfil: las resoluciones la exigen.',
   [PscRequirement.FineSchedule]:
     'La tabla de tasación vigente no tiene conductas de convivencia confirmadas.',
   [PscRequirement.CouncilAuthority]:
@@ -64,6 +67,7 @@ export class PscOpeningRequirements {
     const authority = await this.councilAuthority.basisOf(tenantId, manager);
     return [
       ...(tenant.code ? [] : [PscRequirement.TenantCode]),
+      ...(tenant.city ? [] : [PscRequirement.TenantCity]),
       ...(hasConducts ? [] : [PscRequirement.FineSchedule]),
       ...(authority ? [] : [PscRequirement.CouncilAuthority]),
     ];

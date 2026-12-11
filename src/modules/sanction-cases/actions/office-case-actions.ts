@@ -16,6 +16,7 @@ import { CaseUnitOfWork } from '../case-unit-of-work';
 import type {
   MarkPaidDto,
   PhysicalNoticeDto,
+  PhysicalSubmissionDto,
   ReserveAttachmentDto,
 } from '../dto/sanction-case.dto';
 import { SanctionAttachmentOrigin } from '../entities/sanction-attachment.entity';
@@ -32,6 +33,8 @@ import {
 import { SanctionCaseLifecycle } from '../sanction-case-lifecycle';
 import { wasAlreadyNotified } from '../sanction-case-notices';
 import { SanctionMessageKind } from '../sanction-message-kind';
+import { CaseSubmissions, SUBMISSION_STAGES } from '../case-submissions';
+import { SanctionSubmissionKind } from '../entities/sanction-submission.entity';
 import { type CaseActionResult, resultOf } from './case-action-rules';
 
 /** Estados en que el Consejo puede adjuntar soportes de su decisión. */
@@ -52,6 +55,11 @@ export const TENANT_ATTACHMENT_ORIGINS = {
   [SanctionAttachmentOrigin.CouncilSupport]: COUNCIL_SUPPORT_STATUSES,
   [SanctionAttachmentOrigin.Judicial]: JUDICIAL_STATUSES,
   [SanctionAttachmentOrigin.PhysicalNotice]: null,
+  // Soporte escaneado y pruebas de un escrito radicado en físico (CA-19).
+  [SanctionAttachmentOrigin.Defense]:
+    SUBMISSION_STAGES[SanctionSubmissionKind.Defense].physicalStatuses,
+  [SanctionAttachmentOrigin.Appeal]:
+    SUBMISSION_STAGES[SanctionSubmissionKind.Appeal].physicalStatuses,
 } as const satisfies Partial<
   Record<SanctionAttachmentOrigin, readonly S[] | null>
 >;
@@ -71,8 +79,42 @@ export class OfficeCaseActions {
     private readonly acts: CaseActs,
     private readonly recipients: CaseRecipients,
     private readonly attachments: SanctionAttachments,
+    private readonly submissions: CaseSubmissions,
     private readonly eventBus: EventBusService,
   ) {}
+
+  /**
+   * Paso 5.6 (CA-19, también IPA): la administración registra en nombre del
+   * investigado los descargos o el recurso radicados en físico dentro del
+   * plazo, con el soporte escaneado. Desde ahí siguen el mismo trámite que
+   * los enviados por el formulario.
+   */
+  recordPhysicalSubmission(
+    tenantId: string,
+    processId: string,
+    dto: PhysicalSubmissionDto,
+    actor: AuditActor,
+  ): Promise<CaseActionResult> {
+    return this.unitOfWork.onCase(
+      tenantId,
+      processId,
+      async (work, context) => {
+        await this.submissions.assertPhysicalAllowed(
+          work.manager,
+          context,
+          dto.kind,
+          dto.filedOn,
+        );
+        await this.submissions.record(work, context, {
+          kind: dto.kind,
+          statement: dto.statement,
+          filedOn: dto.filedOn,
+          physical: { actor, supportAttachmentId: dto.supportAttachmentId },
+        });
+        return resultOf(context);
+      },
+    );
+  }
 
   /** Paso 3.5.4: la administración registra el cargue (desde la orden). */
   markCharged(
@@ -230,7 +272,7 @@ export class OfficeCaseActions {
     });
   }
 
-  /** Reserva la subida de un soporte del Consejo, judicial o de notificación física. */
+  /** Reserva la subida de un soporte del Consejo, judicial, de notificación física o de un escrito físico. */
   async reserveAttachment(
     tenantId: string,
     processId: string,

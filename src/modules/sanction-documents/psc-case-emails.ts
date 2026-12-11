@@ -12,6 +12,7 @@ import type {
   CaseNoticeEmails,
   NoticeEmailInput,
   ReminderEmailInput,
+  SanctionRemittanceInput,
 } from './case-emails';
 import { formatLongDate } from './template-formatters';
 import {
@@ -421,6 +422,65 @@ export function pscSummonsEmail(
 }
 
 /**
+ * [OFICIO-REMISION-SANCION PSC] (formato FR-PS-09): cuerpo del correo con la
+ * resolución de sanción adjunta, para la multa o la medida no pecuniaria
+ * ([DESCRIPCION SANCION], [AVISO EJECUCION SANCION]). Lanza
+ * `MissingTemplateVariablesError` si falta una variable.
+ */
+export function pscSanctionRemittanceEmail(
+  context: CaseEmailContext,
+  input: SanctionRemittanceInput,
+): EmailContent {
+  const v = resolveTemplateVariables(
+    ['respondentNames', 'sanctionDescription', 'conduct', 'enforcementNotice'],
+    input.values,
+  );
+  return {
+    subject: `NOTIFICACIÓN – Resolución de sanción ${input.resolutionNumber} – Expediente ${context.processCode} – ${context.unitLocation}`,
+    title: 'Notificación y entrega de Resolución de Sanción',
+    blocks: [
+      paragraph(`Estimado(a) ${input.recipientName}:`),
+      field('Fecha', input.issuedOn),
+      field('Expediente No', context.processCode),
+      field('Unidad privada', context.unitLocation),
+      paragraph('1. Comunicación oficial'),
+      paragraph(
+        `Por medio de la presente, la Administración y el Consejo de Administración del ${context.tenantName} proceden a realizar la notificación formal de la decisión adoptada en el proceso sancionatorio de convivencia adelantado respecto de la unidad privada ${context.unitLocation}.`,
+      ),
+      paragraph(
+        `Adjunta a este mensaje, en formato PDF, encontrará la Resolución de Sanción No. ${input.resolutionNumber}, mediante la cual se resuelve imponer a ${v.respondentNames} ${v.sanctionDescription}, por la conducta ${v.conduct}. Le solicitamos descargarla y leerla atentamente.`,
+      ),
+      paragraph('2. Términos para la impugnación (advertencia legal)'),
+      paragraph(
+        `Podrá presentar recurso de reposición ante el Consejo de Administración hasta el ${input.appealDeadline} por medio del siguiente formulario o, si no puede usarlo, radicando su escrito en físico en la oficina de administración dentro del mismo plazo:`,
+      ),
+      button('PRESENTAR REPOSICIÓN', input.appealFormUrl),
+      paragraph(
+        `De conformidad con el artículo 62 de la Ley 675 de 2001, también podrá impugnar la sanción ante la justicia ordinaria (Juez Civil) antes del ${input.judicialDeadline}. El recurso de reposición no suspende ni amplía este término.`,
+      ),
+      paragraph(
+        `Después del ${input.judicialDeadline}, sin que se haya interpuesto la respectiva impugnación judicial, la sanción quedará en firme y será plenamente exigible por la copropiedad.`,
+      ),
+      paragraph('3. Ejecución de la sanción'),
+      paragraph(v.enforcementNotice),
+      paragraph('4. Consulta del expediente'),
+      link(
+        'Puede consultar en cualquier momento el estado del expediente, sus pruebas y la etapa en la que se encuentra en el siguiente enlace:',
+        context.caseStatusUrl,
+      ),
+      paragraph('5. Disposición al diálogo'),
+      paragraph(
+        `El Consejo de Administración reitera que estas medidas buscan exclusivamente garantizar la sana convivencia, la seguridad y la valorización de nuestro patrimonio común en ${context.tenantName}.`,
+      ),
+      paragraph(
+        'De acuerdo con la Ley 527 de 1999, este mensaje de datos y su registro de envío constituyen constancia de la notificación.',
+      ),
+      paragraph(LEGAL_FOOTER),
+    ],
+  };
+}
+
+/**
  * Notificación de un acto PSC a los responsables: la citación con su cuerpo
  * propio; los demás, con su fila de la tabla de usos o, si no la tienen, con
  * su título, el emisor por defecto y la acción y la nota de la etapa que
@@ -504,6 +564,7 @@ export function pscInformativeCopyEmail(
 /** Correos de los actos del flujo PSC. */
 export const PSC_NOTICE_EMAILS: CaseNoticeEmails = {
   formalNotice: pscActNotification,
+  sanctionRemittance: pscSanctionRemittanceEmail,
   defenseReminder: (context, { recipientName, values }: ReminderEmailInput) =>
     pscNotificationEmail(context, {
       recipientName,

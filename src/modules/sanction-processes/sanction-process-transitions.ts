@@ -15,6 +15,8 @@ export enum TransitionActor {
 export enum SanctionProcessAction {
   SummonsNotified = 'SUMMONS_NOTIFIED',
   DefenseSubmitted = 'DEFENSE_SUBMITTED',
+  /** La administración registra los descargos radicados en físico (CA-19). */
+  DefenseFiledPhysically = 'DEFENSE_FILED_PHYSICALLY',
   DefenseTermEnded = 'DEFENSE_TERM_ENDED',
   SanctionImposed = 'SANCTION_IMPOSED',
   SanctionNotImposed = 'SANCTION_NOT_IMPOSED',
@@ -22,6 +24,8 @@ export enum SanctionProcessAction {
   CouncilTermExpired = 'COUNCIL_TERM_EXPIRED',
   ResolutionNotified = 'RESOLUTION_NOTIFIED',
   AppealSubmitted = 'APPEAL_SUBMITTED',
+  /** La administración registra el recurso radicado en físico (CA-19). */
+  AppealFiledPhysically = 'APPEAL_FILED_PHYSICALLY',
   AppealTermEnded = 'APPEAL_TERM_ENDED',
   AppealDismissed = 'APPEAL_DISMISSED',
   AppealGranted = 'APPEAL_GRANTED',
@@ -69,6 +73,15 @@ export const SANCTION_TRANSITIONS: Readonly<
     to: S.DefenseReview,
     actor: TransitionActor.Public,
   },
+  /**
+   * El escrito pudo radicarse el último día del plazo y registrarse cuando el
+   * temporizador ya avanzó: se admite mientras el Consejo no haya decidido.
+   */
+  [A.DefenseFiledPhysically]: {
+    from: [S.AwaitingDefense, S.AwaitingResolution],
+    to: S.DefenseReview,
+    actor: TransitionActor.Administrator,
+  },
   [A.DefenseTermEnded]: {
     from: [S.AwaitingDefense],
     to: S.AwaitingResolution,
@@ -79,8 +92,9 @@ export const SANCTION_TRANSITIONS: Readonly<
     to: S.ResolutionNotification,
     actor: TransitionActor.Council,
   },
+  /** Sin descargos, solo si el flujo lo admite (PSC: falta de mérito). */
   [A.SanctionNotImposed]: {
-    from: [S.DefenseReview],
+    from: [S.DefenseReview, S.AwaitingResolution],
     to: S.Revoked,
     actor: TransitionActor.Council,
   },
@@ -103,6 +117,11 @@ export const SANCTION_TRANSITIONS: Readonly<
     from: [S.AppealWindow],
     to: S.AppealReview,
     actor: TransitionActor.Public,
+  },
+  [A.AppealFiledPhysically]: {
+    from: [S.AppealWindow, S.JudicialWindow],
+    to: S.AppealReview,
+    actor: TransitionActor.Administrator,
   },
   [A.AppealTermEnded]: {
     from: [S.AppealWindow],

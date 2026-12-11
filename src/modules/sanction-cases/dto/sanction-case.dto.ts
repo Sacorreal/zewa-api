@@ -21,7 +21,10 @@ import {
   PHYSICAL_NOTICE_LIMITS,
   PhysicalNoticeMethod,
 } from '../entities/sanction-physical-notice.entity';
-import { SUBMISSION_STATEMENT_MAX_LENGTH } from '../entities/sanction-submission.entity';
+import {
+  SanctionSubmissionKind,
+  SUBMISSION_STATEMENT_MAX_LENGTH,
+} from '../entities/sanction-submission.entity';
 
 const CONCEPT_MAX_LENGTH = 10_000;
 const NOTES_MAX_LENGTH = 2_000;
@@ -44,7 +47,23 @@ export class CouncilSessionDto {
   notes?: string;
 }
 
-export class NoDefenseResolutionDto extends CouncilSessionDto {}
+/**
+ * Sin descargos. En IPA basta el acta; en PSC el concepto es obligatorio y el
+ * Consejo puede no imponer la sanción por falta de mérito (lo decide el flujo).
+ */
+export class NoDefenseResolutionDto extends CouncilSessionDto {
+  @IsOptional()
+  @IsIn([DefenseDecisionType.Impose, DefenseDecisionType.NotImpose], {
+    message: 'La decisión debe ser imponer o no imponer la sanción.',
+  })
+  decision?: DefenseDecisionType.Impose | DefenseDecisionType.NotImpose;
+
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(CONCEPT_MAX_LENGTH)
+  concept?: string;
+}
 
 class ConceptDecisionDto extends CouncilSessionDto {
   @Trim()
@@ -144,4 +163,26 @@ export class SubmitStatementDto {
   @IsNotEmpty({ message: 'Escribe tu justificación.' })
   @MaxLength(SUBMISSION_STATEMENT_MAX_LENGTH)
   statement: string;
+}
+
+/** Escrito radicado en físico que la administración registra (CA-19). */
+export class PhysicalSubmissionDto {
+  @IsIn(Object.values(SanctionSubmissionKind), {
+    message: 'Indica si se registran descargos o un recurso de reposición.',
+  })
+  kind: SanctionSubmissionKind;
+
+  @Trim()
+  @IsString()
+  @IsNotEmpty({ message: 'Escribe el texto o el resumen del escrito.' })
+  @MaxLength(SUBMISSION_STATEMENT_MAX_LENGTH)
+  statement: string;
+
+  /** Fecha de radicación en la oficina de administración. */
+  @IsCalendarDate()
+  filedOn: string;
+
+  /** Soporte escaneado del escrito (archivo del origen de la etapa ya cargado). */
+  @IsUUID('all', { message: 'Adjunta el soporte escaneado del escrito.' })
+  supportAttachmentId: string;
 }

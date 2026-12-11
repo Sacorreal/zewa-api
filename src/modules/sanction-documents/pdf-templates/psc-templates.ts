@@ -9,6 +9,226 @@ import {
   text,
 } from './pdf-template';
 
+const COUNCIL_SIGNATURE = (tenantName: string) =>
+  signature('Atentamente,', 'CONSEJO DE ADMINISTRACIÓN', tenantName);
+
+/** Encabezado de las resoluciones PSC: número, expediente, unidad y persona. */
+const resolutionHeader = (
+  values: {
+    tenantName: string;
+    resolutionNumber: string;
+    processCode: string;
+    issuedOn: string;
+    unitLocation: string;
+    respondentNames: string;
+    respondentCapacity: string;
+    councilAuthorityBasis: string;
+  },
+  header: {
+    title: string;
+    subject: 'SANCIONADO' | 'INVESTIGADO';
+    articles: string;
+  },
+) => [
+  text(values.tenantName, true),
+  text(`${header.title} ${values.resolutionNumber}`, true),
+  fields(
+    ['EXPEDIENTE No', values.processCode],
+    ['FECHA DE EXPEDICIÓN', values.issuedOn],
+    ['UNIDAD PRIVADA', values.unitLocation],
+    [
+      header.subject,
+      `${values.respondentNames} (${values.respondentCapacity})`,
+    ],
+  ),
+  text(
+    `EL CONSEJO DE ADMINISTRACIÓN DEL ${values.tenantName.toUpperCase()}, en ejercicio de las facultades legales (Ley 675 de 2001, ${header.articles}) y de la facultad sancionatoria que le confiere ${values.councilAuthorityBasis}, y`,
+  ),
+  heading('CONSIDERANDO:'),
+];
+
+/** Considerando de los hechos con modo, tiempo y lugar (CA-13). */
+const factsRecital = (
+  values: {
+    occurredOn: string;
+    occurredTime: string;
+    occurredPlace: string;
+    offenderCapacity: string;
+    unitLocation: string;
+    reason: string;
+  },
+  verb: 'se presentó' | 'se reportó',
+) =>
+  text(
+    `1. LOS HECHOS: Que el día ${values.occurredOn}, ${values.occurredTime}, en ${values.occurredPlace}, ${verb} la siguiente situación, atribuida a ${values.offenderCapacity} de la unidad privada ${values.unitLocation}: ${values.reason}`,
+  );
+
+const dueProcessRecital = (
+  number: number,
+  values: { summonsNotifiedOn: string; defenseTermDays: string },
+  informed: string,
+) =>
+  text(
+    `${number}. EL DEBIDO PROCESO: Que mediante la citación a descargos notificada el ${values.summonsNotifiedOn}, se le informaron al investigado ${informed}, y se le otorgó el término de ${values.defenseTermDays} para ejercer su derecho a la defensa y contradicción, conforme al artículo 29 de la Constitución Política.`,
+  );
+
+const councilMinutesRecital = (
+  number: number,
+  values: { councilMinutesNumber: string; councilSessionDate: string },
+  studied: string,
+  decided: string,
+) =>
+  text(
+    `${number}. DECISIÓN DEL CONSEJO DE ADMINISTRACIÓN Y CONSTANCIA EN ACTA: Que el Consejo de Administración estudió ${studied} y el marco normativo aplicable, y decidió ${decided}. Esta decisión quedó consignada en el Acta de Consejo de Administración No. ${values.councilMinutesNumber}, correspondiente a la sesión celebrada el día ${values.councilSessionDate}, en la cual consta la deliberación y determinación adoptada por dicho órgano.`,
+  );
+
+const SANCTION_RESOLUTION_VARIABLES = [
+  'tenantName',
+  'tenantCity',
+  'resolutionNumber',
+  'processCode',
+  'issuedOn',
+  'unitLocation',
+  'respondentNames',
+  'respondentCapacity',
+  'councilAuthorityBasis',
+  'occurredOn',
+  'occurredTime',
+  'occurredPlace',
+  'offenderCapacity',
+  'reason',
+  'evidenceList',
+  'summonsNotifiedOn',
+  'defenseTermDays',
+  'councilConcept',
+  'conduct',
+  'infringedRule',
+  'precedentsSummary',
+  'appliedModifiers',
+  'sanctionBasis',
+  'sanctionDescription',
+  'councilMinutesNumber',
+  'councilSessionDate',
+  'enforcementOrder',
+  'appealDeadline',
+  'judicialDeadline',
+] as const;
+
+type SanctionResolutionValues = Record<
+  (typeof SANCTION_RESOLUTION_VARIABLES)[number],
+  string
+>;
+
+/**
+ * Resolución de sanción PSC (formato FR-PS-05): con descargos (opción A,
+ * «apelada») o sin ellos (opción B); solo cambia el considerando 4.
+ */
+const sanctionResolutionBlocks = (
+  values: SanctionResolutionValues,
+  defenseRecital: string,
+  studied: string,
+) => [
+  ...resolutionHeader(values, {
+    title: 'RESOLUCIÓN DE SANCIÓN',
+    subject: 'SANCIONADO',
+    articles: 'arts. 59, 60 y 62',
+  }),
+  factsRecital(values, 'se presentó'),
+  text('2. LAS PRUEBAS: Que en el expediente obran las siguientes pruebas:'),
+  text(values.evidenceList),
+  dueProcessRecital(
+    3,
+    values,
+    'los hechos, la conducta, las pruebas y la sanción aplicable',
+  ),
+  text(defenseRecital),
+  text(
+    `5. LA TIPICIDAD: Que la conducta probada corresponde a ${values.conduct}, tipificada en ${values.infringedRule}.`,
+  ),
+  text(
+    `6. LA GRADUACIÓN DE LA SANCIÓN: ${values.precedentsSummary} ${values.appliedModifiers} De conformidad con ${values.sanctionBasis}, la conducta conlleva ${values.sanctionDescription}.`,
+  ),
+  councilMinutesRecital(
+    7,
+    values,
+    studied,
+    'imponer la sanción correspondiente',
+  ),
+  heading('RESUELVE:'),
+  text(
+    `ARTÍCULO PRIMERO: IMPONER a ${values.respondentNames}, ${values.respondentCapacity} de la unidad privada ${values.unitLocation}, ${values.sanctionDescription}, por la conducta ${values.conduct}.`,
+  ),
+  text(`ARTÍCULO SEGUNDO: EJECUCIÓN. ${values.enforcementOrder}`),
+  text(
+    'ARTÍCULO TERCERO: RECURSOS. El sancionado podrá ejercer los siguientes mecanismos de defensa:',
+  ),
+  text(
+    `a. Recurso interno ante el Consejo de Administración: podrá presentar recurso de reposición o solicitud de reconsideración ante el Consejo de Administración hasta el ${values.appealDeadline}, a través del formulario electrónico cuyo enlace se encuentra en el cuerpo del correo electrónico mediante el cual se remite esta comunicación o, si no puede usarlo, radicando su escrito en físico en la oficina de administración dentro del mismo plazo.`,
+  ),
+  text(
+    `b. Impugnación judicial: ante un Juez Civil, antes del ${values.judicialDeadline}, conforme al artículo 62 de la Ley 675 de 2001.`,
+  ),
+  text(
+    'ARTÍCULO CUARTO: VIGENCIA. La presente resolución rige a partir de la fecha de su notificación y quedará en firme si, vencido el término de impugnación judicial, esta no se ha interpuesto.',
+  ),
+  text('COMUNÍQUESE, NOTIFÍQUESE Y CÚMPLASE.', true),
+  text(`Dado en ${values.tenantCity}, el ${values.issuedOn}.`),
+  ...COUNCIL_SIGNATURE(values.tenantName),
+];
+
+const APPEAL_DECISION_VARIABLES = [
+  'tenantName',
+  'processCode',
+  'issuedOn',
+  'respondentNames',
+  'respondentCapacity',
+  'unitLocation',
+  'resolutionNumber',
+  'resolutionIssuedOn',
+  'sanctionDescription',
+  'conduct',
+  'infringedRule',
+  'appealFiledOn',
+  'appealStatement',
+  'councilSessionDate',
+  'councilMinutesNumber',
+  'councilConcept',
+] as const;
+
+type AppealDecisionValues = Record<
+  (typeof APPEAL_DECISION_VARIABLES)[number],
+  string
+>;
+
+/** Decisión del recurso de reposición PSC (formato FR-PS-06): antecedentes y consideraciones. */
+const appealDecisionBlocks = (
+  values: AppealDecisionValues,
+  finding: string,
+) => [
+  text(values.tenantName, true),
+  fields(
+    ['EXPEDIENTE No', values.processCode],
+    ['FECHA DE RESPUESTA', values.issuedOn],
+    ['PARA', `${values.respondentNames} (${values.respondentCapacity})`],
+    ['UNIDAD PRIVADA', values.unitLocation],
+    [
+      'REF',
+      `Respuesta al recurso de reposición interpuesto contra la Resolución No. ${values.resolutionNumber}.`,
+    ],
+  ),
+  heading('1. ANTECEDENTES'),
+  text(
+    `Que mediante la Resolución de Sanción No. ${values.resolutionNumber} de fecha ${values.resolutionIssuedOn}, el Consejo de Administración impuso al recurrente ${values.sanctionDescription}, por la conducta ${values.conduct}, tipificada en ${values.infringedRule}. El día ${values.appealFiledOn}, el recurrente presentó por escrito una solicitud de reconsideración (recurso de reposición) fundamentada en:`,
+  ),
+  text(values.appealStatement),
+  heading('2. CONSIDERACIONES DEL CONSEJO'),
+  text(
+    `El Consejo de Administración, en sesión del día ${values.councilSessionDate}, cuya constancia obra en el Acta No. ${values.councilMinutesNumber}, analizó los argumentos y las pruebas aportadas por el recurrente y encontró que ${finding}:`,
+  ),
+  text(values.councilConcept),
+  heading('3. DECISIÓN (RESUELVE)'),
+];
+
 /** Plantillas del flujo PSC (más los autos de cierre comunes). */
 export const PSC_TEMPLATES: SanctionTemplateSet = {
   ...CLOSURE_TEMPLATES,
@@ -170,6 +390,144 @@ export const PSC_TEMPLATES: SanctionTemplateSet = {
         'ADMINISTRACIÓN / CONSEJO DE ADMINISTRACIÓN',
         values.tenantName,
       ),
+    ],
+  }),
+  /** RESOLUCIÓN DE SANCIÓN PSC APELADA: el investigado presentó descargos. */
+  [SanctionDocumentKind.SanctionResolutionWithDefense]: defineTemplate({
+    kind: SanctionDocumentKind.SanctionResolutionWithDefense,
+    title: 'Resolución de sanción — proceso sancionatorio de convivencia',
+    variables: [...SANCTION_RESOLUTION_VARIABLES, 'defenseStatement'],
+    blocks: (values) =>
+      sanctionResolutionBlocks(
+        values,
+        `4. VALORACIÓN DE LOS DESCARGOS: Que el investigado presentó los siguientes descargos: «${values.defenseStatement}». Sin embargo, tras analizarlos junto con las pruebas aportadas, el Consejo considera que no desvirtúan la ocurrencia de los hechos ni justifican la conducta, por las siguientes razones: ${values.councilConcept}`,
+        'los hechos, los descargos presentados, las pruebas aportadas',
+      ),
+  }),
+
+  /** RESOLUCIÓN DE SANCIÓN PSC NO APELADA: sin descargos, también motivada (CA-15). */
+  [SanctionDocumentKind.SanctionResolutionWithoutDefense]: defineTemplate({
+    kind: SanctionDocumentKind.SanctionResolutionWithoutDefense,
+    title: 'Resolución de sanción — proceso sancionatorio de convivencia',
+    variables: [...SANCTION_RESOLUTION_VARIABLES, 'defenseDeadline'],
+    blocks: (values) =>
+      sanctionResolutionBlocks(
+        values,
+        `4. AUSENCIA DE DESCARGOS: Que vencido el término, el ${values.defenseDeadline}, el investigado NO presentó descargos ni justificación alguna, por lo cual el Consejo valoró los hechos con base en las pruebas que obran en el expediente y concluyó lo siguiente: ${values.councilConcept}`,
+        'los hechos, las pruebas que obran en el expediente',
+      ),
+  }),
+
+  /** RESOLUCION NO SANCION PSC: con descargos o sin ellos (falta de mérito). */
+  [SanctionDocumentKind.NoSanctionResolution]: defineTemplate({
+    kind: SanctionDocumentKind.NoSanctionResolution,
+    title: 'Resolución de no imposición de sanción — convivencia',
+    variables: [
+      'tenantName',
+      'tenantCity',
+      'resolutionNumber',
+      'processCode',
+      'issuedOn',
+      'unitLocation',
+      'respondentNames',
+      'respondentCapacity',
+      'councilAuthorityBasis',
+      'occurredOn',
+      'occurredTime',
+      'occurredPlace',
+      'offenderCapacity',
+      'reason',
+      'summonsNotifiedOn',
+      'conduct',
+      'infringedRule',
+      'defenseTermDays',
+      'defenseSummary',
+      'councilConcept',
+      'councilMinutesNumber',
+      'councilSessionDate',
+      'sanctionDescription',
+    ],
+    blocks: (values) => [
+      ...resolutionHeader(values, {
+        title: 'RESOLUCIÓN',
+        subject: 'INVESTIGADO',
+        articles: 'arts. 59 y 60',
+      }),
+      factsRecital(values, 'se reportó'),
+      dueProcessRecital(
+        2,
+        values,
+        `los hechos, la conducta ${values.conduct}, tipificada en ${values.infringedRule}, las pruebas y la sanción aplicable`,
+      ),
+      text(
+        `3. VALORACIÓN: ${values.defenseSummary} Tras analizar los hechos y las pruebas que obran en el expediente, el Consejo concluye que no procede la imposición de la sanción, por las siguientes razones: ${values.councilConcept}`,
+      ),
+      councilMinutesRecital(
+        4,
+        values,
+        'los hechos, las pruebas',
+        'no imponer la sanción',
+      ),
+      heading('RESUELVE:'),
+      text(
+        `ARTÍCULO PRIMERO: NO IMPONER a ${values.respondentNames}, ${values.respondentCapacity} de la unidad privada ${values.unitLocation}, la sanción prevista para la conducta ${values.conduct}, consistente en ${values.sanctionDescription}.`,
+      ),
+      text(
+        'ARTÍCULO SEGUNDO: ARCHIVO. Ordenar el cierre y archivo del expediente y eliminar cualquier anotación preventiva en el sistema de administración que impida el libre ejercicio de los derechos del investigado o del copropietario. Este expediente no se tendrá en cuenta como antecedente.',
+      ),
+      text('COMUNÍQUESE, NOTIFÍQUESE Y CÚMPLASE.', true),
+      text(`Dado en ${values.tenantCity}, el ${values.issuedOn}.`),
+      ...COUNCIL_SIGNATURE(values.tenantName),
+    ],
+  }),
+
+  /** DECISION RECURSO REPOSICION NO ARG PSC: confirma la sanción. */
+  [SanctionDocumentKind.AppealDismissed]: defineTemplate({
+    kind: SanctionDocumentKind.AppealDismissed,
+    title: 'Decisión del recurso de reposición — convivencia',
+    variables: [
+      ...APPEAL_DECISION_VARIABLES,
+      'enforcementOrder',
+      'judicialDeadline',
+    ],
+    blocks: (values) => [
+      ...appealDecisionBlocks(
+        values,
+        'los motivos expuestos no desvirtúan la ocurrencia de la falta ni la validez de las pruebas que obran en el expediente',
+      ),
+      text(
+        `ARTÍCULO PRIMERO: CONFIRMAR en todas sus partes la sanción impuesta mediante la Resolución No. ${values.resolutionNumber}.`,
+      ),
+      text(`ARTÍCULO SEGUNDO: EJECUCIÓN. ${values.enforcementOrder}`),
+      text(
+        `ARTÍCULO TERCERO: AGOTAMIENTO DE LA VÍA INTERNA. Se informa al interesado que con la presente decisión se da por terminada la etapa de reclamación ante los órganos de administración del ${values.tenantName}.`,
+      ),
+      text(
+        `ARTÍCULO CUARTO: RECURSOS JUDICIALES. Se reitera que, de persistir la inconformidad, el sancionado podrá acudir ante la justicia ordinaria mediante el recurso de impugnación ante un Juez Civil, antes del ${values.judicialDeadline}, según lo previsto en el artículo 62 de la Ley 675 de 2001. La presente decisión no modifica ese término.`,
+      ),
+      text('COMUNÍQUESE Y CÚMPLASE.', true),
+      ...signature('CONSEJO DE ADMINISTRACIÓN', values.tenantName),
+    ],
+  }),
+
+  /** DECISION RECURSO REPOSICION HECHO PROBADO PSC: revoca la sanción. */
+  [SanctionDocumentKind.AppealGranted]: defineTemplate({
+    kind: SanctionDocumentKind.AppealGranted,
+    title: 'Decisión del recurso de reposición — convivencia',
+    variables: APPEAL_DECISION_VARIABLES,
+    blocks: (values) => [
+      ...appealDecisionBlocks(
+        values,
+        'estas justifican la conducta o demuestran un error en el reporte inicial',
+      ),
+      text(
+        `ARTÍCULO PRIMERO: REVOCAR en todas sus partes la sanción impuesta mediante la Resolución No. ${values.resolutionNumber}.`,
+      ),
+      text(
+        'ARTÍCULO SEGUNDO: ARCHIVO. Ordenar a la Administración el cierre y archivo del expediente sancionatorio y eliminar cualquier anotación preventiva en el sistema de administración que impida el libre ejercicio de los derechos del recurrente o del copropietario. Este expediente no se tendrá en cuenta como antecedente.',
+      ),
+      text('COMUNÍQUESE Y CÚMPLASE.', true),
+      ...signature('CONSEJO DE ADMINISTRACIÓN', values.tenantName),
     ],
   }),
 };
