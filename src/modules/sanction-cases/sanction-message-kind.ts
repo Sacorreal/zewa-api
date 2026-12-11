@@ -28,4 +28,10 @@ export enum SanctionMessageKind {
   ClassificationConfirmed = 'CLASSIFICATION_CONFIRMED',
   /** PSC: aviso de proceso descartado por el Consejo. */
   CaseDiscarded = 'CASE_DISCARDED',
+  /** PSC: aviso al Consejo de que el expediente está listo para fijar el valor. */
+  AssessmentReady = 'ASSESSMENT_READY',
+  /** PSC: aviso al administrador de que no se pudo fijar el valor ni citar. */
+  AssessmentBlocked = 'ASSESSMENT_BLOCKED',
+  /** PSC: aviso al administrador de que la citación no llegó a un responsable. */
+  SummonsDeliveryFailed = 'SUMMONS_DELIVERY_FAILED',
 }

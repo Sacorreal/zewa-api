@@ -44,6 +44,8 @@ export interface NotifyDocumentOptions {
   attachments?: readonly AttachedFile[];
   action?: CaseEmailAction;
   stageNote?: string;
+  /** Variables propias del acto (p. ej. el plazo previsto) para su correo. */
+  values?: TemplateValues;
 }
 
 /** Variables manuales de una decisión del Consejo. */
@@ -84,12 +86,20 @@ export class CaseActs {
     return this.documents.issue(work, {
       process: context.process,
       template: this.flows.templateOf(context.process.type, kind),
-      values: { ...this.valuesOf(context), ...values },
+      values: { ...(await this.valuesOf(work, context)), ...values },
     });
   }
 
-  valuesOf(context: CaseContext): TemplateValues {
-    return caseTemplateValues(context, this.links.urlsFor(context.process.id));
+  /** Variables del expediente más las propias del flujo (en PSC, el hecho y la conducta). */
+  async valuesOf(
+    work: CaseWork,
+    context: CaseContext,
+  ): Promise<TemplateValues> {
+    const { caseValues } = this.flows.policyOf(context.process.type);
+    return {
+      ...caseTemplateValues(context, this.links.urlsFor(context.process.id)),
+      ...(caseValues ? await caseValues(work.manager, context) : {}),
+    };
   }
 
   emailContextOf(context: CaseContext): CaseEmailContext {
@@ -122,11 +132,16 @@ export class CaseActs {
     context: CaseContext,
     document: SanctionDocument,
     message: SanctionMessageKind,
-    { attachments = [], action, stageNote }: NotifyDocumentOptions = {},
+    {
+      attachments = [],
+      action,
+      stageNote,
+      values: actValues = {},
+    }: NotifyDocumentOptions = {},
   ): Promise<void> {
     const emailContext = this.emailContextOf(context);
     const { emails } = this.flows.policyOf(context.process.type);
-    const values = this.valuesOf(context);
+    const values = { ...(await this.valuesOf(work, context)), ...actValues };
     await this.sendAct(work, context, {
       message,
       document,
@@ -209,13 +224,12 @@ export class CaseActs {
       context.caseFile.terms,
     );
     const until = formatLongDate(expected.defenseDeadline);
+    const actValues: TemplateValues = { defenseDeadline: until };
     const summons = await this.issue(
       work,
       context,
       SanctionDocumentKind.Summons,
-      {
-        defenseDeadline: until,
-      },
+      actValues,
     );
     await this.notifyDocument(
       work,
@@ -224,6 +238,7 @@ export class CaseActs {
       SanctionMessageKind.Summons,
       {
         attachments: evidence,
+        values: actValues,
         stageNote: SUMMONS_STAGE_NOTE,
         action: {
           label: 'PRESENTAR DESCARGOS',
@@ -283,6 +298,48 @@ export class CaseActs {
   }
 
   /**
+   * Recordatorio de descargos a los responsables (y apoderados), con el cuerpo
+   * del flujo si lo tiene o, si no, el aviso genérico. No genera copia
+   * informativa.
+   */
+  async remindDefense(work: CaseWork, context: CaseContext): Promise<void> {
+    const deadline = formatLongDate(context.caseFile.defenseDeadline!);
+    const { defenseFormUrl } = this.links.urlsFor(context.process.id);
+    const { emails } = this.flows.policyOf(context.process.type);
+    if (!emails.defenseReminder) {
+      await this.notifyRespondents(
+        work,
+        context,
+        SanctionMessageKind.DefenseReminder,
+        {
+          subject: `Recordatorio: presente sus descargos antes del ${deadline}`,
+          title: 'Recordatorio de descargos',
+          paragraphs: [
+            `Le recordamos que el plazo para presentar sus descargos en el proceso sancionatorio vence el ${deadline}. Después de esa fecha el formulario se deshabilita.`,
+          ],
+          action: {
+            label: 'PRESENTAR DESCARGOS',
+            url: defenseFormUrl,
+            until: deadline,
+          },
+        },
+      );
+      return;
+    }
+    const reminder = emails.defenseReminder;
+    const emailContext = this.emailContextOf(context);
+    const values = await this.valuesOf(work, context);
+    const { principals } = await this.audienceOf(work, context);
+    await this.notices.send(work, {
+      process: context.process,
+      message: SanctionMessageKind.DefenseReminder,
+      recipients: principals,
+      content: (recipient) =>
+        reminder(emailContext, { recipientName: recipient.name, values }),
+    });
+  }
+
+  /**
    * Resolución de sanción: asigna el número, la expide con los plazos que
    * corren desde hoy (fecha prevista de notificación) y la envía con el
    * [OFICIO DE REMISIÓN DE SANCIÓN]. Los plazos del expediente se fijan con
@@ -327,7 +384,7 @@ export class CaseActs {
       message: SanctionMessageKind.Resolution,
       document,
       attachments: [],
-      values: { ...this.valuesOf(context), ...expectedValues },
+      values: { ...(await this.valuesOf(work, context)), ...expectedValues },
       principalContent: (recipient) =>
         sanctionRemittanceEmail(emailContext, {
           recipientName: recipient.name,

@@ -40,6 +40,7 @@ const rendersEveryTemplate = (
 describe('plantillas PDF del flujo PSC', () => {
   rendersEveryTemplate(PSC_TEMPLATES, [
     ...PSC_ONLY,
+    SanctionDocumentKind.Summons,
     SanctionDocumentKind.ClosureExpiredTerms,
     SanctionDocumentKind.ClosureRevoked,
     SanctionDocumentKind.ClosurePaid,

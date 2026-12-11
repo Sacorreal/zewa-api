@@ -106,8 +106,10 @@ export class CaseQueryService {
       },
       assessment: assessment
         ? {
+            sanctionKind: assessment.sanctionKind,
             amount: assessment.amount,
             equivalence: assessment.equivalence,
+            measure: assessment.measure,
             basis: assessment.basis,
             breakdown: assessment.breakdown,
           }

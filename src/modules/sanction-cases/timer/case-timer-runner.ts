@@ -7,7 +7,6 @@ import { defenseReminderOn, isStageDue } from '../case-deadlines';
 import { CaseRecipients } from '../case-recipients';
 import type { CaseWork } from '../case-unit-of-work';
 import { type CaseContext, updateCaseFile } from '../flow/case-context';
-import { SanctionCaseLinks } from '../links/sanction-case-links';
 import { SanctionCaseLifecycle } from '../sanction-case-lifecycle';
 import { SanctionMessageKind } from '../sanction-message-kind';
 
@@ -22,7 +21,6 @@ export class CaseTimerRunner {
     private readonly lifecycle: SanctionCaseLifecycle,
     private readonly acts: CaseActs,
     private readonly recipients: CaseRecipients,
-    private readonly links: SanctionCaseLinks,
   ) {}
 
   /** Avanza el expediente mientras su etapa esté vencida. Devuelve si cambió. */
@@ -140,24 +138,7 @@ export class CaseTimerRunner {
     ) {
       return false;
     }
-    const deadline = formatLongDate(caseFile.defenseDeadline);
-    await this.acts.notifyRespondents(
-      work,
-      context,
-      SanctionMessageKind.DefenseReminder,
-      {
-        subject: `Recordatorio: presente sus descargos antes del ${deadline}`,
-        title: 'Recordatorio de descargos',
-        paragraphs: [
-          `Le recordamos que el plazo para presentar sus descargos en el proceso sancionatorio vence el ${deadline}. Después de esa fecha el formulario se deshabilita.`,
-        ],
-        action: {
-          label: 'PRESENTAR DESCARGOS',
-          url: this.links.urlsFor(process.id).defenseFormUrl,
-          until: deadline,
-        },
-      },
-    );
+    await this.acts.remindDefense(work, context);
     await updateCaseFile(work.manager, context, {
       defenseReminderSentAt: new Date(),
     });

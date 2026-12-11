@@ -1,6 +1,6 @@
 import type { CaseTrailView } from './case-trail';
 import type { DefenseDecisionView } from '../../defense-analysis/defense-analysis.views';
-import type { FineBreakdown } from '../../fine-assessment/rules/fine-calculator';
+import type { FineAssessment } from '../../fine-assessment/entities/fine-assessment.entity';
 import type {
   SanctionProcessStatus,
   SanctionProcessType,
@@ -96,12 +96,16 @@ export interface CaseDetailView extends CaseTrailView {
     appealOutcome: string | null;
     accountingVoucher: string | null;
   };
-  assessment: {
-    amount: number;
-    equivalence: string;
-    basis: string;
-    breakdown: FineBreakdown;
-  } | null;
+  /** Sanción fijada: multa (`amount`, `equivalence`) o medida no pecuniaria (`measure`). */
+  assessment: Pick<
+    FineAssessment,
+    | 'sanctionKind'
+    | 'amount'
+    | 'equivalence'
+    | 'measure'
+    | 'basis'
+    | 'breakdown'
+  > | null;
   timer: CaseTimer | null;
   /** Acciones de personas que el flujo admite en el estado actual. */
   availableActions: FlowAction[];

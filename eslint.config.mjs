@@ -34,7 +34,7 @@ export default tseslint.config(
   },
   {
     // Los cuerpos de supertest son JSON sin tipo; las aserciones los validan.
-    files: ['test/**/*.e2e-spec.ts'],
+    files: ['test/**/*.e2e-spec.ts', 'test/utils/**/*.ts'],
     rules: {
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unsafe-member-access': 'off',

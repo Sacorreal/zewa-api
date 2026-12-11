@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { type EntityManager, In } from 'typeorm';
+import type { EntityManager } from 'typeorm';
 import type { AuditActor } from '../audit/audit-actor';
 import { factsOf } from '../fine-assessment/case/fine-case-facts';
 import {
@@ -13,24 +13,24 @@ import {
   type CaseWork,
   CaseUnitOfWork,
 } from '../sanction-cases/case-unit-of-work';
-import { SanctionCaseFile } from '../sanction-cases/entities/sanction-case-file.entity';
 import { SanctionDocumentKind } from '../sanction-cases/entities/sanction-document.entity';
 import { SanctionFlowRegistry } from '../sanction-cases/flow/sanction-flow-policy';
 import { SanctionCaseDocuments } from '../sanction-cases/sanction-case-documents';
 import { SanctionCaseLifecycle } from '../sanction-cases/sanction-case-lifecycle';
 import { SanctionMessageKind } from '../sanction-cases/sanction-message-kind';
-import {
-  SanctionProcess,
-  SanctionProcessType,
-} from '../sanction-processes/entities/sanction-process.entity';
+import { SanctionProcessType } from '../sanction-processes/entities/sanction-process.entity';
 import { SanctionProcessAction } from '../sanction-processes/sanction-process-transitions';
 import { SANCTION_PROCESS_NOT_FOUND } from '../sanction-processes/sanction-processes-query.service';
 import { formatLongDate } from '../sanction-documents/template-formatters';
 import type { PscIncident } from './entities/psc-incident.entity';
-import { uploadedEvidenceOf } from './psc-evidence';
+import {
+  evidenceItemsOf,
+  precedentsWithResolution,
+  previousProcessCodeOf,
+} from './psc-act-facts';
 import { assertRegistered, findPscIncidentOrFail } from './psc-incidents';
 import { StaffAudience, PscStaffNotices } from './psc-staff-notices';
-import { type PscPrecedentItem, pscOpeningValues } from './psc-template-values';
+import { pscOpeningValues } from './psc-template-values';
 
 const NOT_REGISTERED =
   'La clasificación solo se confirma o se descarta mientras el proceso está en registro.';
@@ -99,6 +99,25 @@ export class PscClassificationService {
         ],
         document: openingOrder,
       });
+      if (!confirmed.conciliation.required) {
+        await this.notifyAssessmentReady(work, incident, values.conduct);
+      }
+    });
+  }
+
+  /** Aviso al correo del Consejo: el expediente está listo para fijar el valor (paso 5.4). */
+  private notifyAssessmentReady(
+    work: CaseWork,
+    incident: PscIncident,
+    conduct: string | null | undefined,
+  ): Promise<void> {
+    return this.staffNotices.send(work, incident, {
+      audience: StaffAudience.Council,
+      message: SanctionMessageKind.AssessmentReady,
+      subject: 'Fijar el valor de la multa',
+      paragraphs: [
+        `El expediente de la conducta «${conduct}» está listo para fijar el valor de la sanción. Un consejero debe revisar la vista previa de la citación y el desglose de la tasación y confirmarla; al hacerlo, el valor queda fijado y se envía la citación a descargos.`,
+      ],
     });
   }
 
@@ -181,79 +200,31 @@ export class PscClassificationService {
     incident: PscIncident,
     { caseFile, rule, confirmation, conciliation }: ConfirmedClassification,
   ) {
-    const { tenantId } = incident;
     // En serie: es la conexión de la transacción.
-    const evidence = await uploadedEvidenceOf(
-      manager,
-      tenantId,
-      incident.sanctionProcessId,
-    );
+    const evidence = await evidenceItemsOf(manager, incident);
     const respondents = await this.respondents.of(
       manager,
-      tenantId,
+      incident.tenantId,
       caseFile.propertyId,
     );
     const { precedents } = occurrenceOf(rule, factsOf(caseFile, confirmation));
-    const precedentItems = await precedentsWithResolution(
-      manager,
-      tenantId,
-      precedents,
-    );
-    const previous = incident.previousProcessId
-      ? await manager
-          .getRepository(SanctionProcess)
-          .findOneBy({ tenantId, id: incident.previousProcessId })
-      : null;
     return pscOpeningValues({
       unitLocation: caseFile.unitLocation,
       incident,
-      evidence: evidence.map(({ kind, description, attachment }) => ({
-        kind,
-        description,
-        fileName: attachment!.fileName,
-      })),
+      evidence,
       respondents: {
         capacity: respondents.capacity,
         names: respondents.people.map(({ name }) => name),
       },
       rule,
       modifierKeys: confirmation.modifierKeys,
-      precedents: precedentItems,
-      previousProcessCode: previous?.code ?? null,
+      precedents: await precedentsWithResolution(
+        manager,
+        incident.tenantId,
+        precedents,
+      ),
+      previousProcessCode: await previousProcessCodeOf(manager, incident),
       conciliation,
     });
   }
-}
-
-/** Número y fecha de la resolución de cada antecedente, si su expediente la tiene. */
-async function precedentsWithResolution(
-  manager: EntityManager,
-  tenantId: string,
-  precedents: readonly {
-    processId: string;
-    code: string;
-    occurredOn: string;
-  }[],
-): Promise<PscPrecedentItem[]> {
-  if (!precedents.length) return [];
-  const files = await manager.getRepository(SanctionCaseFile).find({
-    select: {
-      sanctionProcessId: true,
-      resolutionNumber: true,
-      resolutionIssuedOn: true,
-    },
-    where: {
-      tenantId,
-      sanctionProcessId: In(precedents.map(({ processId }) => processId)),
-    },
-  });
-  const byProcess = new Map(
-    files.map((file) => [file.sanctionProcessId, file]),
-  );
-  return precedents.map(({ processId, code, occurredOn }) => ({
-    code,
-    occurredOn,
-    resolutionNumber: byProcess.get(processId)?.resolutionNumber ?? null,
-    resolutionIssuedOn: byProcess.get(processId)?.resolutionIssuedOn ?? null,
-  }));
 }

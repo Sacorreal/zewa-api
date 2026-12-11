@@ -1,9 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
-import request from 'supertest';
-import type { App } from 'supertest/types';
-import type { DataSource } from 'typeorm';
-import { bootstrapSuperAdmin } from '../src/cli/superadmin-bootstrap';
-import { FineSchedule } from '../src/modules/fine-assessment/entities/fine-schedule.entity';
+import { SanctionDocument } from '../src/modules/sanction-cases/entities/sanction-document.entity';
 import {
   citationFixture,
   pscRule,
@@ -12,50 +7,17 @@ import {
   ConciliationRequirement,
   NO_CONCILIATION_CONDITIONS,
 } from '../src/modules/fine-assessment/rules/fine-rule';
-import { SanctionDocument } from '../src/modules/sanction-cases/entities/sanction-document.entity';
-import { Tenant } from '../src/modules/tenants/entities/tenant.entity';
 import {
-  Membership,
-  MembershipStatus,
-} from '../src/modules/users/entities/membership.entity';
-import { User, UserStatus } from '../src/modules/users/entities/user.entity';
-import { PasswordHasher } from '../src/shared/security/password-hasher';
-import type {
-  FakeLlmProvider,
-  InMemoryEmailProvider,
-  InMemoryStorageProvider,
-} from './utils/fakes';
-import type { StructureBody } from './utils/structure';
-import { createTestApp } from './utils/test-app';
-
-const API = '/api/v1';
-const ROOT = { email: 'root@zewa.test', password: 'clave-superadmin-segura' };
-const ADMIN_PASSWORD = 'Clave-Administrador-2026';
-const PERSON_PASSWORD = 'Clave-Persona-2026';
-const COUNCIL_EMAIL = 'consejo@pinos.test';
-const PINOS = {
-  name: 'Conjunto Los Pinos',
-  taxId: '900.123.456-8',
-  administratorEmail: 'admin@pinos.test',
-  code: 'PIN',
-};
-const ROBLES = {
-  name: 'Conjunto Los Robles',
-  taxId: '800197268-4',
-  administratorEmail: 'admin@robles.test',
-  code: 'ROB',
-};
-const OWNER = { firstName: 'Ana', lastName: 'Gómez', email: 'ana@pinos.test' };
-const LESSEE = {
-  firstName: 'Pedro',
-  lastName: 'Silva',
-  email: 'pedro@pinos.test',
-};
-const COUNCILLOR = {
-  firstName: 'Marta',
-  lastName: 'Ríos',
-  email: 'marta@pinos.test',
-};
+  bearer,
+  COUNCIL_EMAIL,
+  createPscScenario,
+  INCIDENT as incident,
+  LESSEE,
+  PINOS,
+  processBase,
+  PSC,
+  type PscScenario,
+} from './utils/psc-scenario';
 
 /** Conducta que exige la conciliación previa (la tabla se guarda directo: hoy la etapa no se habilita). */
 const petsRule = pscRule({
@@ -100,236 +62,41 @@ interface PscCaseBody {
 }
 
 describe('Flujo PSC: clasificación y confirmación por el Consejo (e2e)', () => {
-  let app: INestApplication<App>;
-  let dataSource: DataSource;
-  let email: InMemoryEmailProvider;
-  let storage: InMemoryStorageProvider;
-  let llm: FakeLlmProvider;
-  let rootToken: string;
+  let scenario: PscScenario;
+  let dataSource: PscScenario['dataSource'];
+  let email: PscScenario['email'];
+  let llm: PscScenario['llm'];
   let admin: string;
   let otherAdmin: string;
   let council: string;
-  let tenantId: string;
-  let unitId: string;
+  let register: PscScenario['register'];
+  let uploadEvidence: PscScenario['uploadEvidence'];
+  let sentTo: PscScenario['sentTo'];
 
-  const http = () => request(app.getHttpServer());
-  const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
-  const PSC = `${API}/tenant/psc-cases`;
-  const processBase = (processId: string) =>
-    `${API}/tenant/sanction-processes/${processId}`;
-
-  const incident = {
-    occurredOn: '2026-11-18',
-    timeKind: 'EXACT',
-    timeFrom: '23:30',
-    place: 'Balcón del apartamento',
-    reportSource: 'SECURITY',
-    reporterName: 'Jorge Vigilante',
-    offenderCapacity: 'LESSEE',
-    description:
-      'A las 11:30 p. m. se reportó música a alto volumen; el vigilante dejó constancia en la minuta.',
-  };
-
+  const http = () => scenario.http();
+  const classify = (processId: string) =>
+    scenario.classify<ClassificationBody>(processId);
   const caseOf = async (processId: string, token = admin) =>
     (await http().get(`${PSC}/${processId}`).set(bearer(token)).expect(200))
       .body as PscCaseBody;
 
-  const createClient = async (client: typeof PINOS) => {
-    await http()
-      .post(`${API}/admin/clients`)
-      .set(bearer(rootToken))
-      .field('name', client.name)
-      .field('taxId', client.taxId)
-      .field('administratorEmail', client.administratorEmail)
-      .field('code', client.code)
-      .attach('structure', Buffer.from('torre;apartamento\n3;101\n3;102'), {
-        filename: 'estructura.csv',
-        contentType: 'text/csv',
-      })
-      .expect(201);
-    await http()
-      .post(`${API}/auth/invitations/accept`)
-      .send({
-        token: email.lastTokenFor(client.administratorEmail),
-        password: ADMIN_PASSWORD,
-      })
-      .expect(200);
-    return (
-      await http()
-        .post(`${API}/auth/login/administrator`)
-        .send({ nit: client.taxId, password: ADMIN_PASSWORD })
-        .expect(200)
-    ).body.tokens.accessToken as string;
-  };
-
-  const sessionOf = async (userEmail: string) => {
-    const user = await dataSource
-      .getRepository(User)
-      .findOneByOrFail({ email: userEmail });
-    await dataSource.getRepository(User).update(user.id, {
-      passwordHash: await new PasswordHasher().hash(PERSON_PASSWORD),
-      status: UserStatus.Active,
-    });
-    await dataSource
-      .getRepository(Membership)
-      .update(
-        { userId: user.id, status: MembershipStatus.Pending },
-        { status: MembershipStatus.Active },
-      );
-    const { body } = await http()
-      .post(`${API}/auth/login/resident`)
-      .send({ email: userEmail, password: PERSON_PASSWORD })
-      .expect(200);
-    return body.tokens.accessToken as string;
-  };
-
-  const register = async () => {
-    const { body } = await http()
-      .post(PSC)
-      .set(bearer(admin))
-      .send({ ...incident, propertyId: unitId })
-      .expect(201);
-    return body.id as string;
-  };
-
-  const uploadEvidence = async (processId: string) => {
-    const file = Buffer.from('%PDF-1.4 minuta de vigilancia');
-    const { body: target } = await http()
-      .post(`${PSC}/${processId}/evidence`)
-      .set(bearer(admin))
-      .send({
-        kind: 'SECURITY_LOG',
-        description: 'Minuta del 18 de noviembre, folio 23',
-        fileName: 'minuta.pdf',
-        contentType: 'application/pdf',
-        sizeBytes: file.length,
-      })
-      .expect(201);
-    storage.putDirect(target.uploadUrl as string, file, 'application/pdf');
-    await http()
-      .post(`${PSC}/${processId}/evidence/${target.id}/confirm`)
-      .set(bearer(admin))
-      .expect(204);
-  };
-
-  const classify = async (processId: string, token = admin) => {
-    const { body } = await http()
-      .post(`${processBase(processId)}/fine-classifications`)
-      .set(bearer(token))
-      .expect(202);
-    const deadline = Date.now() + 3_000;
-    for (;;) {
-      const { body: run } = await http()
-        .get(`${processBase(processId)}/fine-classifications/${body.id}`)
-        .set(bearer(token))
-        .expect(200);
-      if ((run as RunBody).status !== 'RUNNING') {
-        return run as ClassificationBody;
-      }
-      if (Date.now() > deadline) throw new Error('El agente no terminó');
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  };
-
-  const sentTo = (address: string) =>
-    email.sent.filter(({ to }) => to.includes(address));
-
   beforeAll(async () => {
-    ({ app, dataSource, email, storage, llm } = await createTestApp());
-    await bootstrapSuperAdmin(ROOT, dataSource, new PasswordHasher());
-    rootToken = (await http().post(`${API}/auth/login`).send(ROOT).expect(200))
-      .body.tokens.accessToken as string;
-    admin = await createClient(PINOS);
-    otherAdmin = await createClient(ROBLES);
-    ({ id: tenantId } = await dataSource
-      .getRepository(Tenant)
-      .findOneByOrFail({ code: PINOS.code }));
-
-    const { body: structure } = await http()
-      .get(`${API}/tenant/structure`)
-      .set(bearer(admin))
-      .expect(200);
-    const [unit101, unit102] = (structure as StructureBody).sections[0].units;
-    unitId = unit101.id;
-    await http()
-      .post(`${API}/tenant/properties/${unitId}/occupants`)
-      .set(bearer(admin))
-      .send({ ...OWNER, relation: 'OWNER' })
-      .expect(201);
-    await http()
-      .patch(`${API}/tenant/properties/${unitId}`)
-      .set(bearer(admin))
-      .send({ monthlyFee: 300_000, occupancy: 'LEASED' })
-      .expect(200);
-    await http()
-      .post(`${API}/tenant/properties/${unitId}/occupants`)
-      .set(bearer(admin))
-      .send({ ...LESSEE, relation: 'LESSEE' })
-      .expect(201);
-
-    // Consejo: Marta (propietaria del 102) acepta la presidencia.
-    await http()
-      .post(`${API}/tenant/properties/${unit102.id}/occupants`)
-      .set(bearer(admin))
-      .send({ ...COUNCILLOR, relation: 'OWNER' })
-      .expect(201);
-    const { body: candidates } = await http()
-      .get(`${API}/tenant/council/candidates?propertyId=${unit102.id}`)
-      .set(bearer(admin))
-      .expect(200);
-    await http()
-      .post(`${API}/tenant/council`)
-      .set(bearer(admin))
-      .send({ occupantId: candidates[0].occupantId, role: 'PRESIDENTE' })
-      .expect(201);
-    await email.waitForSent(email.sent.length);
-    await http()
-      .post(`${API}/council/acceptance/accept`)
-      .send({ token: email.lastTokenFor(COUNCILLOR.email) })
-      .expect(200);
-    council = await sessionOf(COUNCILLOR.email);
-    await http()
-      .put(`${API}/tenant/council/settings`)
-      .set(bearer(admin))
-      .send({ notificationEmail: COUNCIL_EMAIL })
-      .expect(200);
-
-    await http()
-      .put(`${API}/tenant/sanction-settings/council-authority`)
-      .set(bearer(admin))
-      .send({
-        document: 'Reglamento de Propiedad Horizontal',
-        article: '45',
-        numeral: '3',
-      })
-      .expect(200);
-    await http()
-      .post(`${API}/tenant/documents`)
-      .set(bearer(admin))
-      .field('name', 'Manual de convivencia')
-      .attach('file', Buffer.from('%PDF-1.7 manual'), {
-        filename: 'manual.pdf',
-        contentType: 'application/pdf',
-      })
-      .expect(201);
-    await dataSource.getRepository(FineSchedule).save({
-      tenantId,
-      assemblyId: null,
-      version: 1,
-      rules: [pscRule(), petsRule],
-      sourceFingerprints: [],
-      proposalId: null,
-      justification: null,
-      confirmedById: (
-        await dataSource
-          .getRepository(User)
-          .findOneByOrFail({ email: PINOS.administratorEmail })
-      ).id,
-    });
+    scenario = await createPscScenario([pscRule(), petsRule]);
+    ({
+      dataSource,
+      email,
+      llm,
+      admin,
+      otherAdmin,
+      council,
+      register,
+      uploadEvidence,
+      sentTo,
+    } = scenario);
   });
 
   afterAll(async () => {
-    await app.close();
+    await scenario.app.close();
   });
 
   describe('con la propuesta del agente', () => {
@@ -499,15 +266,24 @@ describe('Flujo PSC: clasificación y confirmación por el Consejo (e2e)', () =>
         'Jorge Vigilante',
       );
 
-      await email.waitForSent(sentBefore + 2);
+      // Aviso de clasificación confirmada (con el auto) y, sin conciliación,
+      // el de «expediente listo para fijar el valor» al correo del Consejo.
+      await email.waitForSent(sentBefore + 3);
       const notices = email.sent.slice(sentBefore);
-      expect(notices.flatMap(({ to }) => to).sort()).toEqual(
+      const confirmed = notices.filter(({ subject }) =>
+        subject.includes('Clasificación confirmada'),
+      );
+      expect(confirmed.flatMap(({ to }) => to).sort()).toEqual(
         [COUNCIL_EMAIL, PINOS.administratorEmail].sort(),
       );
-      for (const notice of notices) {
-        expect(notice.subject).toContain('Clasificación confirmada');
+      for (const notice of confirmed) {
         expect(notice.attachments).toHaveLength(1);
       }
+      expect(
+        notices.filter(({ subject }) =>
+          subject.includes('Fijar el valor de la multa'),
+        ),
+      ).toEqual([expect.objectContaining({ to: [COUNCIL_EMAIL] })]);
     });
 
     it('confirmado, ya no se edita, no se reclasifica ni se descarta', async () => {

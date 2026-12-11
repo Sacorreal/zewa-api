@@ -18,6 +18,8 @@ import {
   toAssessmentView,
 } from '../fine-assessment.views';
 import { FineProcesses } from '../fine-processes';
+import type { FineCalculation } from '../rules/fine-calculator';
+import { FineSanctionKind } from '../rules/fine-rule';
 import {
   type FineAssessmentOutcome,
   type FineAssessmentRequest,
@@ -59,15 +61,20 @@ export class FineAssessmentService {
   async preview(
     tenantId: string,
     processId: string,
+    manager?: EntityManager,
   ): Promise<FineAssessmentOutcome> {
-    const process = await this.processes.findOrFail(tenantId, processId);
-    return this.assessProcess(tenantId, process);
+    const process = await this.processes.findOrFail(
+      tenantId,
+      processId,
+      manager,
+    );
+    return this.assessProcess(tenantId, process, manager);
   }
 
   /**
-   * Fija el valor en el expediente (una sola vez). `actor = null` si lo fija
-   * el sistema. 409 si no se puede tasar (falta un dato o no hay regla) o si
-   * la sanción no es pecuniaria.
+   * Fija la sanción en el expediente (una sola vez): la multa en pesos o la
+   * medida no pecuniaria del escalón aplicado. `actor = null` si la fija el
+   * sistema. 409 si no se puede tasar (falta un dato o no hay regla).
    */
   async fix(
     tenantId: string,
@@ -106,28 +113,21 @@ export class FineAssessmentService {
     }
     const outcome = await this.assessProcess(tenantId, process, manager);
     const { calculation, rule, schedule } = outcome;
-    if (calculation.kind === 'BLOCKED') {
+    if (calculation.kind === 'BLOCKED' || !rule) {
+      const missing = calculation.kind === 'BLOCKED' ? calculation.missing : [];
       throw new ConflictException(
-        `No se puede tasar la multa: ${calculation.missing.join(' ')}`,
-      );
-    }
-    if (calculation.kind === 'NON_PECUNIARY' || !rule) {
-      throw new ConflictException(
-        'La sanción aplicable no es pecuniaria: no se tasa en dinero.',
+        `No se puede tasar la multa: ${missing.join(' ')}`,
       );
     }
 
-    const { breakdown } = calculation;
+    const sanction = fixedSanctionOf(calculation);
     const saved = await repository.save(
       repository.create({
         tenantId,
         sanctionProcessId: processId,
         scheduleId: schedule?.id ?? null,
         rule,
-        breakdown,
-        amount: breakdown.amount,
-        equivalence: breakdown.equivalence,
-        basis: breakdown.basis,
+        ...sanction,
         conduct: rule.conduct?.name ?? null,
         assessedById: actor?.actorUserId ?? null,
       }),
@@ -144,9 +144,14 @@ export class FineAssessmentService {
           scheduleId: saved.scheduleId,
           ruleKey: rule.key,
           ruleSource: outcome.ruleSource,
+          sanctionKind: saved.sanctionKind,
           amount: saved.amount,
-          occurrence: breakdown.occurrence,
-          appliedCap: breakdown.appliedCap,
+          measure: saved.measure?.description ?? null,
+          occurrence: sanction.breakdown.occurrence,
+          appliedCap:
+            'appliedCap' in sanction.breakdown
+              ? sanction.breakdown.appliedCap
+              : null,
         },
         meta: actor?.meta,
       },
@@ -176,6 +181,35 @@ export class FineAssessmentService {
       manager,
     );
   }
+}
+
+/** Columnas de la sanción fijada: la multa con su valor o la medida sin él. */
+function fixedSanctionOf(
+  calculation: Exclude<FineCalculation, { kind: 'BLOCKED' }>,
+): Pick<
+  FineAssessment,
+  'sanctionKind' | 'breakdown' | 'amount' | 'equivalence' | 'basis' | 'measure'
+> {
+  if (calculation.kind === 'ASSESSED') {
+    const { breakdown } = calculation;
+    return {
+      sanctionKind: FineSanctionKind.Pecuniary,
+      breakdown,
+      amount: breakdown.amount,
+      equivalence: breakdown.equivalence,
+      basis: breakdown.basis,
+      measure: null,
+    };
+  }
+  const { ruleKey, measure, occurrence, precedents, basis } = calculation;
+  return {
+    sanctionKind: FineSanctionKind.NonPecuniary,
+    breakdown: { ruleKey, measure, occurrence, precedents, basis },
+    amount: null,
+    equivalence: null,
+    basis: calculation.basis,
+    measure: calculation.measure,
+  };
 }
 
 function requestOf(

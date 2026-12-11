@@ -11,6 +11,7 @@ import type {
   CaseEmailContext,
   CaseNoticeEmails,
   NoticeEmailInput,
+  ReminderEmailInput,
 } from './case-emails';
 import { formatLongDate } from './template-formatters';
 import {
@@ -358,15 +359,80 @@ export function pscNotificationEmail(
   });
 }
 
+const SUMMONS_DOCUMENT =
+  'Citación a descargos — Proceso sancionatorio de convivencia';
+
 /**
- * Notificación de un acto PSC a los responsables: con su fila de la tabla de
- * usos o, para los actos sin fila, con su título, el emisor por defecto y la
- * acción y la nota de la etapa que indique el motor.
+ * [EMAIL-DESCARGOS PSC]: notificación de la citación a los responsables, con
+ * el botón del formulario de descargos y el PDF adjunto. Lanza
+ * `MissingTemplateVariablesError` si falta una variable.
+ */
+export function pscSummonsEmail(
+  context: CaseEmailContext,
+  input: Pick<NoticeEmailInput, 'recipientName' | 'document' | 'values'>,
+): EmailContent {
+  const v = resolveTemplateVariables(
+    [
+      'occurredOn',
+      'occurredPlace',
+      'conduct',
+      'defenseDeadline',
+      'defenseFormUrl',
+    ],
+    input.values,
+  );
+  return {
+    subject: `NOTIFICACIÓN – Citación a descargos – Proceso sancionatorio de convivencia – ${context.unitLocation} – Expediente ${context.processCode}`,
+    title: SUMMONS_DOCUMENT,
+    blocks: [
+      paragraph(`Estimado(a) ${input.recipientName}:`),
+      paragraph(
+        `La Administración y el Consejo de Administración del ${context.tenantName}, en cumplimiento de los principios de publicidad y debido proceso, proceden a realizar la NOTIFICACIÓN FORMAL del siguiente acto:`,
+      ),
+      field('Documento', SUMMONS_DOCUMENT),
+      field('Expediente', context.processCode),
+      field('Unidad privada', context.unitLocation),
+      field('Fecha de emisión', formatLongDate(input.document.issuedOn)),
+      field('Hechos', `ocurridos el ${v.occurredOn} en ${v.occurredPlace}`),
+      field('Conducta', v.conduct),
+      field('Plazo para presentar descargos', `hasta el ${v.defenseDeadline}`),
+      button('PRESENTAR DESCARGOS', v.defenseFormUrl),
+      paragraph('Instrucciones importantes:'),
+      paragraph(
+        '1. Adjunto: encontrará adjunto a este mensaje un archivo en formato PDF con el documento íntegro de la citación, que contiene los hechos, las pruebas, la norma infringida y la sanción que podría imponerse. Le solicitamos descargarlo y leerlo atentamente.',
+      ),
+      paragraph(
+        '2. Derecho a la defensa: de acuerdo con el artículo 29 de la Constitución Política, usted puede explicar lo sucedido, controvertir las pruebas y aportar las que considere necesarias. El término para presentar descargos empieza a correr el día hábil siguiente al envío de este mensaje de datos.',
+      ),
+      paragraph(
+        `3. Canal de recepción: presente sus descargos y soportes por el formulario del botón «PRESENTAR DESCARGOS», disponible hasta el ${v.defenseDeadline}. Si no puede usarlo, radique su escrito en físico en la oficina de administración dentro del mismo plazo.`,
+      ),
+      link(
+        '4. Consulta del expediente: puede consultar el estado de su expediente y las pruebas en el siguiente enlace:',
+        context.caseStatusUrl,
+      ),
+      paragraph(
+        '5. Constancia de notificación: de acuerdo con la Ley 527 de 1999, este mensaje de datos y su registro de envío constituyen constancia de la notificación.',
+      ),
+      paragraph(CONTACT_NOTE),
+      paragraph(LEGAL_FOOTER),
+    ],
+  };
+}
+
+/**
+ * Notificación de un acto PSC a los responsables: la citación con su cuerpo
+ * propio; los demás, con su fila de la tabla de usos o, si no la tienen, con
+ * su título, el emisor por defecto y la acción y la nota de la etapa que
+ * indique el motor.
  */
 function pscActNotification(
   context: CaseEmailContext,
   input: NoticeEmailInput,
 ): EmailContent {
+  if (input.document.kind === SanctionDocumentKind.Summons) {
+    return pscSummonsEmail(context, input);
+  }
   const issuedOn = formatLongDate(input.document.issuedOn);
   const use = pscNoticeUseOf(input.document.kind);
   if (use) {
@@ -438,6 +504,12 @@ export function pscInformativeCopyEmail(
 /** Correos de los actos del flujo PSC. */
 export const PSC_NOTICE_EMAILS: CaseNoticeEmails = {
   formalNotice: pscActNotification,
+  defenseReminder: (context, { recipientName, values }: ReminderEmailInput) =>
+    pscNotificationEmail(context, {
+      recipientName,
+      use: PscNoticeUse.DefenseReminder,
+      values,
+    }),
   informativeCopy: (context, input) => {
     const use = pscNoticeUseOf(input.document.kind);
     if (use && !PSC_NOTICE_USES[use].informativeCopy) return null;

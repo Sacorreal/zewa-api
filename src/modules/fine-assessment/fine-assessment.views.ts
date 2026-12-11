@@ -14,9 +14,14 @@ import type {
   FineSchedule,
   ScheduleSourceFingerprint,
 } from './entities/fine-schedule.entity';
-import type { FineBreakdown } from './rules/fine-calculator';
+import type { FixedFineBreakdown } from './rules/fine-calculator';
 import type { ConciliationDecision } from './rules/fine-conciliation';
-import type { FineModifier, FineRule } from './rules/fine-rule';
+import type {
+  FineModifier,
+  FineRule,
+  FineSanctionKind,
+  NonPecuniaryMeasure,
+} from './rules/fine-rule';
 import type { VerifiedScheduleProposal } from './schedule/fine-schedule-proposal';
 
 export const STALE_RUN_REASON =
@@ -117,9 +122,13 @@ export interface FineAssessmentView {
   id: string;
   scheduleId: string | null;
   rule: FineRule;
-  breakdown: FineBreakdown;
-  amount: number;
-  equivalence: string;
+  breakdown: FixedFineBreakdown;
+  sanctionKind: FineSanctionKind;
+  /** Solo la multa. */
+  amount: number | null;
+  equivalence: string | null;
+  /** Solo la sanción no pecuniaria. */
+  measure: NonPecuniaryMeasure | null;
   basis: string;
   conduct: string | null;
   assessedById: string | null;
@@ -227,8 +236,10 @@ export const toAssessmentView = (
   scheduleId: assessment.scheduleId,
   rule: assessment.rule,
   breakdown: assessment.breakdown,
+  sanctionKind: assessment.sanctionKind,
   amount: assessment.amount,
   equivalence: assessment.equivalence,
+  measure: assessment.measure,
   basis: assessment.basis,
   conduct: assessment.conduct,
   assessedById: assessment.assessedById,

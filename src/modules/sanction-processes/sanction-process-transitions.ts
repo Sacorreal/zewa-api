@@ -40,6 +40,8 @@ export enum SanctionProcessAction {
   ClassificationConfirmed = 'CLASSIFICATION_CONFIRMED',
   /** PSC: un consejero descarta el proceso porque el hecho no es sancionable. */
   CaseDiscarded = 'CASE_DISCARDED',
+  /** PSC: un consejero fija el valor y envía la citación a descargos (paso 5.4). */
+  SummonsIssued = 'SUMMONS_ISSUED',
   /** Solo el SUPERADMIN en desarrollo: cualquier estado. */
   DevelopmentOverride = 'DEVELOPMENT_OVERRIDE',
 }
@@ -175,6 +177,11 @@ export const SANCTION_TRANSITIONS: Readonly<
   [A.CaseDiscarded]: {
     from: [S.Registered],
     to: S.Voided,
+    actor: TransitionActor.Council,
+  },
+  [A.SummonsIssued]: {
+    from: [S.Classified],
+    to: S.PendingNotification,
     actor: TransitionActor.Council,
   },
 };

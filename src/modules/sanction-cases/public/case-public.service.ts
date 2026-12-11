@@ -13,6 +13,7 @@ import { SanctionProcessAction as A } from '../../sanction-processes/sanction-pr
 import { formatLongDate } from '../../sanction-documents/template-formatters';
 import { TenantLogoStorage } from '../../tenants/tenant-logo';
 import { CaseActs } from '../acts/case-acts';
+import { sanctionOutcomeOf } from '../flow/case-template-values';
 import { submissionOf } from '../actions/case-action-rules';
 import { councilAppealDeadline } from '../case-deadlines';
 import { CaseRecipients } from '../case-recipients';
@@ -21,7 +22,11 @@ import type {
   ReserveAttachmentDto,
   SubmitStatementDto,
 } from '../dto/sanction-case.dto';
-import { SanctionAttachmentOrigin } from '../entities/sanction-attachment.entity';
+import {
+  SanctionAttachment,
+  SanctionAttachmentOrigin,
+  SanctionUploadStatus,
+} from '../entities/sanction-attachment.entity';
 import {
   SanctionDocument,
   SanctionDocumentKind,
@@ -46,7 +51,10 @@ import { SanctionMessageKind } from '../sanction-message-kind';
 import type { PublicCaseView, PublicFormView } from './case-public.views';
 
 /** Actos internos que no se muestran en la consulta pública. */
-const INTERNAL_DOCUMENTS = [SanctionDocumentKind.AccountingOrder];
+const INTERNAL_DOCUMENTS = [
+  SanctionDocumentKind.AccountingOrder,
+  SanctionDocumentKind.PscOpeningOrder,
+];
 
 /** Cada formulario: su estado, su plazo, la acción y el origen de sus pruebas. */
 const FORMS = {
@@ -91,22 +99,33 @@ export class CasePublicService {
     const context = await this.contextOf(token);
     const { process, caseFile, tenant, assessment } = context;
     const manager = this.dataSource.manager;
-    const [history, documents, defenseForm, appealForm] = await Promise.all([
-      manager.getRepository(SanctionProcessStatusChange).find({
-        where: { tenantId: tenant.id, sanctionProcessId: process.id },
-        order: { createdAt: 'ASC' },
-      }),
-      manager.getRepository(SanctionDocument).find({
-        where: {
-          tenantId: tenant.id,
-          sanctionProcessId: process.id,
-          kind: Not(In(INTERNAL_DOCUMENTS)),
-        },
-        order: { createdAt: 'ASC' },
-      }),
-      this.formOf(manager, context, SanctionSubmissionKind.Defense),
-      this.formOf(manager, context, SanctionSubmissionKind.Appeal),
-    ]);
+    const [history, documents, evidence, defenseForm, appealForm] =
+      await Promise.all([
+        manager.getRepository(SanctionProcessStatusChange).find({
+          where: { tenantId: tenant.id, sanctionProcessId: process.id },
+          order: { createdAt: 'ASC' },
+        }),
+        manager.getRepository(SanctionDocument).find({
+          where: {
+            tenantId: tenant.id,
+            sanctionProcessId: process.id,
+            kind: Not(In(INTERNAL_DOCUMENTS)),
+          },
+          order: { createdAt: 'ASC' },
+        }),
+        // Pruebas de la administración, en el orden de [RELACION PRUEBAS] (P1, P2...).
+        manager.getRepository(SanctionAttachment).find({
+          where: {
+            tenantId: tenant.id,
+            sanctionProcessId: process.id,
+            origin: SanctionAttachmentOrigin.AdminEvidence,
+            uploadStatus: SanctionUploadStatus.Uploaded,
+          },
+          order: { createdAt: 'ASC' },
+        }),
+        this.formOf(manager, context, SanctionSubmissionKind.Defense),
+        this.formOf(manager, context, SanctionSubmissionKind.Appeal),
+      ]);
     return {
       tenant: {
         name: tenant.name,
@@ -118,9 +137,7 @@ export class CasePublicService {
       ownerNames: caseFile.ownerNames,
       reason: caseFile.reason,
       status: process.status,
-      sanction: assessment
-        ? { amount: assessment.amount, equivalence: assessment.equivalence }
-        : null,
+      sanction: sanctionOutcomeOf(assessment),
       dates: {
         summonsNotifiedOn: caseFile.summonsNotifiedOn,
         defenseDeadline: caseFile.defenseDeadline,
@@ -150,6 +167,17 @@ export class CasePublicService {
           url: await this.storage.getAccessUrl(
             tenant.id,
             document.storageKey,
+            'private',
+          ),
+        })),
+      ),
+      evidence: await Promise.all(
+        evidence.map(async (attachment, index) => ({
+          label: `P${index + 1}`,
+          fileName: attachment.fileName,
+          url: await this.storage.getAccessUrl(
+            tenant.id,
+            attachment.storageKey,
             'private',
           ),
         })),

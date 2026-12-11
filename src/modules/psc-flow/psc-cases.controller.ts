@@ -36,6 +36,7 @@ import {
 import { PscClassificationService } from './psc-classification.service';
 import { PscCasesQueryService } from './psc-cases-query.service';
 import { PscCasesService } from './psc-cases.service';
+import { PscSummonsService } from './psc-summons.service';
 
 const ProcessId = () => Param('processId', ParseUUIDPipe);
 const AttachmentId = () => Param('attachmentId', ParseUUIDPipe);
@@ -43,7 +44,8 @@ const AttachmentId = () => Param('attachmentId', ParseUUIDPipe);
 /**
  * Proceso de convivencia (FLUJO PSC): registro del hecho (paso 5.1:
  * requisitos, vista previa de la unidad, alta, edición en REGISTRO, pruebas y
- * anulación) y su clasificación por el Consejo (paso 5.3: confirmar o descartar).
+ * anulación), su clasificación por el Consejo (paso 5.3: confirmar o
+ * descartar) y la fijación del valor con la citación (pasos 5.4 y 5.5).
  */
 @RequireScope(AuthScope.Tenant)
 @RequireCapability(Capability.SanctionsPscOpen)
@@ -53,6 +55,7 @@ export class PscCasesController {
     private readonly cases: PscCasesService,
     private readonly queries: PscCasesQueryService,
     private readonly classification: PscClassificationService,
+    private readonly summons: PscSummonsService,
   ) {}
 
   @Get('requirements')
@@ -156,6 +159,37 @@ export class PscCasesController {
       tenantId,
       processId,
       reason,
+      auditActorOf(principal, meta),
+    );
+  }
+
+  /** Vista previa de la citación y la tasación; el administrador la consulta sin fijar nada. */
+  @Get(':processId/summons/preview')
+  @RequireCapability(
+    Capability.SanctionsView,
+    Capability.SanctionsPscOpen,
+    Capability.FinesView,
+    Capability.FineAssessmentConfirm,
+  )
+  summonsPreview(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @ProcessId() processId: string,
+  ) {
+    return this.summons.preview(tenantId, processId);
+  }
+
+  /** Solo el Consejo, sin acta: fija el valor y envía la citación (CA-04, CA-10.1). */
+  @Post(':processId/summons')
+  @RequireCapability(Capability.FineAssessmentConfirm)
+  confirmSummons(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @ProcessId() processId: string,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.summons.confirm(
+      tenantId,
+      processId,
       auditActorOf(principal, meta),
     );
   }

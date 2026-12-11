@@ -11,9 +11,10 @@ import { SANCTION_STATUS_LABELS } from '../sanction-processes/sanction-status-la
 import { formatUnitLocation } from '../tenants/unit-location-scheme';
 import type { PscIncident } from './entities/psc-incident.entity';
 
-/** A quién va un aviso interno: solo el correo del Consejo, o también la administración. */
+/** A quién va un aviso interno: el correo del Consejo, la administración o ambos. */
 export enum StaffAudience {
   Council = 'COUNCIL',
+  Administration = 'ADMINISTRATION',
   CouncilAndAdministration = 'COUNCIL_AND_ADMINISTRATION',
 }
 
@@ -71,8 +72,14 @@ export class PscStaffNotices {
   }
 
   private recipientsOf(work: CaseWork, audience: StaffAudience) {
-    return audience === StaffAudience.Council
-      ? this.recipients.councilOf(work.manager, work.tenantId)
-      : this.recipients.staffOf(work.manager, work.tenantId);
+    const { manager, tenantId } = work;
+    switch (audience) {
+      case StaffAudience.Council:
+        return this.recipients.councilOf(manager, tenantId);
+      case StaffAudience.Administration:
+        return this.recipients.administratorsOf(manager, tenantId);
+      case StaffAudience.CouncilAndAdministration:
+        return this.recipients.staffOf(manager, tenantId);
+    }
   }
 }

@@ -17,7 +17,8 @@ import { wasAlreadyNotified } from './sanction-case-notices';
 /**
  * Registra el resultado de cada correo del expediente. La primera entrega a un
  * destinatario principal fija la fecha de notificación del acto y se anuncia
- * con `sanction-document.notified` para que el flujo avance.
+ * con `sanction-document.notified` para que el flujo avance; un fallo con un
+ * destinatario principal se anuncia con `sanction-document.delivery-failed`.
  */
 @Injectable()
 export class SanctionNoticeDeliveryListener {
@@ -72,11 +73,23 @@ export class SanctionNoticeDeliveryListener {
     notificationId,
     reason,
   }: AppEventPayload<'sanction-notice.delivery-failed'>): Promise<void> {
-    await this.dataSource
-      .getRepository(SanctionNotification)
-      .update(
-        { id: notificationId },
-        { status: SanctionDeliveryStatus.Failed, failureReason: reason },
-      );
+    const repository = this.dataSource.getRepository(SanctionNotification);
+    await repository.update(
+      { id: notificationId },
+      { status: SanctionDeliveryStatus.Failed, failureReason: reason },
+    );
+    const notification = await repository.findOneBy({ id: notificationId });
+    if (
+      !notification?.documentId ||
+      !PRINCIPAL_RECIPIENTS.includes(notification.recipientRole)
+    ) {
+      return;
+    }
+    await this.eventBus.emitAndWait('sanction-document.delivery-failed', {
+      tenantId: notification.tenantId,
+      processId: notification.sanctionProcessId,
+      documentId: notification.documentId,
+      recipientName: notification.recipientName,
+    });
   }
 }

@@ -19,14 +19,17 @@ import { PscCasesService } from './psc-cases.service';
 import { PscClassificationListener } from './psc-classification.listener';
 import { PscClassificationService } from './psc-classification.service';
 import { PscOpeningRequirements } from './psc-opening-requirements';
+import { PscCaseValues } from './psc-case-values';
 import { PscStaffNotices } from './psc-staff-notices';
+import { PscSummonsDeliveryListener } from './psc-summons-delivery.listener';
+import { PscSummonsService } from './psc-summons.service';
 import { PscFineCaseSource } from './sources/psc-fine-case.source';
 
 /**
  * Flujo PSC (Proceso Sancionatorio de Convivencia): registro del hecho,
- * clasificación por el Consejo y sus piezas en el motor común del expediente
- * y el tasador. Los pasos siguientes (citación, conciliación) se suman sobre
- * este módulo.
+ * clasificación por el Consejo, fijación del valor y citación, y sus piezas en
+ * el motor común del expediente y el tasador. Los pasos siguientes
+ * (descargos, firmeza, conciliación) se suman sobre este módulo.
  */
 @Module({
   imports: [
@@ -47,6 +50,9 @@ import { PscFineCaseSource } from './sources/psc-fine-case.source';
     PscStaffNotices,
     PscClassificationService,
     PscClassificationListener,
+    PscCaseValues,
+    PscSummonsService,
+    PscSummonsDeliveryListener,
   ],
 })
 export class PscFlowModule implements OnModuleInit {
@@ -54,6 +60,7 @@ export class PscFlowModule implements OnModuleInit {
     private readonly fineCases: FineCaseRegistry,
     private readonly fineSource: PscFineCaseSource,
     private readonly flows: SanctionFlowRegistry,
+    private readonly caseValues: PscCaseValues,
   ) {}
 
   onModuleInit(): void {
@@ -62,6 +69,7 @@ export class PscFlowModule implements OnModuleInit {
       processType: SanctionProcessType.Coexistence,
       templates: PSC_TEMPLATES,
       emails: PSC_NOTICE_EMAILS,
+      caseValues: (manager, context) => this.caseValues.of(manager, context),
     });
   }
 }

@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -13,22 +14,30 @@ import { Tenant } from '../../tenants/entities/tenant.entity';
 import { User } from '../../users/entities/user.entity';
 import { FineSchedule } from './fine-schedule.entity';
 import { TenantScopedEntity } from '../../../shared/tenancy/tenant-scoped.entity';
-import type { FineBreakdown } from '../rules/fine-calculator';
-import type { FineRule } from '../rules/fine-rule';
+import type { FixedFineBreakdown } from '../rules/fine-calculator';
+import {
+  type FineRule,
+  FineSanctionKind,
+  type NonPecuniaryMeasure,
+} from '../rules/fine-rule';
 
 export const FINE_ASSESSMENT_PROCESS_UNIQUE = 'UQ_fine_assessments_process';
 
 const pesosTransformer: ValueTransformer = {
-  to: (value: number) => value,
+  to: (value: number | null) => value,
   from: (value: string | null) => (value === null ? null : Number(value)),
 };
 
 /**
- * Valor de la multa fijado en un proceso, con su desglose y una copia de la
- * regla aplicada. Uno por proceso e inmutable: un cambio posterior de la
- * tabla, la cuota o el historial no lo altera.
+ * Sanción fijada en un proceso (multa en pesos o medida no pecuniaria), con
+ * su desglose y una copia de la regla aplicada. Una por proceso e inmutable:
+ * un cambio posterior de la tabla, la cuota o el historial no la altera.
  */
 @Entity('fine_assessments')
+@Check(
+  'CHK_fine_assessments_kind',
+  `("sanction_kind" = 'PECUNIARY' AND "amount" IS NOT NULL AND "equivalence" IS NOT NULL AND "measure" IS NULL) OR ("sanction_kind" = 'NON_PECUNIARY' AND "amount" IS NULL AND "equivalence" IS NULL AND "measure" IS NOT NULL)`,
+)
 @Index(FINE_ASSESSMENT_PROCESS_UNIQUE, ['tenantId', 'sanctionProcessId'], {
   unique: true,
 })
@@ -47,18 +56,34 @@ export class FineAssessment extends TenantScopedEntity {
   rule: FineRule;
 
   @Column({ type: 'jsonb' })
-  breakdown: FineBreakdown;
+  breakdown: FixedFineBreakdown;
 
+  @Column({
+    name: 'sanction_kind',
+    type: 'enum',
+    enum: FineSanctionKind,
+    enumName: 'fine_assessment_kind',
+    default: FineSanctionKind.Pecuniary,
+  })
+  sanctionKind: FineSanctionKind;
+
+  /** Solo la multa: valor en pesos. */
   @Column({
     type: 'numeric',
     precision: 14,
     scale: 0,
+    nullable: true,
     transformer: pesosTransformer,
   })
-  amount: number;
+  amount: number | null;
 
-  @Column({ type: 'text' })
-  equivalence: string;
+  /** Solo la multa: «dos (2) cuotas de la expensa común». */
+  @Column({ type: 'text', nullable: true })
+  equivalence: string | null;
+
+  /** Solo la sanción no pecuniaria: la medida del escalón aplicado. */
+  @Column({ type: 'jsonb', nullable: true })
+  measure: NonPecuniaryMeasure | null;
 
   @Column({ type: 'text' })
   basis: string;

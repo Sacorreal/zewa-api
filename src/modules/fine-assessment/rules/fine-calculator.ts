@@ -104,6 +104,12 @@ export interface FineMeasureOutcome {
   basis: string;
 }
 
+/** Desglose de una medida fijada en el expediente (sin `kind`). */
+export type FineMeasureBreakdown = Omit<FineMeasureOutcome, 'kind'>;
+
+/** Desglose que se guarda al fijar la sanción: multa o medida. */
+export type FixedFineBreakdown = FineBreakdown | FineMeasureBreakdown;
+
 export type FineCalculation =
   | { kind: 'ASSESSED'; breakdown: FineBreakdown }
   | FineMeasureOutcome

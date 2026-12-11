@@ -14,17 +14,22 @@ import type { CaseUrls } from '../links/sanction-case-links';
 import { describeRespondentCapacity } from '../respondent-capacity';
 import type { CaseContext } from './case-context';
 
-/** Sanción fijada en el expediente (hoy, la multa tasada en pesos). */
-export const sanctionOutcomeOf = (
-  assessment: FineAssessment | null,
-): SanctionOutcome | null =>
-  assessment
+/** Sanción fijada en el expediente: la multa en pesos o la medida no pecuniaria. */
+export function sanctionOutcomeOf(
+  assessment: Pick<FineAssessment, 'amount' | 'equivalence' | 'measure'> | null,
+): SanctionOutcome | null {
+  if (!assessment) return null;
+  if (assessment.measure) {
+    return { kind: 'NON_PECUNIARY', measure: assessment.measure };
+  }
+  return assessment.amount !== null && assessment.equivalence !== null
     ? {
         kind: 'PECUNIARY',
         amount: assessment.amount,
         equivalence: assessment.equivalence,
       }
     : null;
+}
 
 /** [NOMBRE RESPONSABLE] y [CALIDAD RESPONSABLE] fijados en el expediente. */
 export function respondentValues({
@@ -55,7 +60,8 @@ export function caseTemplateValues(
     ...respondentValues({ caseFile }),
     reason: caseFile.reason,
     assemblyDate: longDateOrNull(caseFile.assemblyDate),
-    sanctionAmount: assessment ? formatPesos(assessment.amount) : null,
+    sanctionAmount:
+      assessment?.amount != null ? formatPesos(assessment.amount) : null,
     sanctionEquivalence: assessment?.equivalence ?? null,
     sanctionBasis: assessment?.basis ?? null,
     conduct: assessment?.conduct ?? null,

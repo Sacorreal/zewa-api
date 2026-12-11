@@ -126,6 +126,17 @@ export interface AppEventMap {
     notifiedOn: string;
   };
 
+  /**
+   * No se pudo entregar un acto a un destinatario principal (responsable o
+   * apoderado). El flujo de su tipo decide a quién avisar.
+   */
+  'sanction-document.delivery-failed': {
+    tenantId: string;
+    processId: string;
+    documentId: string;
+    recipientName: string;
+  };
+
   // 🤖 AGENTES DE IA
 
   /** Análisis de descargos reservado (`RUNNING`); el agente corre fuera de la petición HTTP. */

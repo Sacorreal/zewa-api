@@ -71,11 +71,25 @@ export class InMemoryEmailProvider extends EmailProvider {
   readonly sent: EmailMessage[] = [];
   private failuresPending = 0;
 
+  private readonly failingAddresses = new Set<string>();
+
   failNext(times = 1): void {
     this.failuresPending = times;
   }
 
+  /** Hace fallar solo el próximo correo a `address`: los envíos por `emit` no tienen orden fijo. */
+  failNextTo(address: string): void {
+    this.failingAddresses.add(address);
+  }
+
   send(message: EmailMessage): Promise<EmailDeliveryResult> {
+    const failingAddress = message.to.find((to) =>
+      this.failingAddresses.has(to),
+    );
+    if (failingAddress) {
+      this.failingAddresses.delete(failingAddress);
+      return Promise.reject(new Error('Buzón del destinatario no disponible'));
+    }
     if (this.failuresPending > 0) {
       this.failuresPending -= 1;
       return Promise.reject(new Error('Proveedor de correo no disponible'));

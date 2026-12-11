@@ -181,3 +181,72 @@ describe('correos de los actos PSC', () => {
     expect(email.title).toBe('Citación a descargos');
   });
 });
+
+describe('EMAIL-DESCARGOS PSC', () => {
+  const summons = {
+    kind: SanctionDocumentKind.Summons,
+    title: 'Citación a descargos — proceso sancionatorio de convivencia',
+    issuedOn: '2027-01-10',
+  };
+  const summonsValues = {
+    ...values,
+    occurredOn: '18 de noviembre de 2026',
+    occurredPlace: 'Balcón del apartamento',
+    defenseDeadline: '22 de enero de 2027',
+    defenseFormUrl: 'https://app.test/expedientes/token/descargos',
+  };
+
+  it('notifica la citación con los hechos, la conducta, el plazo y el botón', () => {
+    const email = PSC_NOTICE_EMAILS.formalNotice(context, {
+      recipientName: 'Luis Mora',
+      document: summons,
+      values: summonsValues,
+    });
+    expect(email.subject).toBe(
+      'NOTIFICACIÓN – Citación a descargos – Proceso sancionatorio de convivencia – Torre 3 - Apartamento 101 – Expediente CRL-PSC-3101-2026-1',
+    );
+    expect(email.blocks).toContainEqual(
+      expect.objectContaining({
+        label: 'Hechos',
+        value: 'ocurridos el 18 de noviembre de 2026 en Balcón del apartamento',
+      }),
+    );
+    expect(email.blocks).toContainEqual(
+      expect.objectContaining({
+        label: 'Plazo para presentar descargos',
+        value: 'hasta el 22 de enero de 2027',
+      }),
+    );
+    expect(email.blocks).toContainEqual(
+      expect.objectContaining({
+        kind: 'button',
+        url: summonsValues.defenseFormUrl,
+      }),
+    );
+    expect(texts(email.blocks).join('\n')).toContain('Ley 527 de 1999');
+  });
+
+  it('no se genera si falta el plazo de descargos', () => {
+    expect(() =>
+      PSC_NOTICE_EMAILS.formalNotice(context, {
+        recipientName: 'Luis Mora',
+        document: summons,
+        values: { ...summonsValues, defenseDeadline: null },
+      }),
+    ).toThrow(MissingTemplateVariablesError);
+  });
+
+  it('el recordatorio usa su fila de la tabla de usos, con el botón', () => {
+    const email = PSC_NOTICE_EMAILS.defenseReminder!(context, {
+      recipientName: 'Luis Mora',
+      values: summonsValues,
+    });
+    expect(email.subject).toContain(
+      'NOTIFICACIÓN – Recordatorio del plazo para presentar descargos',
+    );
+    expect(texts(email.blocks).join('\n')).toContain(
+      'vence el 22 de enero de 2027',
+    );
+    expect(hasButton(email.blocks)).toBe(true);
+  });
+});

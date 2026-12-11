@@ -1,3 +1,4 @@
+import type { SanctionOutcome } from '../../sanction-documents/sanction-class-values';
 import type {
   SanctionProcessStatus,
   SanctionProcessType,
@@ -22,7 +23,8 @@ export interface PublicCaseView {
   ownerNames: string;
   reason: string;
   status: SanctionProcessStatus;
-  sanction: { amount: number; equivalence: string } | null;
+  /** Sanción fijada: la multa o la medida no pecuniaria. */
+  sanction: SanctionOutcome | null;
   dates: {
     summonsNotifiedOn: string | null;
     defenseDeadline: string | null;
@@ -41,6 +43,8 @@ export interface PublicCaseView {
     issuedOn: string;
     url: string;
   }[];
+  /** Pruebas de la administración (FLUJO PSC: el derecho de contradicción exige conocerlas). */
+  evidence: { label: string; fileName: string; url: string }[];
   defenseForm: PublicFormView;
   appealForm: PublicFormView;
 }

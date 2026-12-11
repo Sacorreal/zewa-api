@@ -113,6 +113,18 @@ export interface CaseNoticeEmails {
     context: CaseEmailContext,
     input: NoticeEmailInput,
   ): EmailContent | null;
+  /** Recordatorio de descargos; sin él, el motor envía el aviso genérico. */
+  defenseReminder?: (
+    context: CaseEmailContext,
+    input: ReminderEmailInput,
+  ) => EmailContent;
+}
+
+/** Aviso sin acto a un responsable (p. ej. el recordatorio de descargos). */
+export interface ReminderEmailInput {
+  recipientName: string;
+  /** Variables del expediente (incluye [FECHA LIMITE DESCARGOS] y el enlace). */
+  values: TemplateValues;
 }
 
 /** Correos del flujo IPA: notificación formal al propietario o al apoderado. */
