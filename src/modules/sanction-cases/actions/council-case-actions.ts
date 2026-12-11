@@ -374,7 +374,7 @@ export class CouncilCaseActions {
           appealOutcome:
             context.caseFile.appealOutcome ?? APPEAL_OUTCOMES.noAppeal,
         });
-        await this.timer.advance(work, context, todayInColombia());
+        await this.timer.settleFirmness(work, context, todayInColombia());
         return resultOf(context);
       },
     );
@@ -416,7 +416,7 @@ export class CouncilCaseActions {
             appealOutcome: APPEAL_OUTCOMES.rulingConfirms,
           });
           // La fecha de cargue ya pasó: la orden sale desde el registro del fallo.
-          await this.timer.advance(work, context, todayInColombia());
+          await this.timer.settleFirmness(work, context, todayInColombia());
           return resultOf(context);
         }
 

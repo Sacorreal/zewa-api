@@ -89,3 +89,30 @@ export function sanctionClassValues(
     enforcementNotice: MEASURE_WORDING[execution].notice,
   };
 }
+
+/** Fechas del expediente con las que se redacta el cumplimiento de la medida. */
+export interface MeasureFulfillmentDates {
+  measureStartsOn: string | null;
+  measureEndsOn: string | null;
+  judicialDeadline: string | null;
+}
+
+/**
+ * [CUMPLIMIENTO MEDIDA] (FLUJO PSC, apartado 4): la medida con duración se
+ * cumplió entre sus fechas; la de ejecución inmediata, con la firmeza de la
+ * resolución. `null` si no es una medida o faltan sus fechas.
+ */
+export function measureFulfillmentOf(
+  outcome: SanctionOutcome | null,
+  dates: MeasureFulfillmentDates,
+): string | null {
+  if (outcome?.kind !== 'NON_PECUNIARY') return null;
+  if (outcome.measure.execution === MeasureExecution.Immediate) {
+    return dates.judicialDeadline
+      ? `se cumplió con la notificación de la resolución, que quedó en firme al vencer, el ${formatLongDate(dates.judicialDeadline)}, el término de impugnación judicial`
+      : null;
+  }
+  return dates.measureStartsOn && dates.measureEndsOn
+    ? `se aplicó desde el ${formatLongDate(dates.measureStartsOn)} hasta el ${formatLongDate(dates.measureEndsOn)}`
+    : null;
+}

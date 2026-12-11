@@ -530,4 +530,121 @@ export const PSC_TEMPLATES: SanctionTemplateSet = {
       ...signature('CONSEJO DE ADMINISTRACIÓN', values.tenantName),
     ],
   }),
+
+  /** ORDEN DE CARGUE CONTABLE PSC: la multa se carga a la unidad, identificando al sancionado. */
+  [SanctionDocumentKind.AccountingOrder]: defineTemplate({
+    kind: SanctionDocumentKind.AccountingOrder,
+    title: 'Orden de cargue contable — convivencia',
+    variables: [
+      'tenantName',
+      'issuedOn',
+      'processCode',
+      'resolutionNumber',
+      'unitLocation',
+      'respondentNames',
+      'respondentCapacity',
+      'ownerNames',
+      'conduct',
+      'sanctionAmount',
+      'sanctionAmountInWords',
+      'sanctionEquivalence',
+      'accountingChargeOn',
+      'appealOutcome',
+    ],
+    blocks: (values) => [
+      text(values.tenantName, true),
+      fields(
+        ['FECHA DE SOLICITUD', values.issuedOn],
+        ['EXPEDIENTE JURÍDICO No', values.processCode],
+        ['RESOLUCIÓN DE SANCIÓN No', values.resolutionNumber],
+      ),
+      heading('1. IDENTIFICACIÓN DEL INMUEBLE'),
+      fields(
+        ['UNIDAD PRIVADA', values.unitLocation],
+        [
+          'SANCIONADO',
+          `${values.respondentNames} (${values.respondentCapacity})`,
+        ],
+        ['PROPIETARIO', values.ownerNames],
+      ),
+      heading('2. DETALLES DE LA SANCIÓN PECUNIARIA'),
+      text(
+        'De conformidad con la Resolución de Sanción debidamente notificada y en firme, se autoriza el cargue de los siguientes valores en el estado de cuenta de la unidad, identificando al sancionado:',
+      ),
+      fields(
+        [
+          'CONCEPTO',
+          `Multa por ${values.conduct} — Proceso Sancionatorio de Convivencia`,
+        ],
+        ['VALOR EN PESOS', values.sanctionAmount],
+        ['VALOR EN LETRAS', values.sanctionAmountInWords],
+        ['EQUIVALENCIA', values.sanctionEquivalence],
+        ['FECHA DE APLICACIÓN', values.accountingChargeOn],
+      ),
+      heading('3. ESTADO DEL PROCESO'),
+      text('El Consejo de Administración certifica que:'),
+      {
+        type: 'list',
+        items: [
+          'Se agotó el término de descargos y la resolución fue notificada respetando el debido proceso.',
+          values.appealOutcome,
+        ],
+      },
+      heading('4. INSTRUCCIÓN AL ÁREA CONTABLE'),
+      text(
+        'Se solicita al Administrador y al Contador de la copropiedad proceder con el registro de esta obligación en la cuenta auxiliar de «Multas y Sanciones» del inmueble referido. Este valor afectará la expedición del certificado de Paz y Salvo hasta que sea cancelado en su totalidad.',
+      ),
+    ],
+  }),
+
+  /** AUTO DE CIERRE CUMPLIMIENTO MEDIDA: sanción no pecuniaria cumplida (paso 5.7). */
+  [SanctionDocumentKind.ClosureMeasureFulfilled]: defineTemplate({
+    kind: SanctionDocumentKind.ClosureMeasureFulfilled,
+    title: 'Auto de cierre por cumplimiento de la medida',
+    variables: [
+      'tenantName',
+      'processCode',
+      'issuedOn',
+      'unitLocation',
+      'respondentNames',
+      'respondentCapacity',
+      'resolutionNumber',
+      'resolutionIssuedOn',
+      'nonPecuniaryMeasure',
+      'measureFulfillment',
+    ],
+    blocks: (values) => [
+      text(values.tenantName, true),
+      fields(
+        ['EXPEDIENTE No', values.processCode],
+        ['FECHA DE CIERRE', values.issuedOn],
+        ['UNIDAD PRIVADA', values.unitLocation],
+        [
+          'SANCIONADO',
+          `${values.respondentNames} (${values.respondentCapacity})`,
+        ],
+      ),
+      heading('1. MOTIVO DEL CIERRE'),
+      text(
+        'El Consejo de Administración, en uso de sus facultades, ordena el cierre definitivo y archivo del presente expediente por la siguiente razón:',
+      ),
+      text(
+        `CUMPLIMIENTO DE LA MEDIDA: La sanción no pecuniaria impuesta mediante la Resolución No. ${values.resolutionNumber} de fecha ${values.resolutionIssuedOn}, consistente en ${values.nonPecuniaryMeasure}, ${values.measureFulfillment}.`,
+      ),
+      heading('2. CONSIDERACIONES FINALES'),
+      text(
+        'Que, una vez analizado el estado actual del proceso, se constata que se ha garantizado el Debido Proceso, que la medida se cumplió y que no existen actuaciones pendientes por surtir ante este Consejo de Administración o la Asamblea General.',
+      ),
+      heading('3. ÓRDENES ADMINISTRATIVAS'),
+      {
+        type: 'list',
+        items: [
+          'RESTABLECER el libre ejercicio de los derechos que hubieran sido restringidos por la medida, si los hubo.',
+          'ELIMINAR cualquier anotación preventiva en el sistema de administración relacionada con la medida.',
+          'CONSERVAR el expediente como antecedente en firme, conforme a la regla de reincidencia de la conducta.',
+        ],
+      },
+      ...COUNCIL_SIGNATURE(values.tenantName),
+    ],
+  }),
 };

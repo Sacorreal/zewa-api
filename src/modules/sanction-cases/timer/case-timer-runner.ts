@@ -9,6 +9,7 @@ import type { CaseWork } from '../case-unit-of-work';
 import { type CaseContext, updateCaseFile } from '../flow/case-context';
 import { SanctionCaseLifecycle } from '../sanction-case-lifecycle';
 import { SanctionMessageKind } from '../sanction-message-kind';
+import { enforcementOf, SanctionEnforcement } from '../sanction-enforcement';
 
 /**
  * Lo que hace el sistema cuando vence un plazo del expediente (y el
@@ -30,11 +31,50 @@ export class CaseTimerRunner {
     today: string,
   ): Promise<boolean> {
     let changed = await this.remindDefense(work, context, today);
-    while (isStageDue(context.process.status, context.caseFile, today)) {
+    while (
+      isStageDue(
+        context.process.status,
+        context.caseFile,
+        enforcementOf(context.assessment),
+        today,
+      )
+    ) {
       await this.expire(work, context);
       changed = true;
     }
     return changed;
+  }
+
+  /**
+   * El expediente acaba de quedar en firme (sin impugnación o con fallo que la
+   * confirma). La medida con duración espera que la administración registre
+   * sus fechas: se le avisa. Luego corre lo vencido (orden de cargue o cierre
+   * de la medida inmediata).
+   */
+  async settleFirmness(
+    work: CaseWork,
+    context: CaseContext,
+    today: string,
+  ): Promise<void> {
+    if (
+      enforcementOf(context.assessment) ===
+      SanctionEnforcement.MeasureWithDuration
+    ) {
+      await this.acts.notifyStaff(
+        work,
+        context,
+        await this.recipients.administratorsOf(work.manager, work.tenantId),
+        SanctionMessageKind.MeasurePending,
+        {
+          subject: `Registrar la aplicación de la medida – Expediente ${context.process.code} – ${context.caseFile.unitLocation}`,
+          title: 'Registrar la aplicación de la medida',
+          paragraphs: [
+            `La sanción quedó en firme. Registre las fechas de inicio y de fin de la medida ${context.assessment!.measure!.description} para comunicarlas al sancionado.`,
+          ],
+        },
+      );
+    }
+    await this.advance(work, context, today);
   }
 
   private async expire(work: CaseWork, context: CaseContext): Promise<void> {
@@ -109,17 +149,41 @@ export class CaseTimerRunner {
         );
         return;
       case S.Firm:
-        await this.lifecycle.transition(
-          manager,
-          process,
-          A.ChargeDateReached,
-          null,
-        );
-        await this.acts.orderCharge(work, context);
+        if (
+          enforcementOf(context.assessment) ===
+          SanctionEnforcement.AccountingCharge
+        ) {
+          await this.lifecycle.transition(
+            manager,
+            process,
+            A.ChargeDateReached,
+            null,
+          );
+          await this.acts.orderCharge(work, context);
+          return;
+        }
+        await this.fulfillMeasure(work, context);
+        return;
+      case S.MeasureInProgress:
+        await this.fulfillMeasure(work, context);
         return;
       default:
         throw new Error(`Estado sin vencimiento: ${process.status}`);
     }
+  }
+
+  /** Cierre por cumplimiento de la medida (inmediata en firme, o al terminar su duración). */
+  private async fulfillMeasure(
+    work: CaseWork,
+    context: CaseContext,
+  ): Promise<void> {
+    await this.lifecycle.transition(
+      work.manager,
+      context.process,
+      A.MeasureFulfilled,
+      null,
+    );
+    await this.acts.closeMeasureFulfilled(work, context);
   }
 
   /** Recordatorio al propietario antes de que venza el plazo de descargos (una vez). */

@@ -46,6 +46,10 @@ export enum SanctionProcessAction {
   CaseDiscarded = 'CASE_DISCARDED',
   /** PSC: un consejero fija el valor y envía la citación a descargos (paso 5.4). */
   SummonsIssued = 'SUMMONS_ISSUED',
+  /** PSC: la administración registra las fechas de una medida con duración (paso 5.7). */
+  MeasureApplicationRecorded = 'MEASURE_APPLICATION_RECORDED',
+  /** PSC: la medida se cumplió (inmediata al quedar en firme, o al terminar su duración). */
+  MeasureFulfilled = 'MEASURE_FULFILLED',
   /** Solo el SUPERADMIN en desarrollo: cualquier estado. */
   DevelopmentOverride = 'DEVELOPMENT_OVERRIDE',
 }
@@ -203,6 +207,16 @@ export const SANCTION_TRANSITIONS: Readonly<
     to: S.PendingNotification,
     actor: TransitionActor.Council,
   },
+  [A.MeasureApplicationRecorded]: {
+    from: [S.Firm],
+    to: S.MeasureInProgress,
+    actor: TransitionActor.Administrator,
+  },
+  [A.MeasureFulfilled]: {
+    from: [S.Firm, S.MeasureInProgress],
+    to: S.MeasureFulfilled,
+    actor: TransitionActor.System,
+  },
 };
 
 export type FlowAction = keyof typeof SANCTION_TRANSITIONS;
@@ -214,11 +228,13 @@ export const TERMINAL_STATUSES: readonly S[] = [
   S.ExpiredTerms,
   S.Closed,
   S.Voided,
+  S.MeasureFulfilled,
 ];
 
 /**
- * Sanción en firme: cuenta como antecedente para la reincidencia. No cuentan
- * las revocadas, vencidas, suspendidas ni las que siguen en trámite.
+ * Sanción en firme, pecuniaria o no (incluida la amonestación): cuenta como
+ * antecedente para la reincidencia. No cuentan las revocadas, anuladas,
+ * vencidas, suspendidas por impugnación judicial ni las que siguen en trámite.
  */
 export const FIRM_STATUSES: readonly S[] = [
   S.Firm,
@@ -226,6 +242,8 @@ export const FIRM_STATUSES: readonly S[] = [
   S.Charged,
   S.PendingPayment,
   S.Paid,
+  S.MeasureInProgress,
+  S.MeasureFulfilled,
 ];
 
 export const canApply = (action: FlowAction, status: S): boolean =>

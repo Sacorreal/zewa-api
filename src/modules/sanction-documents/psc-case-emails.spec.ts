@@ -292,3 +292,66 @@ describe('OFICIO-REMISION-SANCION PSC', () => {
     );
   });
 });
+
+describe('aplicación de la medida y su cierre (paso 5.7)', () => {
+  const measureValues = {
+    ...values,
+    nonPecuniaryMeasure: 'restricción del uso del salón comunal',
+    measureStartsOn: '1 de marzo de 2027',
+    measureEndsOn: '31 de marzo de 2027',
+  };
+  const measure = PSC_NOTICE_EMAILS.measureApplication!;
+
+  it('comunica las fechas de la medida sin adjunto y con el enlace de consulta', () => {
+    const email = measure.notice(context, {
+      recipientName: 'Luis Mora',
+      values: measureValues,
+    });
+    expect(email.subject).toBe(
+      'NOTIFICACIÓN – Aplicación de la medida – Torre 3 - Apartamento 101 – Expediente CRL-PSC-3101-2026-1',
+    );
+    const body = texts(email.blocks).join('\n');
+    expect(body).toContain(
+      'La medida restricción del uso del salón comunal se aplicará desde el 1 de marzo de 2027 hasta el 31 de marzo de 2027, conforme a la Resolución No. RES-2026-007.',
+    );
+    expect(body).not.toContain('Adjunto:');
+    expect(email.blocks).toContainEqual(
+      expect.objectContaining({ url: context.caseStatusUrl }),
+    );
+  });
+
+  it('la copia informativa nombra la aplicación de la medida, sin fecha de emisión ni botones', () => {
+    const email = measure.informativeCopy!(context, {
+      recipientName: 'Ana Rojas',
+      values: measureValues,
+    });
+    expect(email.subject).toBe(
+      'COPIA INFORMATIVA – Aplicación de la medida – Torre 3 - Apartamento 101 – Expediente CRL-PSC-3101-2026-1',
+    );
+    expect(texts(email.blocks)).not.toContain('Fecha de emisión');
+    expect(hasButton(email.blocks)).toBe(false);
+  });
+
+  it('el auto de cierre por cumplimiento usa su fila y genera copia informativa', () => {
+    const document = {
+      kind: SanctionDocumentKind.ClosureMeasureFulfilled,
+      title: 'Auto de cierre por cumplimiento de la medida',
+      issuedOn: '2027-04-01',
+    };
+    const notice = PSC_NOTICE_EMAILS.formalNotice(context, {
+      recipientName: 'Luis Mora',
+      document,
+      values,
+    });
+    expect(notice.subject).toContain(
+      PSC_NOTICE_USES[PscNoticeUse.ClosureMeasureFulfilled].notifiedDocument,
+    );
+    expect(
+      PSC_NOTICE_EMAILS.informativeCopy!(context, {
+        recipientName: 'Ana Rojas',
+        document,
+        values,
+      }),
+    ).not.toBeNull();
+  });
+});

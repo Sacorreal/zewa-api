@@ -71,6 +71,7 @@ export const TEMPLATE_VARIABLES = {
   // Flujo PSC: decisión.
   defenseSummary: 'RESUMEN DESCARGOS',
   measureEndsOn: 'FECHA FIN MEDIDA',
+  measureFulfillment: 'CUMPLIMIENTO MEDIDA',
 } as const;
 
 export type TemplateVariable = keyof typeof TEMPLATE_VARIABLES;

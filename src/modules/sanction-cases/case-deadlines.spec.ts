@@ -8,6 +8,9 @@ import {
   resolutionDeadlines,
 } from './case-deadlines';
 import { formatResolutionNumber } from './resolution-number';
+import { SanctionEnforcement } from './sanction-enforcement';
+
+const CHARGE = SanctionEnforcement.AccountingCharge;
 
 const terms = {
   defenseTermDays: 15,
@@ -22,6 +25,7 @@ const noDates = {
   councilResponseDeadline: null,
   judicialDeadline: null,
   accountingChargeOn: null,
+  measureEndsOn: null,
 };
 
 describe('plazos del expediente', () => {
@@ -58,6 +62,7 @@ describe('plazos del expediente', () => {
     const timer = caseTimer(
       S.AwaitingDefense,
       { ...noDates, defenseDeadline: '2026-03-30' },
+      CHARGE,
       '2026-03-26',
     );
     expect(timer).toMatchObject({
@@ -65,16 +70,76 @@ describe('plazos del expediente', () => {
       businessDaysLeft: 2,
       nextStatus: S.AwaitingResolution,
     });
-    expect(caseTimer(S.JudicialSuspended, noDates, '2026-03-26')).toBeNull();
+    expect(
+      caseTimer(S.JudicialSuspended, noDates, CHARGE, '2026-03-26'),
+    ).toBeNull();
   });
 
   it('un plazo vence al terminar su día; el cargue ocurre el mismo día', () => {
     const dates = { ...noDates, defenseDeadline: '2026-03-30' };
-    expect(isStageDue(S.AwaitingDefense, dates, '2026-03-30')).toBe(false);
-    expect(isStageDue(S.AwaitingDefense, dates, '2026-03-31')).toBe(true);
+    expect(isStageDue(S.AwaitingDefense, dates, CHARGE, '2026-03-30')).toBe(
+      false,
+    );
+    expect(isStageDue(S.AwaitingDefense, dates, CHARGE, '2026-03-31')).toBe(
+      true,
+    );
     const firm = { ...noDates, accountingChargeOn: '2026-06-10' };
-    expect(isStageDue(S.Firm, firm, '2026-06-10')).toBe(true);
-    expect(isStageDue(S.Firm, firm, '2026-06-09')).toBe(false);
+    expect(isStageDue(S.Firm, firm, CHARGE, '2026-06-10')).toBe(true);
+    expect(isStageDue(S.Firm, firm, CHARGE, '2026-06-09')).toBe(false);
+  });
+
+  it('en firme, la medida inmediata se cierra de una vez y la medida con duración espera sus fechas', () => {
+    const firm = {
+      ...noDates,
+      judicialDeadline: '2026-06-09',
+      accountingChargeOn: '2026-06-10',
+    };
+    expect(
+      isStageDue(
+        S.Firm,
+        firm,
+        SanctionEnforcement.MeasureImmediate,
+        '2026-06-12',
+      ),
+    ).toBe(true);
+    expect(
+      caseTimer(
+        S.Firm,
+        firm,
+        SanctionEnforcement.MeasureImmediate,
+        '2026-06-12',
+      ),
+    ).toMatchObject({ nextStatus: S.MeasureFulfilled });
+    expect(
+      isStageDue(
+        S.Firm,
+        firm,
+        SanctionEnforcement.MeasureWithDuration,
+        '2026-12-31',
+      ),
+    ).toBe(false);
+    expect(
+      caseTimer(
+        S.Firm,
+        firm,
+        SanctionEnforcement.MeasureWithDuration,
+        '2026-06-12',
+      ),
+    ).toBeNull();
+  });
+
+  it('la medida con duración se cierra al día siguiente de su fecha de fin', () => {
+    const dates = { ...noDates, measureEndsOn: '2026-07-15' };
+    const kind = SanctionEnforcement.MeasureWithDuration;
+    expect(isStageDue(S.MeasureInProgress, dates, kind, '2026-07-15')).toBe(
+      false,
+    );
+    expect(isStageDue(S.MeasureInProgress, dates, kind, '2026-07-16')).toBe(
+      true,
+    );
+    expect(
+      caseTimer(S.MeasureInProgress, dates, kind, '2026-07-14'),
+    ).toMatchObject({ deadline: '2026-07-15', nextStatus: S.MeasureFulfilled });
   });
 
   it('numera las resoluciones por año', () => {

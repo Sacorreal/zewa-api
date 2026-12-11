@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -13,7 +14,14 @@ import { Assembly } from '../../assemblies/entities/assembly.entity';
 import { SanctionProcess } from '../../sanction-processes/entities/sanction-process.entity';
 import type { CaseTerms } from '../../sanction-settings/sanction-schedule';
 import { Tenant } from '../../tenants/entities/tenant.entity';
+import { User } from '../../users/entities/user.entity';
 import { RespondentCapacity } from '../respondent-capacity';
+
+export const SANCTION_CASE_FILE_MEASURE_CHECK =
+  'CHK_sanction_case_files_measure_dates';
+
+/** Ambas fechas de la medida o ninguna, y la de fin no anterior a la de inicio. */
+const MEASURE_DATES_CONDITION = `("measure_starts_on" IS NULL AND "measure_ends_on" IS NULL AND "measure_recorded_by" IS NULL) OR ("measure_starts_on" IS NOT NULL AND "measure_ends_on" IS NOT NULL AND "measure_recorded_by" IS NOT NULL AND "measure_ends_on" >= "measure_starts_on")`;
 
 /** Persona del censo (propietario o responsable) tal como quedó fijada en el expediente. */
 export interface CaseOwner {
@@ -36,6 +44,7 @@ export const CASE_FILE_LIMITS = {
  * Un cambio posterior en la configuración, el censo o la cuota no lo altera.
  */
 @Entity('sanction_case_files')
+@Check(SANCTION_CASE_FILE_MEASURE_CHECK, MEASURE_DATES_CONDITION)
 export class SanctionCaseFile extends TenantScopedEntity {
   @PrimaryColumn({ name: 'sanction_process_id', type: 'uuid' })
   sanctionProcessId: string;
@@ -162,6 +171,25 @@ export class SanctionCaseFile extends TenantScopedEntity {
     nullable: true,
   })
   accountingVoucher: string | null;
+
+  /** [FECHA INICIO MEDIDA]: medida no pecuniaria con duración (paso 5.7). Inmutable una vez fijada. */
+  @Column({ name: 'measure_starts_on', type: 'date', nullable: true })
+  measureStartsOn: string | null;
+
+  /** [FECHA FIN MEDIDA]: el temporizador cierra el expediente al día siguiente. */
+  @Column({ name: 'measure_ends_on', type: 'date', nullable: true })
+  measureEndsOn: string | null;
+
+  /** Quién registró la aplicación de la medida. */
+  @Column({ name: 'measure_recorded_by', type: 'uuid', nullable: true })
+  measureRecordedById: string | null;
+
+  @ManyToOne(() => User, { onDelete: 'RESTRICT' })
+  @JoinColumn({
+    name: 'measure_recorded_by',
+    foreignKeyConstraintName: 'FK_sanction_case_files_measure_recorder',
+  })
+  measureRecordedBy?: User;
 
   /** Recordatorio de descargos ya enviado (se envía una sola vez). */
   @Column({

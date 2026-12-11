@@ -237,6 +237,8 @@ const USE_BY_DOCUMENT: Partial<Record<SanctionDocumentKind, PscNoticeUse>> = {
   [SanctionDocumentKind.AppealGranted]: PscNoticeUse.AppealGranted,
   [SanctionDocumentKind.ClosureExpiredTerms]: PscNoticeUse.ClosureExpiredTerms,
   [SanctionDocumentKind.ClosurePaid]: PscNoticeUse.ClosurePaid,
+  [SanctionDocumentKind.ClosureMeasureFulfilled]:
+    PscNoticeUse.ClosureMeasureFulfilled,
 };
 
 export const pscNoticeUseOf = (
@@ -531,22 +533,41 @@ export function pscInformativeCopyEmail(
   context: CaseEmailContext,
   input: NoticeEmailInput,
 ): EmailContent {
-  const notifiedDocument = pscNotifiedDocument(input);
+  return informativeCopyEmail(context, {
+    recipientName: input.recipientName,
+    notifiedDocument: pscNotifiedDocument(input),
+    issuedOn: formatLongDate(input.document.issuedOn),
+    values: input.values,
+  });
+}
+
+interface InformativeCopyParts {
+  recipientName: string;
+  notifiedDocument: string;
+  /** [FECHA DOCUMENTO]; `null` en un aviso sin acto. */
+  issuedOn: string | null;
+  values: TemplateValues;
+}
+
+function informativeCopyEmail(
+  context: CaseEmailContext,
+  { recipientName, notifiedDocument, issuedOn, values }: InformativeCopyParts,
+): EmailContent {
   const v = resolveTemplateVariables(
     ['respondentNames', 'respondentCapacity', 'conduct'],
-    input.values,
+    values,
   );
   return {
     subject: `COPIA INFORMATIVA – ${notifiedDocument} – ${context.unitLocation} – Expediente ${context.processCode}`,
     title: notifiedDocument,
     blocks: [
-      paragraph(`Estimado(a) ${input.recipientName}:`),
+      paragraph(`Estimado(a) ${recipientName}:`),
       paragraph(
         `La Administración del ${context.tenantName} le informa, como propietario de la unidad privada ${context.unitLocation}, que en el proceso sancionatorio de convivencia que se adelanta con ${v.respondentNames} (${v.respondentCapacity}), residente actual de la unidad, se notificó el siguiente documento:`,
       ),
       field('Documento', notifiedDocument),
       field('Expediente', context.processCode),
-      field('Fecha de emisión', formatLongDate(input.document.issuedOn)),
+      ...(issuedOn ? [field('Fecha de emisión', issuedOn)] : []),
       field('Conducta', v.conduct),
       paragraph(
         'Esta es una copia informativa: la sanción por convivencia recae sobre quien reside en la unidad, y las actuaciones del proceso (descargos y recursos) le corresponden a esa persona. Usted no necesita realizar ninguna acción.',
@@ -575,5 +596,21 @@ export const PSC_NOTICE_EMAILS: CaseNoticeEmails = {
     const use = pscNoticeUseOf(input.document.kind);
     if (use && !PSC_NOTICE_USES[use].informativeCopy) return null;
     return pscInformativeCopyEmail(context, input);
+  },
+  measureApplication: {
+    notice: (context, { recipientName, values }) =>
+      pscNotificationEmail(context, {
+        recipientName,
+        use: PscNoticeUse.MeasureApplication,
+        values,
+      }),
+    informativeCopy: (context, { recipientName, values }) =>
+      informativeCopyEmail(context, {
+        recipientName,
+        notifiedDocument:
+          PSC_NOTICE_USES[PscNoticeUse.MeasureApplication].notifiedDocument,
+        issuedOn: null,
+        values,
+      }),
   },
 };

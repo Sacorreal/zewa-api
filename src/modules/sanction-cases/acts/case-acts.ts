@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { todayInColombia } from '../../../utils/colombia-date';
 import type { EmailContent } from '../../../shared/notifications/email/templates/email-layout';
 import {
@@ -174,6 +174,27 @@ export class CaseActs {
       principalContent: (recipient: CaseRecipient) => EmailContent;
     },
   ): Promise<void> {
+    await this.sendToAudience(work, context, {
+      ...act,
+      copyContent: this.informativeCopyOf(context, act),
+    });
+  }
+
+  /**
+   * Envío común a los responsables (y apoderados) y, si hay cuerpo de copia,
+   * a los propietarios no responsables. Sin documento es un aviso sin acto.
+   */
+  private async sendToAudience(
+    work: CaseWork,
+    context: CaseContext,
+    act: {
+      message: SanctionMessageKind;
+      document: SanctionDocument | null;
+      attachments: readonly AttachedFile[];
+      principalContent: (recipient: CaseRecipient) => EmailContent;
+      copyContent: ((recipient: CaseRecipient) => EmailContent) | null;
+    },
+  ): Promise<void> {
     const audience = await this.audienceOf(work, context);
     const send = (
       recipients: readonly CaseRecipient[],
@@ -189,9 +210,8 @@ export class CaseActs {
       });
 
     await send(audience.principals, act.principalContent);
-    const copy = this.informativeCopyOf(context, act);
-    if (audience.informed.length && copy) {
-      await send(audience.informed, copy);
+    if (audience.informed.length && act.copyContent) {
+      await send(audience.informed, act.copyContent);
     }
   }
 
@@ -516,6 +536,78 @@ export class CaseActs {
       },
       closure,
     );
+  }
+
+  /**
+   * Paso 5.7, medida con duración: comunica sus fechas a los responsables (y
+   * apoderados), sin adjunto, y la copia informativa a los propietarios no
+   * responsables. 409 si el flujo no admite medidas con duración.
+   */
+  async notifyMeasureApplication(
+    work: CaseWork,
+    context: CaseContext,
+  ): Promise<void> {
+    const { measureApplication } = this.flows.policyOf(
+      context.process.type,
+    ).emails;
+    if (!measureApplication) {
+      throw new ConflictException(
+        'Este tipo de proceso no admite medidas con duración.',
+      );
+    }
+    const emailContext = this.emailContextOf(context);
+    const values = await this.valuesOf(work, context);
+    const copy = measureApplication.informativeCopy;
+    await this.sendToAudience(work, context, {
+      message: SanctionMessageKind.MeasureApplication,
+      document: null,
+      attachments: [],
+      principalContent: (recipient) =>
+        measureApplication.notice(emailContext, {
+          recipientName: recipient.name,
+          values,
+        }),
+      copyContent: copy
+        ? (recipient) =>
+            copy(emailContext, { recipientName: recipient.name, values })
+        : null,
+    });
+  }
+
+  /**
+   * Paso 5.7: auto de cierre por cumplimiento de la medida no pecuniaria, a
+   * los responsables (con copia informativa), la administración y el Consejo.
+   */
+  async closeMeasureFulfilled(
+    work: CaseWork,
+    context: CaseContext,
+  ): Promise<SanctionDocument> {
+    const closure = await this.issue(
+      work,
+      context,
+      SanctionDocumentKind.ClosureMeasureFulfilled,
+    );
+    await this.notifyDocument(
+      work,
+      context,
+      closure,
+      SanctionMessageKind.Closure,
+    );
+    await this.notifyStaff(
+      work,
+      context,
+      await this.recipients.staffOf(work.manager, work.tenantId),
+      SanctionMessageKind.Closure,
+      {
+        subject: `Expediente ${context.process.code}: cierre por cumplimiento de la medida`,
+        title: 'Cierre por cumplimiento de la medida',
+        paragraphs: [
+          'La sanción no pecuniaria se cumplió y el expediente quedó cerrado. Se conserva como antecedente en firme para la reincidencia.',
+        ],
+      },
+      closure,
+    );
+    return closure;
   }
 
   /** Orden de cargue contable a la administración y aviso al contador. */

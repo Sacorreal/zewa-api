@@ -18,6 +18,7 @@ import type {
 } from '../entities/sanction-notification.entity';
 import type { PhysicalNoticeMethod } from '../entities/sanction-physical-notice.entity';
 import type { RespondentCapacity } from '../respondent-capacity';
+import type { SanctionEnforcement } from '../sanction-enforcement';
 import type {
   SanctionSubmissionChannel,
   SanctionSubmissionKind,
@@ -103,7 +104,12 @@ export interface CaseDetailView extends CaseTrailView {
     councilResponseDeadline: string | null;
     appealOutcome: string | null;
     accountingVoucher: string | null;
+    measureStartsOn: string | null;
+    measureEndsOn: string | null;
+    measureRecordedByName: string | null;
   };
+  /** Cómo se ejecuta la sanción en firme: cargue contable o medida (con duración o inmediata). */
+  enforcement: SanctionEnforcement;
   /** Sanción fijada: multa (`amount`, `equivalence`) o medida no pecuniaria (`measure`). */
   assessment: Pick<
     FineAssessment,

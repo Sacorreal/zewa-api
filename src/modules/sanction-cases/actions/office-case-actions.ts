@@ -15,6 +15,7 @@ import { CaseRecipients } from '../case-recipients';
 import { CaseUnitOfWork } from '../case-unit-of-work';
 import type {
   MarkPaidDto,
+  MeasureApplicationDto,
   PhysicalNoticeDto,
   PhysicalSubmissionDto,
   ReserveAttachmentDto,
@@ -36,6 +37,11 @@ import { SanctionMessageKind } from '../sanction-message-kind';
 import { CaseSubmissions, SUBMISSION_STAGES } from '../case-submissions';
 import { SanctionSubmissionKind } from '../entities/sanction-submission.entity';
 import { type CaseActionResult, resultOf } from './case-action-rules';
+import {
+  describeMeasurePeriod,
+  measurePeriodError,
+} from '../measure-application';
+import { enforcementOf, SanctionEnforcement } from '../sanction-enforcement';
 
 /** Estados en que el Consejo puede adjuntar soportes de su decisión. */
 const COUNCIL_SUPPORT_STATUSES: readonly S[] = [
@@ -138,6 +144,52 @@ export class OfficeCaseActions {
           A.AccountingCharged,
           actor,
         );
+        return resultOf(context);
+      },
+    );
+  }
+
+  /**
+   * Paso 5.7: la administración registra las fechas de una medida con
+   * duración en firme; se comunican al sancionado y el expediente queda en
+   * MEDIDA EN APLICACIÓN hasta que el temporizador lo cierre.
+   */
+  recordMeasureApplication(
+    tenantId: string,
+    processId: string,
+    period: MeasureApplicationDto,
+    actor: AuditActor,
+  ): Promise<CaseActionResult> {
+    return this.unitOfWork.onCase(
+      tenantId,
+      processId,
+      async (work, context) => {
+        if (
+          enforcementOf(context.assessment) !==
+          SanctionEnforcement.MeasureWithDuration
+        ) {
+          throw new ConflictException(
+            'La sanción de este expediente no es una medida con duración.',
+          );
+        }
+        const error = measurePeriodError(period, {
+          judicialDeadline: context.caseFile.judicialDeadline,
+          today: todayInColombia(),
+        });
+        if (error) throw new BadRequestException(error);
+        await this.lifecycle.transition(
+          work.manager,
+          context.process,
+          A.MeasureApplicationRecorded,
+          actor,
+          describeMeasurePeriod(period),
+        );
+        await updateCaseFile(work.manager, context, {
+          measureStartsOn: period.startsOn,
+          measureEndsOn: period.endsOn,
+          measureRecordedById: actor.actorUserId,
+        });
+        await this.acts.notifyMeasureApplication(work, context);
         return resultOf(context);
       },
     );

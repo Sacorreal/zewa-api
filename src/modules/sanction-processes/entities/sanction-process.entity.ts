@@ -51,12 +51,16 @@ export enum SanctionProcessStatus {
   /** Venció el plazo judicial: el Consejo informa si hubo impugnación. */
   JudicialInquiry = 'JUDICIAL_INQUIRY',
   JudicialSuspended = 'JUDICIAL_SUSPENDED',
-  /** Sanción en firme, a la espera de la fecha de cargue. */
+  /** Sanción en firme: espera la fecha de cargue o la ejecución de la medida. */
   Firm = 'FIRM',
   ChargeOrdered = 'CHARGE_ORDERED',
   Charged = 'CHARGED',
   PendingPayment = 'PENDING_PAYMENT',
   Paid = 'PAID',
+  /** PSC: medida no pecuniaria con duración en firme, hasta su fecha de fin. */
+  MeasureInProgress = 'MEASURE_IN_PROGRESS',
+  /** PSC: cierre por cumplimiento de la medida no pecuniaria (terminal). */
+  MeasureFulfilled = 'MEASURE_FULFILLED',
   Revoked = 'REVOKED',
   ExpiredTerms = 'EXPIRED_TERMS',
 }

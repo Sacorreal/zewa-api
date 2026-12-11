@@ -1,5 +1,8 @@
 import { MeasureExecution } from '../fine-assessment/rules/fine-rule';
-import { sanctionClassValues } from './sanction-class-values';
+import {
+  measureFulfillmentOf,
+  sanctionClassValues,
+} from './sanction-class-values';
 
 describe('sanctionClassValues', () => {
   const fine = {
@@ -71,5 +74,57 @@ describe('sanctionClassValues', () => {
 
   it('sin sanción fijada no resuelve nada', () => {
     expect(sanctionClassValues(null, null)).toEqual({});
+  });
+});
+
+describe('measureFulfillmentOf', () => {
+  const noDates = {
+    measureStartsOn: null,
+    measureEndsOn: null,
+    judicialDeadline: '2027-03-01',
+  };
+
+  it('la medida inmediata se cumple con la firmeza de la resolución', () => {
+    expect(
+      measureFulfillmentOf(
+        {
+          kind: 'NON_PECUNIARY',
+          measure: {
+            description: 'amonestación escrita',
+            execution: MeasureExecution.Immediate,
+          },
+        },
+        noDates,
+      ),
+    ).toBe(
+      'se cumplió con la notificación de la resolución, que quedó en firme al vencer, el 1 de marzo de 2027, el término de impugnación judicial',
+    );
+  });
+
+  it('la medida con duración se cumple entre sus fechas', () => {
+    const measure = {
+      kind: 'NON_PECUNIARY' as const,
+      measure: {
+        description: 'restricción del uso del salón comunal',
+        execution: MeasureExecution.WithDuration,
+      },
+    };
+    expect(measureFulfillmentOf(measure, noDates)).toBeNull();
+    expect(
+      measureFulfillmentOf(measure, {
+        ...noDates,
+        measureStartsOn: '2027-03-05',
+        measureEndsOn: '2027-04-04',
+      }),
+    ).toBe('se aplicó desde el 5 de marzo de 2027 hasta el 4 de abril de 2027');
+  });
+
+  it('una multa no tiene cumplimiento de medida', () => {
+    expect(
+      measureFulfillmentOf(
+        { kind: 'PECUNIARY', amount: 1, equivalence: 'x' },
+        noDates,
+      ),
+    ).toBeNull();
   });
 });

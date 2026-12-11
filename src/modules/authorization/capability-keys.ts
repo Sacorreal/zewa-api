@@ -28,6 +28,7 @@ export const Capability = {
   SanctionNoticesManage: 'sanctions.notices.manage',
   SanctionAccountingCharge: 'sanctions.accounting.charge',
   SanctionPaymentsManage: 'sanctions.payments.manage',
+  SanctionMeasuresManage: 'sanctions.measures.manage',
   DefenseAnalysisManage: 'defense-analysis.manage',
   FinesView: 'fines.view',
   FineScheduleManage: 'fines.schedule.manage',

@@ -15,6 +15,7 @@ interface PrecedentRow {
   type: SanctionProcessType;
   property_id: string;
   owners: CaseOwner[];
+  respondents: CaseOwner[];
   occurred_on: string;
   conduct_key: string | null;
 }
@@ -22,8 +23,8 @@ interface PrecedentRow {
 /**
  * Sanciones en firme del conjunto (IPA y PSC) anteriores a la fecha del
  * hecho. La regla de cada conducta decide cuáles cuentan (unidad, propietario
- * o responsable). Los responsables de un expediente son los fijados en su
- * citación (`owners` del expediente).
+ * o responsable). Propietarios y responsables son los fijados en el
+ * expediente al citar (en PSC, los arrendatarios si la unidad estaba arrendada).
  */
 export async function firmPrecedentsOf(
   manager: EntityManager,
@@ -32,7 +33,7 @@ export async function firmPrecedentsOf(
   occurredOn: string,
 ): Promise<FinePrecedent[]> {
   const rows: PrecedentRow[] = await manager.query(
-    `SELECT p.id, p.code, p.type, p.property_id, f.owners,
+    `SELECT p.id, p.code, p.type, p.property_id, f.owners, f.respondents,
             to_char(COALESCE(i.occurred_on, f.assembly_date), 'YYYY-MM-DD') AS occurred_on,
             c.conduct_key
        FROM sanction_processes p
@@ -46,19 +47,18 @@ export async function firmPrecedentsOf(
       ORDER BY occurred_on`,
     [tenantId, processId, FIRM_STATUSES, occurredOn],
   );
-  return rows.map((row) => {
-    const people = row.owners.map(({ membershipId }) => membershipId);
-    return {
-      processId: row.id,
-      code: row.code,
-      type: row.type,
-      conductKey: row.conduct_key,
-      occurredOn: row.occurred_on,
-      propertyId: row.property_id,
-      ownerIds: people,
-      respondentIds: people,
-    };
-  });
+  const idsOf = (people: CaseOwner[]) =>
+    people.map(({ membershipId }) => membershipId);
+  return rows.map((row) => ({
+    processId: row.id,
+    code: row.code,
+    type: row.type,
+    conductKey: row.conduct_key,
+    occurredOn: row.occurred_on,
+    propertyId: row.property_id,
+    ownerIds: idsOf(row.owners),
+    respondentIds: idsOf(row.respondents),
+  }));
 }
 
 /** Valores fijados de la cadena de expedientes vinculados como multa sucesiva. */

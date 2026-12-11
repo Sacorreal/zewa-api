@@ -44,6 +44,11 @@ export class ListSanctionProcessesQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsIn(Object.values(SanctionProcessStatus))
   status?: SanctionProcessStatus;
+
+  /** Historial de una unidad privada. */
+  @IsOptional()
+  @IsUUID('all', { message: 'La unidad no es válida.' })
+  propertyId?: string;
 }
 
 export class SanctionTypeParamDto {

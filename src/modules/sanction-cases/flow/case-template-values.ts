@@ -1,6 +1,7 @@
 import type { FineAssessment } from '../../fine-assessment/entities/fine-assessment.entity';
 import { formatPesos } from '../../fine-assessment/rules/fine-wording';
 import {
+  measureFulfillmentOf,
   type SanctionOutcome,
   sanctionClassValues,
 } from '../../sanction-documents/sanction-class-values';
@@ -54,6 +55,7 @@ export function caseTemplateValues(
   urls: CaseUrls,
 ): TemplateValues {
   const { terms } = caseFile;
+  const outcome = sanctionOutcomeOf(assessment);
   return {
     unitLocation: caseFile.unitLocation,
     ownerNames: caseFile.ownerNames,
@@ -65,10 +67,10 @@ export function caseTemplateValues(
     sanctionEquivalence: assessment?.equivalence ?? null,
     sanctionBasis: assessment?.basis ?? null,
     conduct: assessment?.conduct ?? null,
-    ...sanctionClassValues(
-      sanctionOutcomeOf(assessment),
-      caseFile.accountingChargeOn,
-    ),
+    ...sanctionClassValues(outcome, caseFile.accountingChargeOn),
+    measureStartsOn: longDateOrNull(caseFile.measureStartsOn),
+    measureEndsOn: longDateOrNull(caseFile.measureEndsOn),
+    measureFulfillment: measureFulfillmentOf(outcome, caseFile),
     defenseTermDays: termWording(terms.defenseTermDays),
     appealTermDays: termWording(terms.appealTermDays),
     councilResponseDays: termWording(terms.councilResponseDays),

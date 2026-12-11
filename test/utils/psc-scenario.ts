@@ -51,6 +51,11 @@ export const COUNCILLOR = {
   lastName: 'Ríos',
   email: 'marta@pinos.test',
 };
+export const ACCOUNTANT = {
+  firstName: 'Carolina',
+  lastName: 'Mejía',
+  email: 'carolina@pinos.test',
+};
 export const MONTHLY_FEE = 300_000;
 
 /** Hecho de referencia: lo reporta la vigilancia (su nombre nunca sale en los actos). */
@@ -301,6 +306,22 @@ export async function createPscScenario(rules: FineRule[]) {
       })
       .expect(204);
 
+  /** Vincula a la contadora del conjunto (rol CONTADOR) e inicia su sesión. */
+  const accountantSession = async () => {
+    await http()
+      .post(`${API}/tenant/members`)
+      .set(bearer(admin))
+      .field('email', ACCOUNTANT.email)
+      .field('firstName', ACCOUNTANT.firstName)
+      .field('lastName', ACCOUNTANT.lastName)
+      .field('role', 'CONTADOR')
+      .field('counterpartyType', 'PERSON')
+      .field('counterpartyName', 'Carolina Mejía')
+      .field('contractSubject', 'Contabilidad del conjunto')
+      .expect(201);
+    return sessionOf(ACCOUNTANT.email);
+  };
+
   const sentTo = (address: string) =>
     email.sent.filter(({ to }) => to.includes(address));
 
@@ -320,6 +341,7 @@ export async function createPscScenario(rules: FineRule[]) {
     uploadEvidence,
     classify,
     classifyManually,
+    accountantSession,
     sentTo,
   };
 }

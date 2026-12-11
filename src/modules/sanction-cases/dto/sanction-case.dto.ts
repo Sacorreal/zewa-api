@@ -186,3 +186,12 @@ export class PhysicalSubmissionDto {
   @IsUUID('all', { message: 'Adjunta el soporte escaneado del escrito.' })
   supportAttachmentId: string;
 }
+
+/** Paso 5.7: fechas de aplicación de una medida no pecuniaria con duración. */
+export class MeasureApplicationDto {
+  @IsCalendarDate({ message: 'Indica la fecha de inicio de la medida.' })
+  startsOn: string;
+
+  @IsCalendarDate({ message: 'Indica la fecha de fin de la medida.' })
+  endsOn: string;
+}

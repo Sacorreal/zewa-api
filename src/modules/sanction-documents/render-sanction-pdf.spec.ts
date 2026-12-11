@@ -17,6 +17,7 @@ const ALL_VALUES = Object.fromEntries(
 /** Actos propios de PSC: el flujo IPA no los expide. */
 const PSC_ONLY: readonly SanctionDocumentKind[] = [
   SanctionDocumentKind.PscOpeningOrder,
+  SanctionDocumentKind.ClosureMeasureFulfilled,
 ];
 
 const rendersEveryTemplate = (
@@ -49,7 +50,21 @@ describe('plantillas PDF del flujo PSC', () => {
     SanctionDocumentKind.ClosureExpiredTerms,
     SanctionDocumentKind.ClosureRevoked,
     SanctionDocumentKind.ClosurePaid,
+    SanctionDocumentKind.AccountingOrder,
   ]);
+
+  it('la orden de cargue PSC identifica al sancionado y la conducta', () => {
+    expect(
+      PSC_TEMPLATES[SanctionDocumentKind.AccountingOrder]!.variables,
+    ).toEqual(
+      expect.arrayContaining([
+        'respondentNames',
+        'conduct',
+        'sanctionAmountInWords',
+        'sanctionEquivalence',
+      ]),
+    );
+  });
 });
 
 describe('resoluciones PSC (CA-15)', () => {

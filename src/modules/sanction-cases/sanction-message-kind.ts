@@ -34,4 +34,8 @@ export enum SanctionMessageKind {
   AssessmentBlocked = 'ASSESSMENT_BLOCKED',
   /** PSC: aviso al administrador de que la citación no llegó a un responsable. */
   SummonsDeliveryFailed = 'SUMMONS_DELIVERY_FAILED',
+  /** PSC: aviso a la administración para registrar la aplicación de la medida. */
+  MeasurePending = 'MEASURE_PENDING',
+  /** PSC: comunicación al sancionado de las fechas de la medida. */
+  MeasureApplication = 'MEASURE_APPLICATION',
 }

@@ -32,6 +32,7 @@ import {
   JudicialInquiryDto,
   JudicialRulingDto,
   MarkPaidDto,
+  MeasureApplicationDto,
   NoDefenseResolutionDto,
   PhysicalNoticeDto,
   PhysicalSubmissionDto,
@@ -222,6 +223,24 @@ export class SanctionCaseController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.office.markPaid(
+      tenantId,
+      processId,
+      dto,
+      auditActorOf(principal, meta),
+    );
+  }
+
+  @Post('measure-application')
+  @HttpCode(HttpStatus.OK)
+  @RequireCapability(Capability.SanctionMeasuresManage)
+  recordMeasureApplication(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Param('processId', ParseUUIDPipe) processId: string,
+    @Body() dto: MeasureApplicationDto,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.office.recordMeasureApplication(
       tenantId,
       processId,
       dto,

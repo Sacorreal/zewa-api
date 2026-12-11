@@ -3,7 +3,10 @@ import { DataSource } from 'typeorm';
 import { StorageService } from '../../../shared/storage';
 import { colombiaDateOf, todayInColombia } from '../../../utils/colombia-date';
 import { DefenseAnalysisQueryService } from '../../defense-analysis/defense-analysis-query.service';
-import { availableActions } from '../../sanction-processes/sanction-process-transitions';
+import {
+  availableActions,
+  SanctionProcessAction,
+} from '../../sanction-processes/sanction-process-transitions';
 import { caseTimer } from '../case-deadlines';
 import {
   SanctionAttachment,
@@ -24,6 +27,7 @@ import { SanctionFlowRegistry } from '../flow/sanction-flow-policy';
 import { MembershipsService } from '../../users/memberships.service';
 import type { CaseDetailView, CaseDocumentView } from './case-detail.views';
 import { loadCaseTrail } from './case-trail';
+import { enforcementOf, SanctionEnforcement } from '../sanction-enforcement';
 
 /** Lectura del expediente completo (todo el flujo y su trazabilidad). */
 @Injectable()
@@ -74,13 +78,15 @@ export class CaseQueryService {
     const [recorders, physicalSubmission] = await Promise.all([
       this.memberships.displayNamesOf(
         tenantId,
-        submissions.flatMap(({ recordedById }) =>
-          recordedById ? [recordedById] : [],
-        ),
+        [
+          ...submissions.map(({ recordedById }) => recordedById),
+          caseFile.measureRecordedById,
+        ].flatMap((userId) => (userId ? [userId] : [])),
       ),
       physicalSubmissionStageOf(manager, context),
     ]);
 
+    const enforcement = enforcementOf(assessment);
     const url = (key: string) =>
       this.storage.getAccessUrl(tenantId, key, 'private');
 
@@ -116,7 +122,13 @@ export class CaseQueryService {
         councilResponseDeadline: caseFile.councilResponseDeadline,
         appealOutcome: caseFile.appealOutcome,
         accountingVoucher: caseFile.accountingVoucher,
+        measureStartsOn: caseFile.measureStartsOn,
+        measureEndsOn: caseFile.measureEndsOn,
+        measureRecordedByName: caseFile.measureRecordedById
+          ? (recorders.get(caseFile.measureRecordedById) ?? null)
+          : null,
       },
+      enforcement,
       assessment: assessment
         ? {
             sanctionKind: assessment.sanctionKind,
@@ -127,8 +139,18 @@ export class CaseQueryService {
             breakdown: assessment.breakdown,
           }
         : null,
-      timer: caseTimer(process.status, caseFile, todayInColombia()),
-      availableActions: availableActions(process.status),
+      timer: caseTimer(
+        process.status,
+        caseFile,
+        enforcement,
+        todayInColombia(),
+      ),
+      // Registrar la medida solo procede si la sanción es una medida con duración.
+      availableActions: availableActions(process.status).filter(
+        (action) =>
+          action !== SanctionProcessAction.MeasureApplicationRecorded ||
+          enforcement === SanctionEnforcement.MeasureWithDuration,
+      ),
       documents: await Promise.all(
         documents.map(async (document): Promise<CaseDocumentView> => {
           const deliveries = notifications.filter(

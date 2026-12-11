@@ -2,7 +2,9 @@ import { SanctionProcessStatus as S } from './entities/sanction-process.entity';
 import {
   assertTransition,
   availableActions,
+  FIRM_STATUSES,
   SanctionProcessAction as A,
+  TERMINAL_STATUSES,
 } from './sanction-process-transitions';
 
 describe('transiciones del registro PSC', () => {
@@ -57,5 +59,35 @@ describe('escritos radicados en físico y no imposición sin descargos', () => {
     expect(assertTransition(A.SanctionNotImposed, S.AwaitingResolution)).toBe(
       S.Revoked,
     );
+  });
+});
+
+describe('firmeza y cierre de las medidas (paso 5.7)', () => {
+  it('la administración registra la medida con duración en firme', () => {
+    expect(assertTransition(A.MeasureApplicationRecorded, S.Firm)).toBe(
+      S.MeasureInProgress,
+    );
+    expect(availableActions(S.Firm)).toContain(A.MeasureApplicationRecorded);
+    expect(() =>
+      assertTransition(A.MeasureApplicationRecorded, S.ChargeOrdered),
+    ).toThrow();
+  });
+
+  it('el sistema cierra la medida en firme o al terminar su duración', () => {
+    expect(assertTransition(A.MeasureFulfilled, S.Firm)).toBe(
+      S.MeasureFulfilled,
+    );
+    expect(assertTransition(A.MeasureFulfilled, S.MeasureInProgress)).toBe(
+      S.MeasureFulfilled,
+    );
+    expect(availableActions(S.MeasureInProgress)).toEqual([]);
+  });
+
+  it('la medida en aplicación y la cumplida cuentan como antecedentes; la terminal no cambia', () => {
+    expect(FIRM_STATUSES).toEqual(
+      expect.arrayContaining([S.MeasureInProgress, S.MeasureFulfilled]),
+    );
+    expect(FIRM_STATUSES).not.toContain(S.JudicialSuspended);
+    expect(TERMINAL_STATUSES).toContain(S.MeasureFulfilled);
   });
 });

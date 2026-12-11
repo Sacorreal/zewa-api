@@ -126,6 +126,21 @@ export interface CaseNoticeEmails {
     context: CaseEmailContext,
     input: ReminderEmailInput,
   ) => EmailContent;
+  /**
+   * Comunicación de las fechas de una medida con duración (aviso sin acto) y,
+   * si el flujo la prevé, su copia informativa. Sin ella, el flujo no admite
+   * medidas con duración.
+   */
+  measureApplication?: {
+    notice: (
+      context: CaseEmailContext,
+      input: ReminderEmailInput,
+    ) => EmailContent;
+    informativeCopy?: (
+      context: CaseEmailContext,
+      input: ReminderEmailInput,
+    ) => EmailContent;
+  };
 }
 
 /** Aviso sin acto a un responsable (p. ej. el recordatorio de descargos). */

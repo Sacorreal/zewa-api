@@ -7,6 +7,7 @@ import {
 import { SanctionProcessStatus as S } from '../sanction-processes/entities/sanction-process.entity';
 import type { CaseTerms } from '../sanction-settings/sanction-schedule';
 import type { SanctionCaseFile } from './entities/sanction-case-file.entity';
+import { SanctionEnforcement } from './sanction-enforcement';
 
 /** Meses calendario del plazo para impugnar ante el juez (Ley 675, art. 62). */
 export const JUDICIAL_TERM_MONTHS = 1;
@@ -66,6 +67,7 @@ type CaseDates = Pick<
   | 'councilResponseDeadline'
   | 'judicialDeadline'
   | 'accountingChargeOn'
+  | 'measureEndsOn'
 >;
 
 interface TimedStage {
@@ -77,7 +79,38 @@ interface TimedStage {
   dueOnDeadline?: boolean;
 }
 
-/** Etapas con temporizador: qué fecha controla cada estado y a dónde lleva. */
+/** Cierre por cumplimiento de la medida: al día siguiente de su fecha de fin. */
+const MEASURE_END_STAGE: TimedStage = {
+  deadlineOf: (dates) => dates.measureEndsOn,
+  nextStatus: S.MeasureFulfilled,
+  label: 'Fin de la medida no pecuniaria',
+};
+
+/**
+ * En firme, la etapa depende de cómo se ejecuta la sanción: la multa espera la
+ * fecha de cargue; la medida inmediata se cumple con la firmeza (la fecha
+ * judicial ya pasó al llegar aquí); la medida con duración espera que la
+ * administración registre sus fechas, sin temporizador.
+ */
+const FIRM_STAGES: Readonly<
+  Record<SanctionEnforcement, TimedStage | undefined>
+> = {
+  [SanctionEnforcement.AccountingCharge]: {
+    deadlineOf: (dates) => dates.accountingChargeOn,
+    nextStatus: S.ChargeOrdered,
+    label: 'Fecha de cargue en contabilidad',
+    dueOnDeadline: true,
+  },
+  [SanctionEnforcement.MeasureImmediate]: {
+    deadlineOf: (dates) => dates.judicialDeadline,
+    nextStatus: S.MeasureFulfilled,
+    label: 'Cierre por cumplimiento de la medida',
+    dueOnDeadline: true,
+  },
+  [SanctionEnforcement.MeasureWithDuration]: undefined,
+};
+
+/** Etapas con temporizador que no dependen de la clase de sanción. */
 const TIMED_STAGES: Partial<Record<S, TimedStage>> = {
   [S.AwaitingDefense]: {
     deadlineOf: (dates) => dates.defenseDeadline,
@@ -109,13 +142,15 @@ const TIMED_STAGES: Partial<Record<S, TimedStage>> = {
     nextStatus: S.JudicialInquiry,
     label: 'Plazo para impugnar la sanción ante el juez civil',
   },
-  [S.Firm]: {
-    deadlineOf: (dates) => dates.accountingChargeOn,
-    nextStatus: S.ChargeOrdered,
-    label: 'Fecha de cargue en contabilidad',
-    dueOnDeadline: true,
-  },
+  [S.MeasureInProgress]: MEASURE_END_STAGE,
 };
+
+/** Etapa con temporizador de un estado según cómo se ejecuta la sanción. */
+const stageOf = (
+  status: S,
+  enforcement: SanctionEnforcement,
+): TimedStage | undefined =>
+  status === S.Firm ? FIRM_STAGES[enforcement] : TIMED_STAGES[status];
 
 export interface CaseTimer {
   label: string;
@@ -128,9 +163,10 @@ export interface CaseTimer {
 export function caseTimer(
   status: S,
   dates: CaseDates,
+  enforcement: SanctionEnforcement,
   today: string,
 ): CaseTimer | null {
-  const stage = TIMED_STAGES[status];
+  const stage = stageOf(status, enforcement);
   const deadline = stage?.deadlineOf(dates);
   if (!stage || !deadline) return null;
   return {
@@ -145,16 +181,20 @@ export function caseTimer(
 export function isStageDue(
   status: S,
   dates: CaseDates,
+  enforcement: SanctionEnforcement,
   today: string,
 ): boolean {
-  const stage = TIMED_STAGES[status];
+  const stage = stageOf(status, enforcement);
   const deadline = stage?.deadlineOf(dates);
   if (!stage || !deadline) return false;
   return stage.dueOnDeadline ? today >= deadline : today > deadline;
 }
 
 /** Estados que revisa el temporizador. */
-export const TIMED_STATUSES = Object.keys(TIMED_STAGES) as S[];
+export const TIMED_STATUSES: readonly S[] = [
+  ...(Object.keys(TIMED_STAGES) as S[]),
+  S.Firm,
+];
 
 /** Fecha desde la que se envía el recordatorio de descargos. */
 export const defenseReminderOn = (defenseDeadline: string): string =>

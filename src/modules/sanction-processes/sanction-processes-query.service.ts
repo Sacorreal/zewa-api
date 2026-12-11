@@ -39,6 +39,11 @@ export class SanctionProcessesQueryService {
     if (query.status) {
       builder.andWhere('process.status = :status', { status: query.status });
     }
+    if (query.propertyId) {
+      builder.andWhere('process.propertyId = :propertyId', {
+        propertyId: query.propertyId,
+      });
+    }
 
     const [items, total] = await builder
       .orderBy('process.createdAt', 'DESC')

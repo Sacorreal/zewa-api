@@ -7,6 +7,7 @@ import {
   type SanctionSubmissionKind,
 } from '../entities/sanction-submission.entity';
 import type { CaseContext } from '../flow/case-context';
+import { enforcementOf } from '../sanction-enforcement';
 
 /** Resultado de una acción: el estado en que quedó el expediente. */
 export interface CaseActionResult {
@@ -24,7 +25,14 @@ export const resultOf = ({ process }: CaseContext): CaseActionResult => ({
  * aplica lo que corresponde (p. ej. el cierre por vencimiento de términos).
  */
 export function assertStageOpen(context: CaseContext, today: string): void {
-  if (isStageDue(context.process.status, context.caseFile, today)) {
+  if (
+    isStageDue(
+      context.process.status,
+      context.caseFile,
+      enforcementOf(context.assessment),
+      today,
+    )
+  ) {
     throw new ConflictException(
       'El plazo de esta etapa ya venció; el expediente se actualizará automáticamente.',
     );

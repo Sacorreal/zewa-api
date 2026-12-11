@@ -24,6 +24,8 @@ export enum SanctionDocumentKind {
   AccountingOrder = 'ACCOUNTING_ORDER',
   /** PSC: auto de apertura, al confirmar la clasificación (paso 5.3). */
   PscOpeningOrder = 'PSC_OPENING_ORDER',
+  /** PSC: auto de cierre por cumplimiento de la medida no pecuniaria (paso 5.7). */
+  ClosureMeasureFulfilled = 'CLOSURE_MEASURE_FULFILLED',
 }
 
 /** Documento PDF expedido. Inmutable: conserva las variables con que se generó. */

@@ -25,6 +25,8 @@ export const SANCTION_STATUS_LABELS: Readonly<Record<S, string>> = {
   [S.Charged]: 'Cargada en contabilidad',
   [S.PendingPayment]: 'Pendiente de pago',
   [S.Paid]: 'Pagada',
+  [S.MeasureInProgress]: 'Medida en aplicación',
+  [S.MeasureFulfilled]: 'Cerrado por cumplimiento',
   [S.Revoked]: 'Revocada',
   [S.ExpiredTerms]: 'Cerrado por vencimiento de términos',
 };
