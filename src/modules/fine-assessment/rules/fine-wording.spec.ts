@@ -4,6 +4,8 @@ import {
   amountWording,
   basisWording,
   formatPesos,
+  integerWords,
+  pesosInWords,
   spanishNumberWords,
 } from './fine-wording';
 
@@ -50,5 +52,25 @@ describe('fine-wording', () => {
     expect(basisWording([], 'Reglamento de PH, art. 45, num. 2', false)).toBe(
       'Reglamento de PH, art. 45, num. 2',
     );
+  });
+
+  describe('pesosInWords', () => {
+    it.each([
+      [350_000, 'trescientos cincuenta mil pesos m/cte.'],
+      [1_000_000, 'un millón de pesos m/cte.'],
+      [1_200_000, 'un millón doscientos mil pesos m/cte.'],
+      [2_000_000, 'dos millones de pesos m/cte.'],
+      [21_000, 'veintiún mil pesos m/cte.'],
+      [101_000, 'ciento un mil pesos m/cte.'],
+      [1_001, 'mil un pesos m/cte.'],
+      [0, 'cero pesos m/cte.'],
+    ])('%d → %s', (amount, words) => {
+      expect(pesosInWords(amount)).toBe(words);
+    });
+
+    it('rechaza valores sin forma en letras', () => {
+      expect(() => integerWords(-1)).toThrow(RangeError);
+      expect(() => integerWords(1e12)).toThrow(RangeError);
+    });
   });
 });

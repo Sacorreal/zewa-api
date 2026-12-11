@@ -9,6 +9,7 @@ import { PropertiesModule } from '../properties/properties.module';
 import { SanctionCasesModule } from '../sanction-cases/sanction-cases.module';
 import { SanctionFlowRegistry } from '../sanction-cases/flow/sanction-flow-policy';
 import { IPA_TEMPLATES } from '../sanction-documents/pdf-templates/ipa-templates';
+import { IPA_NOTICE_EMAILS } from '../sanction-documents/case-emails';
 import { SanctionProcessType } from '../sanction-processes/entities/sanction-process.entity';
 import { SanctionProcessesModule } from '../sanction-processes/sanction-processes.module';
 import { SanctionSettingsModule } from '../sanction-settings/sanction-settings.module';
@@ -61,6 +62,7 @@ export class IpaFlowModule implements OnModuleInit {
     this.flows.register({
       processType: SanctionProcessType.AssemblyParticipation,
       templates: IPA_TEMPLATES,
+      emails: IPA_NOTICE_EMAILS,
     });
     this.fineCases.register(this.fineSource);
     this.defenseCases.register(this.defenseSource);

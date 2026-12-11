@@ -19,6 +19,7 @@ import {
   SanctionUploadStatus,
 } from '../sanction-cases/entities/sanction-attachment.entity';
 import { SanctionCaseFile } from '../sanction-cases/entities/sanction-case-file.entity';
+import { RespondentCapacity } from '../sanction-cases/respondent-capacity';
 import { loadCase } from '../sanction-cases/flow/case-context';
 import { SanctionMessageKind } from '../sanction-cases/sanction-message-kind';
 import {
@@ -203,6 +204,8 @@ export class IpaBatchConfirmation {
         reason: item.reason,
         ownerNames: joinNames(unit.owners.map(({ name }) => name)),
         owners: unit.owners,
+        respondentCapacity: RespondentCapacity.Owner,
+        respondents: unit.owners,
         unitLocation,
         assemblyId: assembly.id,
         assemblyDate: assembly.heldOn,

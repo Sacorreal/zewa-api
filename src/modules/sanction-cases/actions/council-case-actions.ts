@@ -357,7 +357,7 @@ export class CouncilCaseActions {
           context,
           'El juez civil anuló la sanción.',
         );
-        await this.acts.notifyOwners(
+        await this.acts.notifyRespondents(
           work,
           context,
           SanctionMessageKind.Closure,

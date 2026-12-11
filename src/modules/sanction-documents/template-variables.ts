@@ -52,6 +52,23 @@ export const TEMPLATE_VARIABLES = {
   appliedModifiers: 'AGRAVANTES Y ATENUANTES',
   precedentsSummary: 'ANTECEDENTES',
   nextStep: 'SIGUIENTE ACTUACION',
+  // Flujo PSC: variables según la clase de sanción.
+  sanctionAmountInWords: 'VALOR SANCION EN LETRAS',
+  nonPecuniaryMeasure: 'MEDIDA NO PECUNIARIA',
+  sanctionDescription: 'DESCRIPCION SANCION',
+  enforcementOrder: 'ORDEN EJECUCION SANCION',
+  enforcementNotice: 'AVISO EJECUCION SANCION',
+  // Flujo PSC: variables de los correos.
+  notifiedDocument: 'DOCUMENTO NOTIFICADO',
+  notifier: 'EMISOR NOTIFICACION',
+  documentInstructions: 'INDICACIONES DOCUMENTO',
+  caseUrl: 'ENLACE EXPEDIENTE ZEWA',
+  conciliationHearingDate: 'FECHA AUDIENCIA CONCILIACION',
+  conciliationHearingTime: 'HORA AUDIENCIA CONCILIACION',
+  conciliationHearingPlace: 'LUGAR AUDIENCIA CONCILIACION',
+  conciliationWaiverUrl: 'ENLACE RENUNCIA CONCILIACION',
+  measureStartsOn: 'FECHA INICIO MEDIDA',
+  measureEndsOn: 'FECHA FIN MEDIDA',
 } as const;
 
 export type TemplateVariable = keyof typeof TEMPLATE_VARIABLES;

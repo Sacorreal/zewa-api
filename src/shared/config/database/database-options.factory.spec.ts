@@ -75,6 +75,21 @@ describe('buildDatabaseOptions', () => {
     expect(options.ssl).toEqual({ ca: 'PEM', rejectUnauthorized: false });
   });
 
+  it('convierte los \\n literales de DB_SSL_CA en saltos de línea', () => {
+    const options = buildDatabaseOptions(
+      readerFrom({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://user:pass@host:5432/zewa',
+        DB_SSL_CA:
+          '-----BEGIN CERTIFICATE-----\\nABC\\n-----END CERTIFICATE-----',
+      }),
+    );
+
+    expect(options.ssl).toMatchObject({
+      ca: '-----BEGIN CERTIFICATE-----\nABC\n-----END CERTIFICATE-----',
+    });
+  });
+
   it('falla con un NODE_ENV inválido', () => {
     expect(() =>
       buildDatabaseOptions(readerFrom({ NODE_ENV: 'staging' })),

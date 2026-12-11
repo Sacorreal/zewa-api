@@ -1,14 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { todayInColombia } from '../../../utils/colombia-date';
+import type { EmailContent } from '../../../shared/notifications/email/templates/email-layout';
 import {
   type CaseEmailAction,
   type CaseEmailContext,
-  formalNoticeEmail,
+  type NoticeEmailInput,
   SUMMONS_STAGE_NOTE,
   internalNoticeEmail,
   ownerNoticeEmail,
   sanctionRemittanceEmail,
 } from '../../sanction-documents/case-emails';
+import { sanctionClassValues } from '../../sanction-documents/sanction-class-values';
 import { formatLongDate } from '../../sanction-documents/template-formatters';
 import type { TemplateValues } from '../../sanction-documents/template-variables';
 import type { CaseWork } from '../case-unit-of-work';
@@ -19,7 +21,11 @@ import {
 } from '../entities/sanction-document.entity';
 import type { CaseContext } from '../flow/case-context';
 import { updateCaseFile } from '../flow/case-context';
-import { caseTemplateValues } from '../flow/case-template-values';
+import {
+  caseTemplateValues,
+  sanctionOutcomeOf,
+} from '../flow/case-template-values';
+import { type CaseAudience, partiesOf } from '../case-audience';
 import { SanctionFlowRegistry } from '../flow/sanction-flow-policy';
 import { CaseRecipients } from '../case-recipients';
 import { SanctionCaseLinks } from '../links/sanction-case-links';
@@ -96,16 +102,21 @@ export class CaseActs {
     };
   }
 
-  principalsOf(work: CaseWork, context: CaseContext): Promise<CaseRecipient[]> {
-    return this.recipients.principalsOf(
+  /** Responsables, apoderados y copias informativas del expediente. */
+  audienceOf(work: CaseWork, context: CaseContext): Promise<CaseAudience> {
+    return this.recipients.audienceOf(
       work.manager,
       work.tenantId,
       context.process.propertyId,
-      context.caseFile.owners,
+      partiesOf(context.caseFile),
     );
   }
 
-  /** Notifica un acto al propietario y a los apoderados con el PDF adjunto. */
+  /**
+   * Notifica un acto a los responsables (y apoderados) con el PDF adjunto y el
+   * cuerpo de correo del flujo; los propietarios no responsables reciben la
+   * copia informativa.
+   */
   async notifyDocument(
     work: CaseWork,
     context: CaseContext,
@@ -114,21 +125,73 @@ export class CaseActs {
     { attachments = [], action, stageNote }: NotifyDocumentOptions = {},
   ): Promise<void> {
     const emailContext = this.emailContextOf(context);
-    await this.notices.send(work, {
-      process: context.process,
+    const { emails } = this.flows.policyOf(context.process.type);
+    const values = this.valuesOf(context);
+    await this.sendAct(work, context, {
       message,
       document,
-      extraAttachments: attachments,
-      recipients: await this.principalsOf(work, context),
-      content: (recipient) =>
-        formalNoticeEmail(emailContext, {
+      attachments,
+      values,
+      principalContent: (recipient) =>
+        emails.formalNotice(emailContext, {
           recipientName: recipient.name,
-          documentTitle: document.title,
-          issuedOn: formatLongDate(document.issuedOn),
+          document,
+          values,
           action,
           stageNote,
         }),
     });
+  }
+
+  /**
+   * Envía un acto a los destinatarios principales con su cuerpo y, si el flujo
+   * y el acto la prevén, la copia informativa con los mismos adjuntos (sin
+   * enlaces a los formularios).
+   */
+  private async sendAct(
+    work: CaseWork,
+    context: CaseContext,
+    act: {
+      message: SanctionMessageKind;
+      document: SanctionDocument;
+      attachments: readonly AttachedFile[];
+      values: TemplateValues;
+      principalContent: (recipient: CaseRecipient) => EmailContent;
+    },
+  ): Promise<void> {
+    const audience = await this.audienceOf(work, context);
+    const send = (
+      recipients: readonly CaseRecipient[],
+      content: (recipient: CaseRecipient) => EmailContent,
+    ) =>
+      this.notices.send(work, {
+        process: context.process,
+        message: act.message,
+        document: act.document,
+        extraAttachments: act.attachments,
+        recipients,
+        content,
+      });
+
+    await send(audience.principals, act.principalContent);
+    const copy = this.informativeCopyOf(context, act);
+    if (audience.informed.length && copy) {
+      await send(audience.informed, copy);
+    }
+  }
+
+  /** Cuerpo de la copia informativa del acto, o `null` si no la genera. */
+  private informativeCopyOf(
+    context: CaseContext,
+    act: Pick<NoticeEmailInput, 'document' | 'values'>,
+  ): ((recipient: CaseRecipient) => EmailContent) | null {
+    const { emails } = this.flows.policyOf(context.process.type);
+    if (!emails.informativeCopy) return null;
+    const emailContext = this.emailContextOf(context);
+    const contentFor = (recipientName: string) =>
+      emails.informativeCopy!(emailContext, { ...act, recipientName });
+    if (contentFor('') === null) return null;
+    return (recipient) => contentFor(recipient.name)!;
   }
 
   /**
@@ -195,18 +258,22 @@ export class CaseActs {
     });
   }
 
-  /** Aviso al propietario y a los apoderados sin acto adjunto. */
-  async notifyOwners(
+  /**
+   * Aviso sin acto adjunto a los responsables y apoderados (p. ej. el
+   * recordatorio de descargos): no genera copia informativa.
+   */
+  async notifyRespondents(
     work: CaseWork,
     context: CaseContext,
     message: SanctionMessageKind,
     notice: Omit<Parameters<typeof ownerNoticeEmail>[1], 'recipientName'>,
   ): Promise<void> {
     const emailContext = this.emailContextOf(context);
+    const { principals } = await this.audienceOf(work, context);
     await this.notices.send(work, {
       process: context.process,
       message,
-      recipients: await this.principalsOf(work, context),
+      recipients: principals,
       content: (recipient) =>
         ownerNoticeEmail(emailContext, {
           ...notice,
@@ -239,22 +306,29 @@ export class CaseActs {
       resolutionIssuedOn: issuedOn,
     });
     const expected = resolutionDeadlines(issuedOn, context.caseFile.terms);
-    const document = await this.issue(work, context, kind, {
-      ...values,
-      ...councilValues(council),
+    const expectedValues: TemplateValues = {
       appealDeadline: formatLongDate(expected.appealDeadline),
       judicialDeadline: formatLongDate(expected.judicialDeadline),
       accountingChargeOn: formatLongDate(expected.accountingChargeOn),
+      ...sanctionClassValues(
+        sanctionOutcomeOf(context.assessment),
+        expected.accountingChargeOn,
+      ),
+    };
+    const document = await this.issue(work, context, kind, {
+      ...values,
+      ...councilValues(council),
+      ...expectedValues,
     });
 
     const emailContext = this.emailContextOf(context);
     const urls = this.links.urlsFor(context.process.id);
-    await this.notices.send(work, {
-      process: context.process,
+    await this.sendAct(work, context, {
       message: SanctionMessageKind.Resolution,
       document,
-      recipients: await this.principalsOf(work, context),
-      content: (recipient) =>
+      attachments: [],
+      values: { ...this.valuesOf(context), ...expectedValues },
+      principalContent: (recipient) =>
         sanctionRemittanceEmail(emailContext, {
           recipientName: recipient.name,
           issuedOn: formatLongDate(issuedOn),

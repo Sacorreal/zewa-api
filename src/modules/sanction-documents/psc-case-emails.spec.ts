@@ -1,0 +1,183 @@
+import type { EmailBlock } from '../../shared/notifications/email/templates/email-layout';
+import { SanctionDocumentKind } from '../sanction-cases/entities/sanction-document.entity';
+import type { CaseEmailContext } from './case-emails';
+import {
+  PSC_NOTICE_EMAILS,
+  PSC_NOTICE_USES,
+  PscNoticeUse,
+  pscNotificationEmail,
+} from './psc-case-emails';
+import { MissingTemplateVariablesError } from './template-variables';
+
+const context: CaseEmailContext = {
+  tenantName: 'Conjunto Los Robles',
+  processCode: 'CRL-PSC-3101-2026-1',
+  unitLocation: 'Torre 3 - Apartamento 101',
+  reason: 'Ruido después de las 10 p. m.',
+  caseStatusUrl: 'https://app.test/expedientes/token',
+};
+
+const values = {
+  respondentNames: 'Luis Mora',
+  respondentCapacity: 'arrendatario',
+  conduct: 'Ruido excesivo',
+  resolutionNumber: 'RES-2026-007',
+  judicialDeadline: '15 de febrero de 2027',
+};
+
+const texts = (blocks: EmailBlock[]) =>
+  blocks.map((block) =>
+    'text' in block ? block.text : 'label' in block ? block.label : '',
+  );
+const hasButton = (blocks: EmailBlock[]) =>
+  blocks.some(({ kind }) => kind === 'button');
+
+describe('EMAIL-NOTIFICACION PSC', () => {
+  it('arma asunto, emisor e indicaciones de la fila de la tabla de usos', () => {
+    const email = pscNotificationEmail(context, {
+      recipientName: 'Luis Mora',
+      use: PscNoticeUse.AppealDismissed,
+      values,
+      issuedOn: '10 de enero de 2027',
+    });
+    expect(email.subject).toBe(
+      'NOTIFICACIÓN – Decisión del recurso de reposición – Torre 3 - Apartamento 101 – Expediente CRL-PSC-3101-2026-1',
+    );
+    const body = texts(email.blocks).join('\n');
+    expect(body).toContain('Estimado(a) Luis Mora:');
+    expect(body).toContain(
+      'La Administración y el Consejo de Administración del Conjunto Los Robles',
+    );
+    expect(body).toContain('antes del 15 de febrero de 2027');
+    expect(body).toContain('Adjunto:');
+    expect(email.blocks).toContainEqual(
+      expect.objectContaining({ url: context.caseStatusUrl }),
+    );
+  });
+
+  it('sin adjunto omite la instrucción del adjunto', () => {
+    const email = pscNotificationEmail(context, {
+      recipientName: 'Luis Mora',
+      use: PscNoticeUse.DefenseReminder,
+      values: {
+        defenseDeadline: '20 de enero de 2027',
+        defenseFormUrl: 'https://app.test/expedientes/token/descargos',
+      },
+    });
+    const body = texts(email.blocks).join('\n');
+    expect(body).not.toContain('Adjunto:');
+    expect(body).toContain('vence el 20 de enero de 2027');
+    expect(hasButton(email.blocks)).toBe(true);
+  });
+
+  it('la cancelación de la audiencia no lleva el enlace de consulta', () => {
+    const email = pscNotificationEmail(context, {
+      recipientName: 'Marta Díaz',
+      use: PscNoticeUse.ConciliationCancelled,
+      values: { conciliationHearingDate: '5 de febrero de 2027' },
+    });
+    expect(email.blocks).not.toContainEqual(
+      expect.objectContaining({ url: context.caseStatusUrl }),
+    );
+    expect(texts(email.blocks).join('\n')).toContain(
+      'El Comité de Convivencia del Conjunto Los Robles',
+    );
+  });
+
+  it('la invitación a la parte afectada no lleva el enlace de renuncia', () => {
+    const hearing = {
+      conciliationHearingDate: '5 de febrero de 2027',
+      conciliationHearingTime: '6:00 p. m.',
+      conciliationHearingPlace: 'salón comunal',
+      conciliationWaiverUrl: 'https://app.test/renuncia',
+    };
+    const forRespondent = pscNotificationEmail(context, {
+      recipientName: 'Luis Mora',
+      use: PscNoticeUse.ConciliationInvitation,
+      values: hearing,
+    });
+    const forAffected = pscNotificationEmail(context, {
+      recipientName: 'Marta Díaz',
+      use: PscNoticeUse.ConciliationInvitationAffectedParty,
+      values: hearing,
+    });
+    const linksWaiver = (blocks: EmailBlock[]) =>
+      blocks.some(
+        (block) => 'url' in block && block.url === 'https://app.test/renuncia',
+      );
+    expect(linksWaiver(forRespondent.blocks)).toBe(true);
+    expect(linksWaiver(forAffected.blocks)).toBe(false);
+  });
+
+  it('no se genera si falta una variable de la fila', () => {
+    expect(() =>
+      pscNotificationEmail(context, {
+        recipientName: 'Luis Mora',
+        use: PscNoticeUse.MeasureApplication,
+        values: { nonPecuniaryMeasure: 'restricción del uso del gimnasio' },
+      }),
+    ).toThrow(MissingTemplateVariablesError);
+  });
+
+  it('el recordatorio y la invitación no generan copia informativa', () => {
+    expect(PSC_NOTICE_USES[PscNoticeUse.DefenseReminder].informativeCopy).toBe(
+      false,
+    );
+    expect(
+      PSC_NOTICE_USES[PscNoticeUse.ConciliationInvitation].informativeCopy,
+    ).toBe(false);
+  });
+});
+
+describe('correos de los actos PSC', () => {
+  const document = {
+    kind: SanctionDocumentKind.NoSanctionResolution,
+    title: 'Resolución de no sanción',
+    issuedOn: '2027-01-10',
+  };
+
+  it('notifica el acto con su fila de la tabla de usos', () => {
+    const email = PSC_NOTICE_EMAILS.formalNotice(context, {
+      recipientName: 'Luis Mora',
+      document,
+      values,
+    });
+    expect(email.subject).toContain('NOTIFICACIÓN – Resolución de no sanción');
+    expect(texts(email.blocks)).toContain('Fecha de emisión');
+  });
+
+  it('la copia informativa nombra al responsable y la conducta, sin botones', () => {
+    const email = PSC_NOTICE_EMAILS.informativeCopy!(context, {
+      recipientName: 'Olga Pérez',
+      document: {
+        kind: SanctionDocumentKind.SanctionResolutionWithDefense,
+        title: 'Resolución de sanción',
+        issuedOn: '2027-01-10',
+      },
+      values,
+      action: { label: 'PRESENTAR REPOSICIÓN', url: 'https://x', until: 'hoy' },
+    })!;
+    expect(email.subject).toBe(
+      'COPIA INFORMATIVA – Resolución de sanción RES-2026-007 – Torre 3 - Apartamento 101 – Expediente CRL-PSC-3101-2026-1',
+    );
+    const body = texts(email.blocks).join('\n');
+    expect(body).toContain('se adelanta con Luis Mora (arrendatario)');
+    expect(email.blocks).toContainEqual(
+      expect.objectContaining({ label: 'Conducta', value: 'Ruido excesivo' }),
+    );
+    expect(hasButton(email.blocks)).toBe(false);
+  });
+
+  it('nombra la citación como «Citación a descargos»', () => {
+    const email = PSC_NOTICE_EMAILS.informativeCopy!(context, {
+      recipientName: 'Olga Pérez',
+      document: {
+        kind: SanctionDocumentKind.Summons,
+        title: 'Citación a descargos PSC',
+        issuedOn: '2027-01-10',
+      },
+      values,
+    })!;
+    expect(email.title).toBe('Citación a descargos');
+  });
+});

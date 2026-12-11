@@ -436,6 +436,21 @@ describe('Flujo IPA (e2e)', () => {
     await waitStatus(processes['102'], 'AWAITING_DEFENSE');
   });
 
+  it('en IPA los propietarios son los responsables y no hay copias informativas', async () => {
+    const [caseFile] = await dataSource.query<
+      { respondent_capacity: string; respondents: unknown; owners: unknown }[]
+    >(
+      `SELECT "respondent_capacity", "respondents", "owners" FROM "sanction_case_files" WHERE "sanction_process_id" = $1`,
+      [processes['101']],
+    );
+    expect(caseFile.respondent_capacity).toBe('OWNER');
+    expect(caseFile.respondents).toEqual(caseFile.owners);
+    const copies = await dataSource.query<unknown[]>(
+      `SELECT 1 FROM "sanction_notifications" WHERE "recipient_role" IN ('LESSEE', 'OWNER_COPY', 'PROXY_COPY')`,
+    );
+    expect(copies).toHaveLength(0);
+  });
+
   it('el propietario consulta el expediente y presenta descargos una sola vez', async () => {
     const { body: view } = await http()
       .get(publicUrl(processes['101']))
@@ -636,6 +651,12 @@ describe('Flujo IPA (e2e)', () => {
     await expect(
       dataSource.query(
         `UPDATE "sanction_case_files" SET "reason" = 'otro' WHERE "sanction_process_id" = $1`,
+        [processes['101']],
+      ),
+    ).rejects.toThrow();
+    await expect(
+      dataSource.query(
+        `UPDATE "sanction_case_files" SET "respondent_capacity" = 'LESSEE' WHERE "sanction_process_id" = $1`,
         [processes['101']],
       ),
     ).rejects.toThrow();

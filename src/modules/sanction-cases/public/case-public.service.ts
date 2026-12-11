@@ -259,7 +259,7 @@ export class CasePublicService {
       kind === SanctionSubmissionKind.Defense
         ? context.caseFile.councilDefenseResponseDeadline
         : context.caseFile.councilResponseDeadline;
-    await this.acts.notifyOwners(
+    await this.acts.notifyRespondents(
       work,
       context,
       SanctionMessageKind.SubmissionReceipt,

@@ -13,7 +13,13 @@ import { SanctionDocument } from './sanction-document.entity';
 
 export enum SanctionRecipientRole {
   Owner = 'OWNER',
+  /** Arrendatario responsable del proceso de convivencia. */
+  Lessee = 'LESSEE',
   Proxy = 'PROXY',
+  /** Copia informativa al propietario cuando los responsables son arrendatarios. */
+  OwnerCopy = 'OWNER_COPY',
+  /** Copia informativa al apoderado del propietario. */
+  ProxyCopy = 'PROXY_COPY',
   Council = 'COUNCIL',
   Administrator = 'ADMINISTRATOR',
   Accountant = 'ACCOUNTANT',
@@ -22,6 +28,7 @@ export enum SanctionRecipientRole {
 /** Destinatarios cuya entrega cuenta como notificación del acto. */
 export const PRINCIPAL_RECIPIENTS: readonly SanctionRecipientRole[] = [
   SanctionRecipientRole.Owner,
+  SanctionRecipientRole.Lessee,
   SanctionRecipientRole.Proxy,
 ];
 

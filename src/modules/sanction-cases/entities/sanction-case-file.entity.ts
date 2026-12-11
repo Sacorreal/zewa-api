@@ -13,8 +13,9 @@ import { Assembly } from '../../assemblies/entities/assembly.entity';
 import { SanctionProcess } from '../../sanction-processes/entities/sanction-process.entity';
 import type { CaseTerms } from '../../sanction-settings/sanction-schedule';
 import { Tenant } from '../../tenants/entities/tenant.entity';
+import { RespondentCapacity } from '../respondent-capacity';
 
-/** Propietario del censo tal como quedó fijado al abrir el expediente. */
+/** Persona del censo (propietario o responsable) tal como quedó fijada en el expediente. */
 export interface CaseOwner {
   membershipId: string;
   name: string;
@@ -63,6 +64,22 @@ export class SanctionCaseFile extends TenantScopedEntity {
 
   @Column({ type: 'jsonb' })
   owners: CaseOwner[];
+
+  /**
+   * Responsables del proceso, fijados al abrirlo (IPA) o al citar (PSC): los
+   * destinatarios principales de sus actos. En IPA, los propietarios.
+   */
+  @Column({
+    name: 'respondent_capacity',
+    type: 'enum',
+    enum: RespondentCapacity,
+    enumName: 'case_respondent_capacity',
+    default: RespondentCapacity.Owner,
+  })
+  respondentCapacity: RespondentCapacity;
+
+  @Column({ type: 'jsonb' })
+  respondents: CaseOwner[];
 
   /** [UBICACION UNIDAD PRIVADA]. */
   @Column({

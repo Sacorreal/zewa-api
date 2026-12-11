@@ -1,4 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
+import type { CaseNoticeEmails } from '../../sanction-documents/case-emails';
 import type {
   SanctionPdfTemplate,
   SanctionTemplateSet,
@@ -8,12 +9,14 @@ import type { SanctionDocumentKind } from '../entities/sanction-document.entity'
 
 /**
  * Lo propio de cada tipo de proceso (IPA, PSC) para el motor común del
- * expediente: hoy, su juego de plantillas. Cada flujo la registra en
- * `SanctionFlowRegistry` desde su `onModuleInit`.
+ * expediente: su juego de plantillas PDF y los cuerpos de los correos de sus
+ * actos. Cada flujo la registra en `SanctionFlowRegistry` desde su
+ * `onModuleInit`.
  */
 export interface SanctionFlowPolicy {
   processType: SanctionProcessType;
   templates: SanctionTemplateSet;
+  emails: CaseNoticeEmails;
 }
 
 @Injectable()

@@ -3,7 +3,10 @@ import {
   type FineRule,
   FineModifierKind,
 } from '../fine-assessment/rules/fine-rule';
-import { RespondentCapacity } from '../sanction-cases/case-respondents';
+import {
+  describeRespondentCapacity,
+  type RespondentNames,
+} from '../sanction-cases/respondent-capacity';
 import {
   formatCitations,
   formatLongDate,
@@ -35,10 +38,7 @@ export interface PscEvidenceItem {
   fileName: string;
 }
 
-export interface PscRespondentNames {
-  capacity: RespondentCapacity;
-  names: readonly string[];
-}
+export type PscRespondentNames = RespondentNames;
 
 /** Antecedente en firme contado para la reincidencia, con su resolución si la tiene. */
 export interface PscPrecedentItem {
@@ -94,16 +94,6 @@ export function describeEvidence(
       return `P${index + 1}. ${EVIDENCE_KIND_WORDING[kind]}: ${description}${format ? ` (${format})` : ''}.`;
     })
     .join('\n');
-}
-
-/** [CALIDAD RESPONSABLE]: «arrendatario», «propietarios»... */
-export function describeRespondentCapacity({
-  capacity,
-  names,
-}: PscRespondentNames): string {
-  const singular =
-    capacity === RespondentCapacity.Lessee ? 'arrendatario' : 'propietario';
-  return names.length > 1 ? `${singular}s` : singular;
 }
 
 /** [AGRAVANTES Y ATENUANTES] con su porcentaje. */

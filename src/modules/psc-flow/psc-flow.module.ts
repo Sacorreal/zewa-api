@@ -7,6 +7,7 @@ import { PropertiesModule } from '../properties/properties.module';
 import { SanctionFlowRegistry } from '../sanction-cases/flow/sanction-flow-policy';
 import { SanctionCasesModule } from '../sanction-cases/sanction-cases.module';
 import { PSC_TEMPLATES } from '../sanction-documents/pdf-templates/psc-templates';
+import { PSC_NOTICE_EMAILS } from '../sanction-documents/psc-case-emails';
 import { SanctionProcessesModule } from '../sanction-processes/sanction-processes.module';
 import { SanctionProcessType } from '../sanction-processes/entities/sanction-process.entity';
 import { SanctionSettingsModule } from '../sanction-settings/sanction-settings.module';
@@ -60,6 +61,7 @@ export class PscFlowModule implements OnModuleInit {
     this.flows.register({
       processType: SanctionProcessType.Coexistence,
       templates: PSC_TEMPLATES,
+      emails: PSC_NOTICE_EMAILS,
     });
   }
 }

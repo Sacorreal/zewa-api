@@ -6,6 +6,9 @@ import {
   link,
   paragraph,
 } from '../../shared/notifications/email/templates/email-layout';
+import type { SanctionDocument } from '../sanction-cases/entities/sanction-document.entity';
+import { formatLongDate } from './template-formatters';
+import type { TemplateValues } from './template-variables';
 
 /** Datos del expediente que comparten todos sus correos. */
 export interface CaseEmailContext {
@@ -84,6 +87,45 @@ export function formalNoticeEmail(
     blocks,
   };
 }
+
+/** Lo que el motor entrega al correo de un acto notificado (un correo por persona). */
+export interface NoticeEmailInput {
+  recipientName: string;
+  document: Pick<SanctionDocument, 'kind' | 'title' | 'issuedOn'>;
+  /** Variables del expediente y del acto. */
+  values: TemplateValues;
+  action?: CaseEmailAction;
+  stageNote?: string;
+}
+
+/**
+ * Cuerpos de los correos de los actos de cada flujo: la notificación a los
+ * destinatarios principales y, si el flujo la tiene, la copia informativa
+ * (sin enlaces a los formularios) a quienes no son responsables.
+ */
+export interface CaseNoticeEmails {
+  formalNotice(
+    context: CaseEmailContext,
+    input: NoticeEmailInput,
+  ): EmailContent;
+  /** `null` si el acto no genera copia informativa. */
+  informativeCopy?(
+    context: CaseEmailContext,
+    input: NoticeEmailInput,
+  ): EmailContent | null;
+}
+
+/** Correos del flujo IPA: notificación formal al propietario o al apoderado. */
+export const IPA_NOTICE_EMAILS: CaseNoticeEmails = {
+  formalNotice: (context, { recipientName, document, action, stageNote }) =>
+    formalNoticeEmail(context, {
+      recipientName,
+      documentTitle: document.title,
+      issuedOn: formatLongDate(document.issuedOn),
+      action,
+      stageNote,
+    }),
+};
 
 /** Nota de la citación: derecho de defensa y plazo judicial (art. 29 C. P. y art. 62 Ley 675). */
 export const SUMMONS_STAGE_NOTE =

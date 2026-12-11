@@ -40,10 +40,17 @@ const localConnection = (read: EnvReader): ConnectionOptions => ({
   database: readRequired(read, 'DB_NAME'),
 });
 
+/**
+ * Los paneles de variables (p. ej. Railway) guardan el PEM en una línea con
+ * `\n` literales, que Node no acepta como certificado.
+ */
+const readCertificate = (read: EnvReader, key: string): string | undefined =>
+  readOptional(read, key)?.replace(/\\n/g, '\n');
+
 const remoteConnection = (read: EnvReader): ConnectionOptions => ({
   url: readRequired(read, 'DATABASE_URL'),
   ssl: {
-    ca: readOptional(read, 'DB_SSL_CA'),
+    ca: readCertificate(read, 'DB_SSL_CA'),
     rejectUnauthorized:
       readOptional(read, 'DB_SSL_REJECT_UNAUTHORIZED') !== 'false',
   },

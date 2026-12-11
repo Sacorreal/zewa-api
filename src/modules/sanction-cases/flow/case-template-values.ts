@@ -1,11 +1,44 @@
+import type { FineAssessment } from '../../fine-assessment/entities/fine-assessment.entity';
 import { formatPesos } from '../../fine-assessment/rules/fine-wording';
 import {
+  type SanctionOutcome,
+  sanctionClassValues,
+} from '../../sanction-documents/sanction-class-values';
+import {
+  joinNames,
   longDateOrNull,
   termWording,
 } from '../../sanction-documents/template-formatters';
 import type { TemplateValues } from '../../sanction-documents/template-variables';
 import type { CaseUrls } from '../links/sanction-case-links';
+import { describeRespondentCapacity } from '../respondent-capacity';
 import type { CaseContext } from './case-context';
+
+/** Sanción fijada en el expediente (hoy, la multa tasada en pesos). */
+export const sanctionOutcomeOf = (
+  assessment: FineAssessment | null,
+): SanctionOutcome | null =>
+  assessment
+    ? {
+        kind: 'PECUNIARY',
+        amount: assessment.amount,
+        equivalence: assessment.equivalence,
+      }
+    : null;
+
+/** [NOMBRE RESPONSABLE] y [CALIDAD RESPONSABLE] fijados en el expediente. */
+export function respondentValues({
+  caseFile,
+}: Pick<CaseContext, 'caseFile'>): TemplateValues {
+  const names = caseFile.respondents.map(({ name }) => name);
+  return {
+    respondentNames: joinNames(names),
+    respondentCapacity: describeRespondentCapacity({
+      capacity: caseFile.respondentCapacity,
+      names,
+    }),
+  };
+}
 
 /**
  * Variables del expediente que resuelve el sistema (lo fijado al abrirlo y en
@@ -19,11 +52,17 @@ export function caseTemplateValues(
   return {
     unitLocation: caseFile.unitLocation,
     ownerNames: caseFile.ownerNames,
+    ...respondentValues({ caseFile }),
     reason: caseFile.reason,
     assemblyDate: longDateOrNull(caseFile.assemblyDate),
     sanctionAmount: assessment ? formatPesos(assessment.amount) : null,
     sanctionEquivalence: assessment?.equivalence ?? null,
     sanctionBasis: assessment?.basis ?? null,
+    conduct: assessment?.conduct ?? null,
+    ...sanctionClassValues(
+      sanctionOutcomeOf(assessment),
+      caseFile.accountingChargeOn,
+    ),
     defenseTermDays: termWording(terms.defenseTermDays),
     appealTermDays: termWording(terms.appealTermDays),
     councilResponseDays: termWording(terms.councilResponseDays),

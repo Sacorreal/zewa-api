@@ -96,6 +96,45 @@ export function spanishNumberWords(
   return withGender(parts.join(' '), gender);
 }
 
+const MILLION = 1_000_000;
+
+/** Entero menor de un millón en letras: «mil», «veintiún mil doscientos». */
+function belowMillionWords(value: number): string {
+  const thousands = Math.floor(value / 1000);
+  const rest = value % 1000;
+  const parts: string[] = [];
+  if (thousands) {
+    parts.push(
+      thousands === 1 ? 'mil' : `${spanishNumberWords(thousands)} mil`,
+    );
+  }
+  if (rest || !thousands) parts.push(spanishNumberWords(rest));
+  return parts.join(' ');
+}
+
+/**
+ * Entero de 0 a 999.999.999.999 en letras, en la forma que va delante de un
+ * sustantivo masculino: «un millón doscientos mil», «veintiún mil».
+ */
+export function integerWords(value: number): string {
+  if (!Number.isInteger(value) || value < 0 || value >= MILLION * MILLION) {
+    throw new RangeError(`Sin forma en letras para ${value}.`);
+  }
+  const millions = Math.floor(value / MILLION);
+  const rest = value % MILLION;
+  if (!millions) return belowMillionWords(rest);
+  const head =
+    millions === 1 ? 'un millón' : `${belowMillionWords(millions)} millones`;
+  return rest ? `${head} ${belowMillionWords(rest)}` : head;
+}
+
+/** [VALOR SANCION EN LETRAS]: «trescientos cincuenta mil pesos m/cte.», «dos millones de pesos m/cte.». */
+export function pesosInWords(amount: number): string {
+  const value = Math.round(amount);
+  const exactMillions = value >= MILLION && value % MILLION === 0;
+  return `${integerWords(value)}${exactMillions ? ' de' : ''} pesos m/cte.`;
+}
+
 const decimal = (value: number): string =>
   String(Number(value.toFixed(4))).replace('.', ',');
 

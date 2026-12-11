@@ -7,12 +7,9 @@ import {
 } from '../properties/entities/property.entity';
 import { registeredOccupantsOf } from './case-occupants';
 import type { CaseOwner } from './entities/sanction-case-file.entity';
+import { RespondentCapacity } from './respondent-capacity';
 
-/** Calidad de los responsables del proceso ([CALIDAD RESPONSABLE]). */
-export enum RespondentCapacity {
-  Lessee = 'LESSEE',
-  Owner = 'OWNER',
-}
+export { RespondentCapacity };
 
 /** Situación del censo que conviene corregir antes de citar. */
 export enum RespondentWarning {

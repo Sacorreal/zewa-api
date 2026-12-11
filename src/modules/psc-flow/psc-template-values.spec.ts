@@ -1,6 +1,9 @@
 import { pscRule } from '../fine-assessment/rules/fine-rule.fixtures';
 import { FineModifierKind } from '../fine-assessment/rules/fine-rule';
-import { RespondentCapacity } from '../sanction-cases/case-respondents';
+import {
+  describeRespondentCapacity,
+  RespondentCapacity,
+} from '../sanction-cases/respondent-capacity';
 import { IncidentTimeKind } from './incident-time';
 import {
   OffenderCapacity,
@@ -12,7 +15,6 @@ import {
   describeModifiers,
   describeNextStep,
   describePrecedents,
-  describeRespondentCapacity,
   type PscOpeningInput,
   pscOpeningValues,
 } from './psc-template-values';

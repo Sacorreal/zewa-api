@@ -141,7 +141,7 @@ export class CaseTimerRunner {
       return false;
     }
     const deadline = formatLongDate(caseFile.defenseDeadline);
-    await this.acts.notifyOwners(
+    await this.acts.notifyRespondents(
       work,
       context,
       SanctionMessageKind.DefenseReminder,

@@ -18,6 +18,11 @@ import {
   effectiveOnParams,
   effectiveRoleExistsSql,
 } from '../users/role-assignment-rules';
+import {
+  type CaseAudience,
+  caseAudience,
+  type CaseParties,
+} from './case-audience';
 import { registeredOccupantsOf } from './case-occupants';
 import type { CaseOwner } from './entities/sanction-case-file.entity';
 import { SanctionRecipientRole } from './entities/sanction-notification.entity';
@@ -30,9 +35,10 @@ export const SANCTION_PROXY_SCOPES: readonly ProxyAuthorizationScope[] = [
 ];
 
 /**
- * Destinatarios de los correos del expediente: propietarios (fijados al
- * abrirlo), apoderados con poder vigente sobre la unidad, el correo colectivo
- * del Consejo y las personas con rol de administrador o contador.
+ * Destinatarios de los correos del expediente: responsables (fijados en el
+ * expediente), apoderados con poder vigente sobre la unidad, copias
+ * informativas, el correo colectivo del Consejo y las personas con rol de
+ * administrador o contador.
  */
 @Injectable()
 export class CaseRecipients {
@@ -56,26 +62,17 @@ export class CaseRecipients {
     );
   }
 
-  /** Propietarios y apoderados: los destinatarios de los actos del expediente. */
-  async principalsOf(
+  /** Destinatarios de los actos: responsables, apoderados y copias informativas. */
+  async audienceOf(
     manager: EntityManager,
     tenantId: string,
     propertyId: string,
-    owners: readonly CaseOwner[],
-  ): Promise<CaseRecipient[]> {
-    const ownerRecipients = owners
-      .filter((owner): owner is CaseOwner & { email: string } =>
-        Boolean(owner.email),
-      )
-      .map(({ name, email }) => ({
-        role: SanctionRecipientRole.Owner,
-        name,
-        email,
-      }));
-    return [
-      ...ownerRecipients,
-      ...(await this.proxiesOf(manager, tenantId, propertyId)),
-    ];
+    parties: CaseParties,
+  ): Promise<CaseAudience> {
+    return caseAudience(
+      parties,
+      await this.proxiesOf(manager, tenantId, propertyId),
+    );
   }
 
   async proxiesOf(
