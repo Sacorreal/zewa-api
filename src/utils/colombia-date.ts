@@ -13,3 +13,7 @@ export const todayInColombia = (now: Date = new Date()): string =>
 /** Fecha calendario en Colombia de un instante (p. ej. la respuesta a un correo). */
 export const colombiaDateOf = (instant: Date): string =>
   COLOMBIA_DATE.format(instant);
+
+/** Año calendario en Colombia de un instante (los consecutivos anuales reinician el 1.º de enero). */
+export const colombiaYearOf = (instant: Date = new Date()): number =>
+  Number(COLOMBIA_DATE.format(instant).slice(0, 4));

@@ -20,6 +20,7 @@ import { InvitationsModule } from './modules/invitations/invitations.module';
 import { PropertiesModule } from './modules/properties/properties.module';
 import { CensusModule } from './modules/census/census.module';
 import { CouncilModule } from './modules/council/council.module';
+import { CouncilSessionsModule } from './modules/council-sessions/council-sessions.module';
 import { DefenseAnalysisModule } from './modules/defense-analysis/defense-analysis.module';
 import { FineAssessmentModule } from './modules/fine-assessment/fine-assessment.module';
 import { TenantWorkspaceModule } from './modules/tenant-workspace/tenant-workspace.module';
@@ -67,6 +68,7 @@ import { StorageDevModule, StorageModule } from './shared/storage';
     IpaFlowModule,
     PscFlowModule,
     CouncilModule,
+    CouncilSessionsModule,
     AiContextModule,
     DefenseAnalysisModule,
     FineAssessmentModule,

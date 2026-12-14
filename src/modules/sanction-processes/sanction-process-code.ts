@@ -1,3 +1,4 @@
+import { colombiaYearOf } from '../../utils/colombia-date';
 import type { PropertyUnit } from '../properties/property-key';
 import type { SanctionProcessType } from './entities/sanction-process.entity';
 
@@ -8,11 +9,6 @@ export interface SanctionProcessCodeParts {
   year: number;
   number: number;
 }
-
-const COLOMBIA_YEAR = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/Bogota',
-  year: 'numeric',
-});
 
 /** Agrupación y unidad en un solo bloque (`2` + `1301` → `21301`; sin agrupación, solo la unidad). */
 export const propertySegment = ({ section, unit }: PropertyUnit): string =>
@@ -30,4 +26,4 @@ export const formatSanctionProcessCode = ({
 
 /** Año calendario en Colombia: el consecutivo reinicia cada 1.º de enero. */
 export const sanctionYear = (now: Date = new Date()): number =>
-  Number(COLOMBIA_YEAR.format(now));
+  colombiaYearOf(now);

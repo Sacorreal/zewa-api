@@ -10,6 +10,10 @@ import {
   PSC_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
   PSC_ROLE_GRANTS,
 } from '../../src/migrations/1797700000000-PscFineCapabilities';
+import {
+  COUNCIL_SESSION_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+  COUNCIL_SESSION_ROLE_GRANTS,
+} from '../../src/migrations/1798600000000-CouncilSessions';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { LLM_OPTIONS, LlmProvider } from '../../src/shared/ai';
@@ -54,6 +58,7 @@ const TABLES = [
   'defense_decisions',
   'defense_analysis_revisions',
   'defense_analyses',
+  'council_minutes_sequences',
   'council_members',
   'council_settings',
   'auth_sessions',
@@ -134,12 +139,15 @@ export async function resetDatabase(dataSource: DataSource): Promise<void> {
 export const ADMINISTRATOR_EXCLUSIONS = [
   ...ADMINISTRATOR_EXCLUDED_CAPABILITIES,
   ...PSC_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+  ...COUNCIL_SESSION_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
 ];
 
 /** Reparto por rol de todas las migraciones (sin el administrador, que recibe el resto). */
-const ROLE_GRANTS = [SANCTION_FLOW_ROLE_GRANTS, PSC_ROLE_GRANTS].flatMap(
-  (grants) => Object.entries(grants),
-);
+const ROLE_GRANTS = [
+  SANCTION_FLOW_ROLE_GRANTS,
+  PSC_ROLE_GRANTS,
+  COUNCIL_SESSION_ROLE_GRANTS,
+].flatMap((grants) => Object.entries(grants));
 
 /** Deja roles, capacidades y sus vínculos como los siembra la migración. */
 export async function restoreAuthorizationSeed(

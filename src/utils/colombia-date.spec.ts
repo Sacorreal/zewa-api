@@ -1,4 +1,8 @@
-import { colombiaDateOf, todayInColombia } from './colombia-date';
+import {
+  colombiaDateOf,
+  colombiaYearOf,
+  todayInColombia,
+} from './colombia-date';
 
 describe('colombia-date', () => {
   it('usa la fecha de Colombia aunque en UTC ya sea el día siguiente', () => {
@@ -11,5 +15,10 @@ describe('colombia-date', () => {
     expect(todayInColombia(new Date('2026-01-05T15:00:00Z'))).toBe(
       '2026-01-05',
     );
+  });
+
+  it('toma el año de Colombia en el cambio de año', () => {
+    expect(colombiaYearOf(new Date('2027-01-01T03:00:00Z'))).toBe(2026);
+    expect(colombiaYearOf(new Date('2027-01-01T05:00:00Z'))).toBe(2027);
   });
 });

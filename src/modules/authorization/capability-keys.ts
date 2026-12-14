@@ -18,6 +18,8 @@ export const Capability = {
   AssembliesManage: 'assemblies.manage',
   CouncilView: 'council.view',
   CouncilManage: 'council.manage',
+  CouncilSessionsView: 'council.sessions.view',
+  CouncilSessionsManage: 'council.sessions.manage',
   SanctionsView: 'sanctions.view',
   SanctionsManage: 'sanctions.manage',
   SanctionNumberingManage: 'sanctions.numbering.manage',

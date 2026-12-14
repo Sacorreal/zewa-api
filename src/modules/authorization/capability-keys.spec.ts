@@ -15,6 +15,11 @@ import {
 } from '../../migrations/1797700000000-PscFineCapabilities';
 import { PSC_REGISTRATION_CAPABILITY_SEED } from '../../migrations/1797900000000-PscRegistration';
 import { MEASURE_CAPABILITY_SEED } from '../../migrations/1798400000000-SanctionFirmness';
+import {
+  COUNCIL_SESSION_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+  COUNCIL_SESSION_CAPABILITY_SEED,
+  COUNCIL_SESSION_ROLE_GRANTS,
+} from '../../migrations/1798600000000-CouncilSessions';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import {
   CAPABILITY_DOMAIN_PATTERN,
@@ -31,6 +36,7 @@ const ALL_CAPABILITY_SEEDS = [
   ...PSC_CAPABILITY_SEED,
   ...PSC_REGISTRATION_CAPABILITY_SEED,
   ...MEASURE_CAPABILITY_SEED,
+  ...COUNCIL_SESSION_CAPABILITY_SEED,
 ];
 
 describe('catálogo de roles y capacidades', () => {
@@ -53,6 +59,8 @@ describe('catálogo de roles y capacidades', () => {
       ...ADMINISTRATOR_EXCLUDED_CAPABILITIES,
       ...Object.values(PSC_ROLE_GRANTS).flat(),
       ...PSC_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
+      ...Object.values(COUNCIL_SESSION_ROLE_GRANTS).flat(),
+      ...COUNCIL_SESSION_ADMINISTRATOR_EXCLUDED_CAPABILITIES,
     ];
     expect(granted.filter((key) => !known.has(key))).toEqual([]);
     expect(SANCTION_FLOW_ROLE_GRANTS.ADMINISTRADOR).not.toContain(
@@ -77,6 +85,21 @@ describe('catálogo de roles y capacidades', () => {
     expect(PSC_ROLE_GRANTS.COMITE_CONVIVENCIA).toEqual([
       'sanctions.conciliation.record',
     ]);
+  });
+
+  it('gestionar las sesiones del Consejo es solo del Consejo; el administrador consulta', () => {
+    expect(COUNCIL_SESSION_ADMINISTRATOR_EXCLUDED_CAPABILITIES).toEqual([
+      'council.sessions.manage',
+    ]);
+    expect(COUNCIL_SESSION_ROLE_GRANTS.ADMINISTRADOR).toEqual([
+      'council.sessions.view',
+    ]);
+    expect(COUNCIL_SESSION_ROLE_GRANTS.CONSEJO_ADMINISTRACION).toEqual(
+      expect.arrayContaining([
+        'council.sessions.view',
+        'council.sessions.manage',
+      ]),
+    );
   });
 
   it('la migración siembra los diez roles del requerimiento', () => {
