@@ -12,6 +12,8 @@ export function isEmailProviderName(value: string): value is EmailProviderName {
 export interface EmailAttachment {
   filename: string;
   content: Buffer;
+  /** Tipo MIME explícito (p. ej. `text/calendar; method=REQUEST`); si falta, lo deduce el proveedor. */
+  contentType?: string;
 }
 
 /** Mensaje listo para entregar, independiente del proveedor. */

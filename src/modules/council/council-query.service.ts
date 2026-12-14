@@ -55,6 +55,18 @@ export class CouncilQueryService {
     return this.toViews(members);
   }
 
+  /** Miembros que aceptaron su nombramiento: el universo de convocados y firmantes de las sesiones. */
+  activeMembers(
+    tenantId: string,
+    manager?: EntityManager,
+  ): Promise<CouncilMember[]> {
+    const repository = manager?.getRepository(CouncilMember) ?? this.members;
+    return repository.find({
+      where: { tenantId, status: CouncilMemberStatus.Active },
+      order: { memberName: 'ASC' },
+    });
+  }
+
   /** Nombramiento vigente (aceptado) de la persona en el consejo, si lo tiene. */
   seatOf(
     tenantId: string,

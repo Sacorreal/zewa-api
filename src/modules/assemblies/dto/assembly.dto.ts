@@ -1,14 +1,5 @@
-import { Type } from 'class-transformer';
-import {
-  IsIn,
-  IsInt,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MaxLength,
-  Min,
-} from 'class-validator';
+import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { DeclaredFileDto } from '../../../shared/http/declared-file.dto';
 import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
 import { IsCalendarDate } from '../../../shared/http/validators/is-calendar-date.validator';
 import { Trim } from '../../../shared/http/transforms';
@@ -16,7 +7,6 @@ import {
   ASSEMBLY_DOCUMENT_NAME_MAX_LENGTH,
   AssemblyDocumentType,
 } from '../entities/assembly-document.entity';
-import { ASSEMBLY_UPLOAD_LIMITS } from '../entities/assembly-upload.entity';
 import { AssemblyStatus, AssemblyType } from '../entities/assembly.entity';
 
 const SEARCH_MAX_LENGTH = 50;
@@ -47,27 +37,7 @@ export class ListAssembliesQueryDto extends PaginationQueryDto {
   status?: AssemblyStatus;
 }
 
-/** Archivo declarado para la subida directa: viaja del navegador al storage. */
-abstract class FileUploadRequestDto {
-  @Trim()
-  @IsString()
-  @IsNotEmpty({ message: 'Falta el nombre del archivo.' })
-  @MaxLength(ASSEMBLY_UPLOAD_LIMITS.fileName)
-  fileName: string;
-
-  /** Vacío si el navegador no reconoce el formato. */
-  @IsOptional()
-  @IsString()
-  @MaxLength(ASSEMBLY_UPLOAD_LIMITS.contentType)
-  contentType?: string;
-
-  @Type(() => Number)
-  @IsInt()
-  @Min(1, { message: 'El archivo está vacío.' })
-  sizeBytes: number;
-}
-
-export class RequestDocumentUploadDto extends FileUploadRequestDto {
+export class RequestDocumentUploadDto extends DeclaredFileDto {
   @IsIn(Object.values(AssemblyDocumentType), {
     message: 'Tipo de documento desconocido.',
   })
@@ -82,7 +52,7 @@ export class RequestDocumentUploadDto extends FileUploadRequestDto {
 }
 
 /** Poder de un inmueble elegido de la estructura del conjunto (unidad). */
-export class RequestProxyUploadDto extends FileUploadRequestDto {
+export class RequestProxyUploadDto extends DeclaredFileDto {
   @IsUUID('all', { message: 'Elige la unidad.' })
   propertyId: string;
 }

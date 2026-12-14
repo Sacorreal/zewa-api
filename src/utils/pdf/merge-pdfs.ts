@@ -16,9 +16,15 @@ export class InvalidPdfError extends Error {
   }
 }
 
+/**
+ * pdf-lib acepta en silencio un archivo con la cabecera `%PDF` pero sin
+ * estructura, y falla después; leer sus páginas lo detecta al cargarlo.
+ */
 async function loadPdf({ fileName, content }: PdfSource): Promise<PDFDocument> {
   try {
-    return await PDFDocument.load(content);
+    const document = await PDFDocument.load(content);
+    document.getPageCount();
+    return document;
   } catch {
     throw new InvalidPdfError(fileName);
   }

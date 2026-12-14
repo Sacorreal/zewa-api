@@ -10,7 +10,7 @@ import { Property } from '../properties/entities/property.entity';
 import { findTenantProperty } from '../properties/find-tenant-property';
 import { AssembliesQueryService } from './assemblies-query.service';
 import type { AssemblyDetailView, UploadTargetView } from './assemblies.views';
-import { assertFileAllowed } from './assembly-file-rules';
+import { assertFileAllowed } from '../../utils/files/file-rules';
 import { ASSEMBLY_PROXY_RULE } from './assembly-proxy-rules';
 import { AssemblyUploads } from './assembly-uploads';
 import type { RequestProxyUploadDto } from './dto/assembly.dto';

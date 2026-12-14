@@ -10,6 +10,10 @@ import { escapeHtml } from '../shared/notifications/email/templates/escape-html'
 import { councilMemberAppointedTemplate } from '../shared/notifications/email/templates/council-member-appointed.template';
 import { councilMemberRemovedTemplate } from '../shared/notifications/email/templates/council-member-removed.template';
 import { councilNotificationEmailRegisteredTemplate } from '../shared/notifications/email/templates/council-notification-email-registered.template';
+import {
+  councilSessionCancelledTemplate,
+  councilSessionConvenedTemplate,
+} from '../shared/notifications/email/templates/council-session.templates';
 import { invitationCreatedTemplate } from '../shared/notifications/email/templates/invitation-created.template';
 import { memberActivationTemplate } from '../shared/notifications/email/templates/member-activation.template';
 import { trimTrailingSlash } from '../utils/url';
@@ -75,6 +79,20 @@ function buildPreviews(appWebUrl: string, tenant: TenantEmailBrand): Preview[] {
     expiresAt: inOneWeek,
   };
 
+  const councilSession = {
+    inviteeId: 'preview',
+    tenantId: 'preview',
+    email: 'ana@ejemplo.com',
+    memberName: 'Ana Gómez',
+    kind: 'ORDINARY' as const,
+    heldAt: inOneWeek,
+    modality: 'VIRTUAL' as const,
+    location: null,
+    meetingUrl: 'https://meet.example.com/consejo',
+    purpose: 'Aprobar el presupuesto de 2027 y revisar el avance de las obras.',
+    calendarUid: 'council-session-preview@zewa',
+  };
+
   return [
     {
       file: 'council-member-appointed.html',
@@ -115,6 +133,25 @@ function buildPreviews(appWebUrl: string, tenant: TenantEmailBrand): Preview[] {
           tenantId: 'preview',
           email: 'consejo@ejemplo.com',
           registeredAt: new Date(),
+        },
+        tenantContext,
+      ),
+    },
+    {
+      file: 'council-session-convened.html',
+      label: 'Consejo: convocatoria a sesión (a nombre del conjunto)',
+      email: councilSessionConvenedTemplate(
+        { ...councilSession, responseToken: 'token-de-ejemplo' },
+        tenantContext,
+      ),
+    },
+    {
+      file: 'council-session-cancelled.html',
+      label: 'Consejo: cancelación de la sesión (a nombre del conjunto)',
+      email: councilSessionCancelledTemplate(
+        {
+          ...councilSession,
+          reason: 'Se reprograma por falta de quórum.',
         },
         tenantContext,
       ),

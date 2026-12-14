@@ -7,7 +7,7 @@ import {
   GB,
   MB,
   PDF,
-} from './assembly-file-rules';
+} from '../../utils/files/file-rules';
 import { AssemblyDocumentType } from './entities/assembly-document.entity';
 
 const PDF_OR_SPREADSHEET: FileFormat = {

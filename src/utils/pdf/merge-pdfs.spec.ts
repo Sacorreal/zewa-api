@@ -29,4 +29,13 @@ describe('mergePdfs', () => {
     await expect(promise).rejects.toThrow(InvalidPdfError);
     await expect(promise).rejects.toThrow('dañado.pdf');
   });
+
+  it('rechaza un archivo con la cabecera %PDF pero sin estructura', async () => {
+    await expect(
+      countPdfPages({
+        fileName: 'acta.pdf',
+        content: Buffer.from('%PDF-1.7 dañado'),
+      }),
+    ).rejects.toThrow(InvalidPdfError);
+  });
 });

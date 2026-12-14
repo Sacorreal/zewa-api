@@ -2,6 +2,7 @@
 export const STORAGE_CATEGORIES = [
   'assemblies',
   'branding',
+  'council-sessions',
   'documents',
   'invoices',
   'proxy-authorizations',

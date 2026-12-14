@@ -16,11 +16,8 @@ import {
   PROXIES_MERGED_LABEL,
 } from './assembly-document-rules';
 import { AssemblyAudit, assertClosable } from './assembly-lifecycle';
-import {
-  AssemblyUploads,
-  translateInvalidPdf,
-  type UploadEntity,
-} from './assembly-uploads';
+import { AssemblyUploads, type UploadEntity } from './assembly-uploads';
+import { translateInvalidPdf } from '../../utils/files/readable-pdf';
 import type { AssemblyDto, RequestDocumentUploadDto } from './dto/assembly.dto';
 import {
   AssemblyDocument,

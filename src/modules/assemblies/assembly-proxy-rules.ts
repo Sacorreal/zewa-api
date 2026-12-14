@@ -1,4 +1,4 @@
-import { type FileRule, MB, PDF } from './assembly-file-rules';
+import { type FileRule, MB, PDF } from '../../utils/files/file-rules';
 
 /** Poder de representación de un inmueble: un PDF legible por inmueble y asamblea. */
 export const ASSEMBLY_PROXY_RULE: FileRule = {

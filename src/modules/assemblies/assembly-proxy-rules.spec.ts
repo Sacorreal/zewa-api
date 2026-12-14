@@ -1,4 +1,4 @@
-import { assertFileAllowed } from './assembly-file-rules';
+import { assertFileAllowed } from '../../utils/files/file-rules';
 import { ASSEMBLY_PROXY_RULE } from './assembly-proxy-rules';
 
 describe('ASSEMBLY_PROXY_RULE', () => {

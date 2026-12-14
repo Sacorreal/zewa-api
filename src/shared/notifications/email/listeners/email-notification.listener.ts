@@ -5,18 +5,31 @@ import {
   EventBusService,
   OnAppEvent,
 } from '../../../events';
-import { TenantEmailBrandSource } from '../contracts/email-branding';
+import {
+  type TenantEmailBrand,
+  TenantEmailBrandSource,
+} from '../contracts/email-branding';
 import type {
   EmailTemplateContext,
   RenderedEmail,
   TenantEmailTemplate,
 } from '../contracts/email-template';
-import type { EmailOptions } from '../contracts/email.types';
+import type { EmailAttachment, EmailOptions } from '../contracts/email.types';
+import { emailAddressOf } from '../email-address';
+import { hashToken } from '../../../../utils/crypto/secure-token';
 import { EmailService } from '../email.service';
 import { StorageService } from '../../../storage';
 import { EMAIL_OPTIONS } from '../email.tokens';
 import { councilMemberAppointedTemplate } from '../templates/council-member-appointed.template';
 import { councilMemberRemovedTemplate } from '../templates/council-member-removed.template';
+import {
+  type CalendarOrganizer,
+  councilSessionCalendarAttachment,
+} from '../templates/council-session-calendar';
+import {
+  councilSessionCancelledTemplate,
+  councilSessionConvenedTemplate,
+} from '../templates/council-session.templates';
 import { councilNotificationEmailRegisteredTemplate } from '../templates/council-notification-email-registered.template';
 import { invitationCreatedTemplate } from '../templates/invitation-created.template';
 import { memberActivationTemplate } from '../templates/member-activation.template';
@@ -29,6 +42,8 @@ interface TenantEmail<E extends AppEventName> {
   template: TenantEmailTemplate<E>;
   payload: AppEventPayload<E>;
   idempotencyKey: string;
+  /** Adjuntos que dependen de la identidad del conjunto (p. ej. el `.ics`). */
+  attachmentsFor?: (tenant: TenantEmailBrand) => EmailAttachment[];
 }
 
 /**
@@ -38,6 +53,7 @@ interface TenantEmail<E extends AppEventName> {
 @Injectable()
 export class EmailNotificationListener {
   private readonly templateContext: EmailTemplateContext;
+  private readonly fromAddress: string;
 
   constructor(
     private readonly email: EmailService,
@@ -47,6 +63,7 @@ export class EmailNotificationListener {
     @Inject(EMAIL_OPTIONS) options: EmailOptions,
   ) {
     this.templateContext = { appWebUrl: options.appWebUrl };
+    this.fromAddress = emailAddressOf(options.from);
   }
 
   /**
@@ -140,6 +157,49 @@ export class EmailNotificationListener {
     });
   }
 
+  /** Convocatoria a una sesión del Consejo, con la invitación de calendario. */
+  @OnAppEvent('council-session.convened', { channel: 'email' })
+  async sendCouncilSessionConvocation(
+    payload: AppEventPayload<'council-session.convened'>,
+  ): Promise<void> {
+    await this.sendForTenant({
+      tenantId: payload.tenantId,
+      to: payload.email,
+      template: councilSessionConvenedTemplate,
+      payload,
+      // Cada enlace (convocatoria o reenvío) es un correo distinto; el token no viaja al proveedor.
+      idempotencyKey: `council-session-convened/${payload.inviteeId}/${hashToken(payload.responseToken).slice(0, 16)}`,
+      attachmentsFor: (tenant) => [
+        councilSessionCalendarAttachment(
+          payload,
+          'REQUEST',
+          this.organizerOf(tenant),
+        ),
+      ],
+    });
+  }
+
+  /** Cancelación de una sesión convocada: retira el evento del calendario. */
+  @OnAppEvent('council-session.cancelled', { channel: 'email' })
+  async sendCouncilSessionCancellation(
+    payload: AppEventPayload<'council-session.cancelled'>,
+  ): Promise<void> {
+    await this.sendForTenant({
+      tenantId: payload.tenantId,
+      to: payload.email,
+      template: councilSessionCancelledTemplate,
+      payload,
+      idempotencyKey: `council-session-cancelled/${payload.inviteeId}`,
+      attachmentsFor: (tenant) => [
+        councilSessionCalendarAttachment(
+          payload,
+          'CANCEL',
+          this.organizerOf(tenant),
+        ),
+      ],
+    });
+  }
+
   /**
    * Correo de un expediente sancionatorio, con sus PDF adjuntos. Si se
    * rastrea su entrega, informa el resultado por el bus: la primera entrega
@@ -219,8 +279,21 @@ export class EmailNotificationListener {
     template,
     payload,
     idempotencyKey,
+    attachmentsFor,
   }: TenantEmail<E>): Promise<void> {
-    const rendered = await this.renderForTenant(tenantId, template, payload);
-    await this.email.send(to, rendered, { idempotencyKey });
+    const tenant = await this.tenantBrands.brandOf(tenantId);
+    const rendered = template(payload, { ...this.templateContext, tenant });
+    await this.email.send(to, rendered, {
+      idempotencyKey,
+      attachments: attachmentsFor?.(tenant),
+    });
+  }
+
+  /** El conjunto organiza el evento, con su correo de contacto o el de envío. */
+  private organizerOf(tenant: TenantEmailBrand): CalendarOrganizer {
+    return {
+      tenantName: tenant.name,
+      email: tenant.replyTo ?? this.fromAddress,
+    };
   }
 }

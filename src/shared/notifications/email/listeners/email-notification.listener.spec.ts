@@ -139,6 +139,18 @@ describe('EmailNotificationListener', () => {
         handler: 'sendCouncilNotificationEmailRegistered',
       },
       {
+        event: 'council-session.convened',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendCouncilSessionConvocation',
+      },
+      {
+        event: 'council-session.cancelled',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendCouncilSessionCancellation',
+      },
+      {
         event: 'sanction-notice.requested',
         channel: 'email',
         provider: 'EmailNotificationListener',

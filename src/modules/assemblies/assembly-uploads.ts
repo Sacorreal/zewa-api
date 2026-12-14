@@ -1,15 +1,12 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-} from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import {
   arrivedUploadSize,
   assertDeclaredSize,
   StorageService,
 } from '../../shared/storage';
-import { countPdfPages, InvalidPdfError } from '../../utils/pdf';
+import { translateInvalidPdf } from '../../utils/files/readable-pdf';
+import { countPdfPages } from '../../utils/pdf';
 import type { AuditAction } from '../audit/audit-action';
 import type { AuditActor } from '../audit/audit-actor';
 import { AssembliesQueryService } from './assemblies-query.service';
@@ -200,18 +197,5 @@ export class AssemblyUploads {
         content: await this.storage.read(upload.tenantId, upload.storageKey),
       }),
     );
-  }
-}
-
-export async function translateInvalidPdf<T>(
-  operation: () => Promise<T>,
-): Promise<T> {
-  try {
-    return await operation();
-  } catch (error) {
-    if (error instanceof InvalidPdfError) {
-      throw new BadRequestException(error.message);
-    }
-    throw error;
   }
 }

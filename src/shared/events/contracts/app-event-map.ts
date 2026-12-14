@@ -1,5 +1,11 @@
 import type { EmailBlock } from '../../notifications/email/templates/email-layout';
 
+/** `CouncilSessionKind` (los contratos no dependen de los módulos de dominio). */
+export type CouncilSessionKindValue = 'ORDINARY' | 'EXTRAORDINARY';
+
+/** `ConvocationModality`. */
+export type CouncilSessionModalityValue = 'IN_PERSON' | 'VIRTUAL';
+
 /**
  * Catálogo tipado de eventos de dominio de ZEWA.
  * Cada clave es el nombre del evento y su valor, el payload que lo acompaña.
@@ -90,6 +96,40 @@ export interface AppEventMap {
     tenantId: string;
     email: string;
     registeredAt: Date;
+  };
+
+  // 🗓️ SESIONES DEL CONSEJO
+  // Correos a nombre del conjunto, uno por miembro convocado, con la
+  // invitación de calendario (`.ics`) adjunta.
+
+  /** Convocatoria (o su reenvío) a un miembro del consejo. */
+  'council-session.convened': {
+    inviteeId: string;
+    tenantId: string;
+    email: string;
+    memberName: string;
+    kind: CouncilSessionKindValue;
+    heldAt: Date;
+    modality: CouncilSessionModalityValue;
+    location: string | null;
+    meetingUrl: string | null;
+    purpose: string;
+    /** UID estable del evento de calendario: la cancelación retira el mismo evento. */
+    calendarUid: string;
+    /** Token en claro del enlace de respuesta: solo viaja en el correo. */
+    responseToken: string;
+  };
+
+  /** La sesión convocada se canceló: se avisa a cada convocado y se retira el evento. */
+  'council-session.cancelled': {
+    inviteeId: string;
+    tenantId: string;
+    email: string;
+    memberName: string;
+    kind: CouncilSessionKindValue;
+    heldAt: Date;
+    reason: string;
+    calendarUid: string;
   };
 
   // ⚖️ PROCESOS SANCIONATORIOS
