@@ -26,6 +26,10 @@ export enum SanctionDocumentKind {
   PscOpeningOrder = 'PSC_OPENING_ORDER',
   /** PSC: auto de cierre por cumplimiento de la medida no pecuniaria (paso 5.7). */
   ClosureMeasureFulfilled = 'CLOSURE_MEASURE_FULFILLED',
+  /** PSC: invitación a la audiencia de conciliación (paso 5.3.1). */
+  ConciliationInvitation = 'CONCILIATION_INVITATION',
+  /** PSC: auto de cierre por acuerdo de conciliación (paso 5.3.1). */
+  ClosureConciliated = 'CLOSURE_CONCILIATED',
 }
 
 /** Documento PDF expedido. Inmutable: conserva las variables con que se generó. */

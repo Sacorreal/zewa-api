@@ -11,11 +11,13 @@ import { SanctionDocument } from '../sanction-cases/entities/sanction-document.e
 import { loadCaseTrail } from '../sanction-cases/queries/case-trail';
 import {
   SanctionProcess,
+  SanctionProcessStatus,
   SanctionProcessType,
 } from '../sanction-processes/entities/sanction-process.entity';
 import { FIRM_STATUSES } from '../sanction-processes/sanction-process-transitions';
 import { formatCouncilAuthority } from '../sanction-settings/council-authority';
 import { formatUnitLocation } from '../tenants/unit-location-scheme';
+import { PscConciliationQueryService } from './conciliation/psc-conciliation-query.service';
 import { describeIncidentTime } from './incident-time';
 import { uploadedEvidenceOf } from './psc-evidence';
 import { describeReportSource } from './psc-incident';
@@ -42,6 +44,7 @@ export class PscCasesQueryService {
     private readonly schemes: UnitLocationSchemes,
     private readonly storage: StorageService,
     private readonly classifications: FineClassificationService,
+    private readonly conciliations: PscConciliationQueryService,
   ) {}
 
   requirementsOf(tenantId: string): Promise<PscRequirementsView> {
@@ -51,7 +54,18 @@ export class PscCasesQueryService {
   async unit(tenantId: string, propertyId: string): Promise<PscUnitView> {
     const manager = this.dataSource.manager;
     const property = await findTenantProperty(manager, tenantId, propertyId);
-    const [scheme, respondents, owners, lessees, previousCases] =
+    const unitCases = (statuses: readonly SanctionProcessStatus[]) =>
+      manager.getRepository(SanctionProcess).find({
+        select: { id: true, code: true },
+        where: {
+          tenantId,
+          propertyId,
+          type: SanctionProcessType.Coexistence,
+          status: In([...statuses]),
+        },
+        order: { createdAt: 'DESC' },
+      });
+    const [scheme, respondents, owners, lessees, previousCases, conciliated] =
       await Promise.all([
         this.schemes.of(tenantId),
         this.respondents.of(manager, tenantId, propertyId),
@@ -67,16 +81,8 @@ export class PscCasesQueryService {
           propertyId,
           PropertyRelation.Lessee,
         ),
-        manager.getRepository(SanctionProcess).find({
-          select: { id: true, code: true },
-          where: {
-            tenantId,
-            propertyId,
-            type: SanctionProcessType.Coexistence,
-            status: In([...FIRM_STATUSES]),
-          },
-          order: { createdAt: 'DESC' },
-        }),
+        unitCases(FIRM_STATUSES),
+        unitCases([SanctionProcessStatus.Conciliated]),
       ]);
     return {
       propertyId,
@@ -95,6 +101,7 @@ export class PscCasesQueryService {
         })),
       ],
       previousCases: previousCases.map(({ id, code }) => ({ id, code })),
+      conciliatedCases: conciliated.map(({ id, code }) => ({ id, code })),
     };
   }
 
@@ -102,24 +109,27 @@ export class PscCasesQueryService {
     const manager = this.dataSource.manager;
     const incident = await findPscIncidentOrFail(manager, tenantId, processId);
     const process = incident.sanctionProcess!;
-    const [scheme, respondents, evidence, trail, previous] = await Promise.all([
-      this.schemes.of(tenantId),
-      this.respondents.of(manager, tenantId, process.propertyId),
-      uploadedEvidenceOf(manager, tenantId, processId),
-      loadCaseTrail(manager, tenantId, processId),
-      incident.previousProcessId
-        ? manager.getRepository(SanctionProcess).findOneBy({
-            tenantId,
-            id: incident.previousProcessId,
-          })
-        : null,
-    ]);
+    const linkedCase = (id: string | null) =>
+      id
+        ? manager.getRepository(SanctionProcess).findOneBy({ tenantId, id })
+        : null;
+    const [scheme, respondents, evidence, trail, previous, breached] =
+      await Promise.all([
+        this.schemes.of(tenantId),
+        this.respondents.of(manager, tenantId, process.propertyId),
+        uploadedEvidenceOf(manager, tenantId, processId),
+        loadCaseTrail(manager, tenantId, processId),
+        linkedCase(incident.previousProcessId),
+        linkedCase(incident.breachedAgreementProcessId),
+      ]);
     const reporterProperty = incident.reporterPropertyId
       ? await findTenantProperty(manager, tenantId, incident.reporterPropertyId)
       : null;
-    const [confirmation, documents] = await Promise.all([
+    const unitLocation = formatUnitLocation(scheme, process.property!);
+    const [confirmation, documents, conciliation] = await Promise.all([
       this.classifications.confirmationOf(tenantId, processId),
       this.documentsOf(tenantId, processId),
+      this.conciliations.viewOf(incident, respondents, unitLocation),
     ]);
     const time = {
       kind: incident.timeKind,
@@ -135,7 +145,7 @@ export class PscCasesQueryService {
         propertyId: process.propertyId,
         createdAt: process.createdAt,
       },
-      unitLocation: formatUnitLocation(scheme, process.property!),
+      unitLocation,
       monthlyFee: process.property!.monthlyFee,
       editable: isRegistered(process),
       incident: {
@@ -171,6 +181,9 @@ export class PscCasesQueryService {
         previousProcess: previous
           ? { id: previous.id, code: previous.code }
           : null,
+        breachedAgreementProcess: breached
+          ? { id: breached.id, code: breached.code }
+          : null,
         councilAuthority: {
           basis: incident.councilAuthority,
           text: formatCouncilAuthority(incident.councilAuthority),
@@ -198,6 +211,7 @@ export class PscCasesQueryService {
         ? await this.classifications.confirmationView(confirmation)
         : null,
       documents,
+      conciliation,
       ...trail,
     };
   }

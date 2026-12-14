@@ -26,6 +26,8 @@ export enum SanctionAttachmentOrigin {
   Judicial = 'JUDICIAL',
   /** Soporte firmado o foto de una notificación física. */
   PhysicalNotice = 'PHYSICAL_NOTICE',
+  /** PSC: acta de la audiencia de conciliación o escrito de renuncia, que carga el comité. */
+  ConciliationRecord = 'CONCILIATION_RECORD',
 }
 
 export enum SanctionUploadStatus {

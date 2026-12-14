@@ -171,6 +171,24 @@ export class PscIncident {
   })
   previousProcess?: SanctionProcess | null;
 
+  /**
+   * Expediente PSC CONCILIADO cuyo acuerdo se incumplió, si este hecho nace de
+   * ese incumplimiento: el expediente no vuelve a la conciliación (CA-11).
+   */
+  @Column({
+    name: 'breached_agreement_process_id',
+    type: 'uuid',
+    nullable: true,
+  })
+  breachedAgreementProcessId: string | null;
+
+  @ManyToOne(() => SanctionProcess, { onDelete: 'RESTRICT' })
+  @JoinColumn({
+    name: 'breached_agreement_process_id',
+    foreignKeyConstraintName: 'FK_psc_incidents_breached_agreement',
+  })
+  breachedAgreementProcess?: SanctionProcess | null;
+
   /** [FUNDAMENTO COMPETENCIA CONSEJO] vigente al abrir el expediente. */
   @Column({ name: 'council_authority', type: 'jsonb' })
   councilAuthority: CouncilAuthorityBasis;

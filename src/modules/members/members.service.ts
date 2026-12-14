@@ -72,7 +72,7 @@ export class MembersService {
     document: ValidatedDocumentFile | undefined,
     actor: TenantActor,
   ): Promise<MemberDetailView> {
-    const membershipId = await this.withContractDocument(
+    const assignment = await this.withContractDocument(
       tenantId,
       dto.role,
       document,
@@ -106,11 +106,15 @@ export class MembersService {
           },
           manager,
         );
-        await this.assignTo(tenantId, membership, dto, stored, actor, manager);
-        return membership.id;
+        return this.assignTo(tenantId, membership, dto, stored, actor, manager);
       },
     );
-    return this.queries.detail(tenantId, membershipId, actor.membershipId);
+    this.roles.announceGranted(tenantId, assignment);
+    return this.queries.detail(
+      tenantId,
+      assignment.membershipId,
+      actor.membershipId,
+    );
   }
 
   async assign(
@@ -120,7 +124,7 @@ export class MembersService {
     document: ValidatedDocumentFile | undefined,
     actor: TenantActor,
   ): Promise<MemberDetailView> {
-    await this.withContractDocument(
+    const assignment = await this.withContractDocument(
       tenantId,
       dto.role,
       document,
@@ -130,9 +134,10 @@ export class MembersService {
           membershipId,
           manager,
         );
-        await this.assignTo(tenantId, membership, dto, stored, actor, manager);
+        return this.assignTo(tenantId, membership, dto, stored, actor, manager);
       },
     );
+    this.roles.announceGranted(tenantId, assignment);
     return this.queries.detail(tenantId, membershipId, actor.membershipId);
   }
 
@@ -253,7 +258,7 @@ export class MembersService {
     stored: ContractDocument | null,
     actor: TenantActor,
     manager: EntityManager,
-  ): Promise<void> {
+  ): Promise<MembershipRole> {
     assertNotSelf(actor, membership.id);
     if (!acceptsRoles(membership.status)) {
       throw new ConflictException(MEMBERSHIP_ENDED);
@@ -278,6 +283,7 @@ export class MembersService {
     if (requiresContract(dto.role)) {
       await this.saveContract(manager, tenantId, assignment, dto, stored);
     }
+    return assignment;
   }
 
   /** Asignación manual y activa del conjunto, que no sea de quien opera. */

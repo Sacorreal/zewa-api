@@ -31,6 +31,9 @@ export const CASE_PUBLIC_PATHS = {
   appealForm: (token: string) => `/expedientes/${token}/reposicion`,
 } as const;
 
+/** Formulario público de renuncia a la conciliación previa (`?token=`). */
+export const CONCILIATION_WAIVER_PATH = '/conciliacion/renuncia';
+
 /** Ficha del expediente en la zona del conjunto (con sesión). */
 export const caseWorkspacePath = (processId: string) =>
   `/conjunto/procesos-sancionatorios/${processId}`;
@@ -62,6 +65,16 @@ export class SanctionCaseLinks {
       defenseFormUrl: url(CASE_PUBLIC_PATHS.defenseForm(token)),
       appealFormUrl: url(CASE_PUBLIC_PATHS.appealForm(token)),
     };
+  }
+
+  /**
+   * [ENLACE RENUNCIA CONCILIACION]: formulario público de renuncia a la
+   * conciliación previa PSC, con el token de un solo uso del destinatario.
+   */
+  conciliationWaiverUrlFor(token: string): string {
+    return buildUrl(this.options.appWebUrl, CONCILIATION_WAIVER_PATH, {
+      token,
+    });
   }
 
   /** [ENLACE EXPEDIENTE ZEWA]: ficha interna, solo para avisos al personal. */

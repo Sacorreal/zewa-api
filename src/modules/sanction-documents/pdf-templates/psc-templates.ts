@@ -2,6 +2,7 @@ import { SanctionDocumentKind } from '../../sanction-cases/entities/sanction-doc
 import { CLOSURE_TEMPLATES } from './closure-templates';
 import {
   defineTemplate,
+  DocumentSigner,
   fields,
   heading,
   type SanctionTemplateSet,
@@ -11,6 +12,10 @@ import {
 
 const COUNCIL_SIGNATURE = (tenantName: string) =>
   signature('Atentamente,', 'CONSEJO DE ADMINISTRACIÓN', tenantName);
+
+/** Los documentos de la conciliación los firma el Comité de Convivencia. */
+const COMMITTEE_SIGNATURE = (tenantName: string) =>
+  signature('Atentamente,', 'COMITÉ DE CONVIVENCIA', tenantName);
 
 /** Encabezado de las resoluciones PSC: número, expediente, unidad y persona. */
 const resolutionHeader = (
@@ -645,6 +650,131 @@ export const PSC_TEMPLATES: SanctionTemplateSet = {
         ],
       },
       ...COUNCIL_SIGNATURE(values.tenantName),
+    ],
+  }),
+  /**
+   * INVITACION CONCILIACION COMITE (formato FR-PS-12): audiencia de
+   * conciliación previa (Ley 675, art. 58), sin el valor de la multa.
+   */
+  [SanctionDocumentKind.ConciliationInvitation]: defineTemplate({
+    kind: SanctionDocumentKind.ConciliationInvitation,
+    title: 'Invitación a audiencia de conciliación',
+    signer: DocumentSigner.Committee,
+    variables: [
+      'tenantName',
+      'processCode',
+      'issuedOn',
+      'conciliationParties',
+      'unitLocation',
+      'occurredOn',
+      'occurredTime',
+      'occurredPlace',
+      'reason',
+      'conduct',
+      'infringedRule',
+      'conciliationBasis',
+      'conciliationHearingDate',
+      'conciliationHearingTime',
+      'conciliationHearingPlace',
+      'conciliationDeadline',
+    ],
+    blocks: (values) => [
+      text(values.tenantName, true),
+      text(
+        'INVITACIÓN A AUDIENCIA DE CONCILIACIÓN — COMITÉ DE CONVIVENCIA',
+        true,
+      ),
+      fields(
+        ['EXPEDIENTE No', values.processCode],
+        ['FECHA DE CITACIÓN', values.issuedOn],
+        ['PARA', values.conciliationParties],
+        ['UNIDAD PRIVADA', values.unitLocation],
+      ),
+      heading('1. MOTIVO DE LA INVITACIÓN'),
+      text(
+        `El Comité de Convivencia del ${values.tenantName} ha recibido el reporte de la siguiente situación, ocurrida el día ${values.occurredOn}, ${values.occurredTime}, en ${values.occurredPlace}:`,
+      ),
+      text(values.reason),
+      text(
+        `El Consejo de Administración calificó provisionalmente estos hechos como la conducta ${values.conduct}, tipificada en ${values.infringedRule}.`,
+      ),
+      text(
+        `De conformidad con el artículo 58 de la Ley 675 de 2001 y con ${values.conciliationBasis}, antes de continuar con el proceso sancionatorio se les invita a una diligencia de conciliación, con el fin de llegar a un acuerdo amistoso que ponga fin a la controversia.`,
+      ),
+      heading('2. FECHA, HORA Y LUGAR'),
+      {
+        type: 'list',
+        items: [
+          `Fecha: ${values.conciliationHearingDate}`,
+          `Hora: ${values.conciliationHearingTime} (se solicita puntualidad)`,
+          `Lugar: ${values.conciliationHearingPlace}`,
+        ],
+      },
+      heading('3. PROCEDIMIENTO Y REGLAS'),
+      {
+        type: 'list',
+        ordered: true,
+        items: [
+          'Participación: la asistencia es voluntaria, pero altamente recomendada para evitar que el caso continúe en el proceso sancionatorio ante el Consejo de Administración.',
+          'Mediación: los miembros del Comité de Convivencia actúan como facilitadores, no como jueces. Su función es proponer fórmulas de arreglo.',
+          'Confidencialidad: lo expresado en la audiencia tiene carácter reservado y no podrá usarse como prueba en el proceso sancionatorio ni en procesos judiciales, salvo el acta final de la audiencia.',
+        ],
+      },
+      heading('4. ADVERTENCIA'),
+      text(
+        `Si el investigado no asiste sin justificación, si tras la audiencia no se logra un acuerdo o si al ${values.conciliationDeadline} no se ha registrado el resultado de la conciliación, el caso continuará con el proceso sancionatorio ante el Consejo de Administración, que notificará la citación a descargos con la sanción aplicable.`,
+      ),
+      text('Si se logra un acuerdo, el expediente se cerrará sin sanción.'),
+      heading('5. RENUNCIA A LA CONCILIACIÓN'),
+      text(
+        'La conciliación es voluntaria. Si el investigado prefiere no conciliar y continuar directamente con el proceso sancionatorio, puede renunciar a ella por escrito, con el enlace incluido en el correo de esta invitación o entregando un escrito firmado al Comité de Convivencia, antes de que se registre el resultado de la conciliación. La renuncia es definitiva para este expediente: el caso continuará con la citación a descargos y, si la audiencia ya estaba programada, se cancelará.',
+      ),
+      ...COMMITTEE_SIGNATURE(values.tenantName),
+    ],
+  }),
+
+  /** AUTO DE CIERRE CONCILIACION: acuerdo en la audiencia; cierre sin sanción (paso 5.3.1). */
+  [SanctionDocumentKind.ClosureConciliated]: defineTemplate({
+    kind: SanctionDocumentKind.ClosureConciliated,
+    title: 'Auto de cierre por acuerdo de conciliación',
+    signer: DocumentSigner.Committee,
+    variables: [
+      'tenantName',
+      'processCode',
+      'issuedOn',
+      'unitLocation',
+      'conciliationHearingDate',
+      'conciliationBasis',
+      'conciliationParties',
+      'occurredOn',
+      'conciliationCommitments',
+    ],
+    blocks: (values) => [
+      text(values.tenantName, true),
+      fields(
+        ['EXPEDIENTE No', values.processCode],
+        ['FECHA DE CIERRE', values.issuedOn],
+        ['UNIDAD PRIVADA', values.unitLocation],
+      ),
+      heading('1. MOTIVO DEL CIERRE'),
+      text(
+        'Se ordena el cierre definitivo y archivo del presente expediente por la siguiente razón:',
+      ),
+      text(
+        `ACUERDO DE CONCILIACIÓN: En la audiencia celebrada el ${values.conciliationHearingDate} ante el Comité de Convivencia, convocada de conformidad con el artículo 58 de la Ley 675 de 2001 y con ${values.conciliationBasis}, las partes —${values.conciliationParties}— llegaron, libre y voluntariamente, a un acuerdo sobre los hechos ocurridos el ${values.occurredOn}.`,
+      ),
+      heading('2. COMPROMISOS ADQUIRIDOS'),
+      text(values.conciliationCommitments),
+      text('El acta de la audiencia obra en el expediente.'),
+      heading('3. CONSIDERACIONES FINALES'),
+      text(
+        'Que, con el acuerdo logrado, se agota el objeto del proceso, se ha garantizado el Debido Proceso y no existen actuaciones pendientes por surtir ante el Consejo de Administración o la Asamblea General. Este expediente se cierra sin sanción y no se tendrá en cuenta como antecedente para la reincidencia.',
+      ),
+      heading('4. ADVERTENCIA'),
+      text(
+        'El incumplimiento de cualquiera de los compromisos aquí relacionados constituye un hecho nuevo, que podrá dar lugar a la apertura de un nuevo proceso sancionatorio ante el Consejo de Administración, sin necesidad de una nueva audiencia de conciliación.',
+      ),
+      ...COMMITTEE_SIGNATURE(values.tenantName),
     ],
   }),
 };

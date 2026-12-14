@@ -84,6 +84,9 @@ export enum AuditAction {
   MembershipStatusChanged = 'MEMBERSHIP_STATUS_CHANGED',
   ProxyAuthorizationGranted = 'PROXY_AUTHORIZATION_GRANTED',
   ProxyAuthorizationRevoked = 'PROXY_AUTHORIZATION_REVOKED',
+  ConciliationStageUpdated = 'CONCILIATION_STAGE_UPDATED',
+  PscConciliationScheduled = 'PSC_CONCILIATION_SCHEDULED',
+  PscConciliationOutcomeRecorded = 'PSC_CONCILIATION_OUTCOME_RECORDED',
 }
 
 export enum AuditEntityType {
@@ -101,6 +104,7 @@ export enum AuditEntityType {
   IpaFineSetting = 'IPA_FINE_SETTING',
   IpaBatch = 'IPA_BATCH',
   CouncilAuthority = 'COUNCIL_AUTHORITY',
+  ConciliationStage = 'CONCILIATION_STAGE',
   CouncilMember = 'COUNCIL_MEMBER',
   CouncilSettings = 'COUNCIL_SETTINGS',
   DefenseAnalysis = 'DEFENSE_ANALYSIS',

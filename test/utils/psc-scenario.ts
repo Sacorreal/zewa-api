@@ -56,7 +56,14 @@ export const ACCOUNTANT = {
   lastName: 'Mejía',
   email: 'carolina@pinos.test',
 };
+export const COMMITTEE_MEMBER = {
+  firstName: 'Lucía',
+  lastName: 'Paredes',
+  email: 'lucia@pinos.test',
+};
 export const MONTHLY_FEE = 300_000;
+
+type Person = { firstName: string; lastName: string; email: string };
 
 /** Hecho de referencia: lo reporta la vigilancia (su nombre nunca sale en los actos). */
 export const INCIDENT = {
@@ -306,19 +313,31 @@ export async function createPscScenario(rules: FineRule[]) {
       })
       .expect(204);
 
-  /** Vincula a la contadora del conjunto (rol CONTADOR) e inicia su sesión. */
-  const accountantSession = async () => {
-    await http()
+  /** Vincula a una persona con un rol manual; devuelve su membresía. */
+  const linkMember = async (
+    person: Person,
+    role: string,
+    fields: Record<string, string> = {},
+  ) => {
+    const call = http()
       .post(`${API}/tenant/members`)
       .set(bearer(admin))
-      .field('email', ACCOUNTANT.email)
-      .field('firstName', ACCOUNTANT.firstName)
-      .field('lastName', ACCOUNTANT.lastName)
-      .field('role', 'CONTADOR')
-      .field('counterpartyType', 'PERSON')
-      .field('counterpartyName', 'Carolina Mejía')
-      .field('contractSubject', 'Contabilidad del conjunto')
-      .expect(201);
+      .field('email', person.email)
+      .field('firstName', person.firstName)
+      .field('lastName', person.lastName)
+      .field('role', role);
+    for (const [name, value] of Object.entries(fields)) call.field(name, value);
+    const { body } = await call.expect(201);
+    return body.id as string;
+  };
+
+  /** Vincula a la contadora del conjunto (rol CONTADOR) e inicia su sesión. */
+  const accountantSession = async () => {
+    await linkMember(ACCOUNTANT, 'CONTADOR', {
+      counterpartyType: 'PERSON',
+      counterpartyName: 'Carolina Mejía',
+      contractSubject: 'Contabilidad del conjunto',
+    });
     return sessionOf(ACCOUNTANT.email);
   };
 
@@ -342,6 +361,8 @@ export async function createPscScenario(rules: FineRule[]) {
     classify,
     classifyManually,
     accountantSession,
+    linkMember,
+    sessionOf,
     sentTo,
   };
 }

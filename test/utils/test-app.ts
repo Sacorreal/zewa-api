@@ -23,6 +23,9 @@ import {
 
 /** Tablas del módulo, en orden seguro para vaciarlas entre suites. */
 const TABLES = [
+  'psc_conciliation_waiver_links',
+  'psc_conciliations',
+  'conciliation_stage_settings',
   'psc_evidence',
   'psc_incidents',
   'council_authority_settings',

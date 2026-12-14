@@ -64,6 +64,7 @@ type IncidentFields = Pick<
   | 'affectedPartyName'
   | 'affectedPartyEmail'
   | 'previousProcessId'
+  | 'breachedAgreementProcessId'
 >;
 
 const AUDITED_FIELDS: readonly (keyof IncidentFields)[] = [
@@ -78,7 +79,13 @@ const AUDITED_FIELDS: readonly (keyof IncidentFields)[] = [
   'affectedPartyMembershipId',
   'affectedPartyName',
   'previousProcessId',
+  'breachedAgreementProcessId',
 ];
+
+const PREVIOUS_CASE_INVALID =
+  'El expediente anterior debe ser un proceso de convivencia de la misma unidad con sanción en firme.';
+const BREACHED_AGREEMENT_INVALID =
+  'El acuerdo incumplido debe ser de un proceso de convivencia conciliado de la misma unidad.';
 
 const evidenceScope = (
   tenantId: string,
@@ -116,14 +123,7 @@ export class PscCasesService {
       const property = await findTenantProperty(manager, tenantId, propertyId);
       await this.requirements.assertReady(manager, tenantId, property);
       const fields = await this.incidentFields(manager, tenantId, dto, null);
-      if (fields.previousProcessId) {
-        await this.assertPreviousCase(
-          manager,
-          tenantId,
-          propertyId,
-          fields.previousProcessId,
-        );
-      }
+      await this.assertLinkedCases(manager, tenantId, propertyId, fields, null);
       const councilAuthority = (await this.councilAuthority.basisOf(
         tenantId,
         manager,
@@ -151,6 +151,7 @@ export class PscCasesService {
           place: fields.place,
           hasAffectedParty: Boolean(fields.affectedPartyName),
           previousProcessId: fields.previousProcessId,
+          breachedAgreementProcessId: fields.breachedAgreementProcessId,
         },
       });
       return { id: process.id, code: process.code };
@@ -170,17 +171,13 @@ export class PscCasesService {
         dto,
         incident,
       );
-      if (
-        fields.previousProcessId &&
-        fields.previousProcessId !== incident.previousProcessId
-      ) {
-        await this.assertPreviousCase(
-          manager,
-          tenantId,
-          incident.sanctionProcess!.propertyId,
-          fields.previousProcessId,
-        );
-      }
+      await this.assertLinkedCases(
+        manager,
+        tenantId,
+        incident.sanctionProcess!.propertyId,
+        fields,
+        incident,
+      );
       const changed = AUDITED_FIELDS.filter(
         (field) => fields[field] !== incident[field],
       );
@@ -439,6 +436,7 @@ export class PscCasesService {
       affectedPartyName: affected.name,
       affectedPartyEmail: affected.email,
       previousProcessId: dto.previousProcessId ?? null,
+      breachedAgreementProcessId: dto.breachedAgreementProcessId ?? null,
     };
   }
 
@@ -471,23 +469,54 @@ export class PscCasesService {
     return { name: memberDisplayName(membership, email ?? ''), email };
   }
 
-  /** Multa sucesiva: un PSC sancionado en firme de la misma unidad. */
-  private async assertPreviousCase(
+  /**
+   * Expedientes vinculados que cambian: la multa sucesiva (un PSC sancionado
+   * en firme de la misma unidad) y el acuerdo incumplido (un PSC conciliado
+   * de la misma unidad).
+   */
+  private async assertLinkedCases(
     manager: EntityManager,
     tenantId: string,
     propertyId: string,
-    previousProcessId: string,
+    fields: IncidentFields,
+    current: PscIncident | null,
   ): Promise<void> {
-    const previous = await manager.getRepository(SanctionProcess).findOneBy({
-      id: previousProcessId,
-      tenantId,
-      type: SanctionProcessType.Coexistence,
-      propertyId,
-    });
-    if (!previous || !FIRM_STATUSES.includes(previous.status)) {
-      throw new BadRequestException(
-        'El expediente anterior debe ser un proceso de convivencia de la misma unidad con sanción en firme.',
+    const { previousProcessId, breachedAgreementProcessId } = fields;
+    if (previousProcessId && previousProcessId !== current?.previousProcessId) {
+      await this.assertLinkedCase(
+        manager,
+        { tenantId, propertyId, processId: previousProcessId },
+        FIRM_STATUSES,
+        PREVIOUS_CASE_INVALID,
       );
+    }
+    if (
+      breachedAgreementProcessId &&
+      breachedAgreementProcessId !== current?.breachedAgreementProcessId
+    ) {
+      await this.assertLinkedCase(
+        manager,
+        { tenantId, propertyId, processId: breachedAgreementProcessId },
+        [SanctionProcessStatus.Conciliated],
+        BREACHED_AGREEMENT_INVALID,
+      );
+    }
+  }
+
+  private async assertLinkedCase(
+    manager: EntityManager,
+    link: { tenantId: string; propertyId: string; processId: string },
+    statuses: readonly SanctionProcessStatus[],
+    message: string,
+  ): Promise<void> {
+    const linked = await manager.getRepository(SanctionProcess).findOneBy({
+      id: link.processId,
+      tenantId: link.tenantId,
+      type: SanctionProcessType.Coexistence,
+      propertyId: link.propertyId,
+    });
+    if (!linked || !statuses.includes(linked.status)) {
+      throw new BadRequestException(message);
     }
   }
 

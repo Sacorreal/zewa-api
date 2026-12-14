@@ -38,4 +38,16 @@ export enum SanctionMessageKind {
   MeasurePending = 'MEASURE_PENDING',
   /** PSC: comunicación al sancionado de las fechas de la medida. */
   MeasureApplication = 'MEASURE_APPLICATION',
+  /** PSC: aviso al comité para programar la audiencia de conciliación. */
+  ConciliationPending = 'CONCILIATION_PENDING',
+  /** PSC: aviso a la administración y al Consejo de que no hay comité vigente. */
+  ConciliationNoCommittee = 'CONCILIATION_NO_COMMITTEE',
+  /** PSC: invitación a la audiencia de conciliación. */
+  ConciliationInvitation = 'CONCILIATION_INVITATION',
+  /** PSC: cancelación de la audiencia por renuncia del investigado. */
+  ConciliationCancelled = 'CONCILIATION_CANCELLED',
+  /** PSC: resultado de la conciliación (incluido el auto de cierre con acuerdo). */
+  ConciliationOutcome = 'CONCILIATION_OUTCOME',
+  /** PSC: venció el plazo de la conciliación sin resultado. */
+  ConciliationExpired = 'CONCILIATION_EXPIRED',
 }

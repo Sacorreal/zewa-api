@@ -33,6 +33,10 @@ export enum SanctionProcessStatus {
   Registered = 'REGISTERED',
   /** PSC: el Consejo confirmó la conducta; espera la fijación del valor y la citación. */
   Classified = 'CLASSIFIED',
+  /** PSC: en conciliación previa ante el comité de convivencia (paso 5.3.1). */
+  InConciliation = 'IN_CONCILIATION',
+  /** PSC: cerrado sin sanción por acuerdo de conciliación (terminal). */
+  Conciliated = 'CONCILIATED',
   /** PSC: anulado antes de la citación, con motivo. */
   Voided = 'VOIDED',
   /** Citación expedida, a la espera de una entrega efectiva. */

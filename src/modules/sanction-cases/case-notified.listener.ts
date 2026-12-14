@@ -16,6 +16,13 @@ import {
 import { loadCase, updateCaseFile } from './flow/case-context';
 import { SanctionCaseLifecycle } from './sanction-case-lifecycle';
 
+/** Actos cuya notificación abre un plazo del expediente. */
+const TERM_OPENING_DOCUMENTS: readonly SanctionDocumentKind[] = [
+  SanctionDocumentKind.Summons,
+  ...SANCTION_RESOLUTIONS,
+  SanctionDocumentKind.AppealDismissed,
+];
+
 /**
  * Un acto quedó notificado: la citación abre el plazo de descargos, la
  * resolución de sanción el de reposición e impugnación, y el rechazo de la
@@ -37,10 +44,13 @@ export class CaseNotifiedListener {
     notifiedOn,
   }: AppEventPayload<'sanction-document.notified'>): Promise<void> {
     await this.unitOfWork.run(tenantId, async (work) => {
-      const context = await loadCase(work.manager, tenantId, processId, true);
       const document = await work.manager
         .getRepository(SanctionDocument)
         .findOneByOrFail({ id: documentId, tenantId });
+      // Los demás actos (p. ej. la invitación a conciliar, previa al
+      // expediente) no abren plazos: no hay nada que avanzar.
+      if (!TERM_OPENING_DOCUMENTS.includes(document.kind)) return;
+      const context = await loadCase(work.manager, tenantId, processId, true);
       const { process, caseFile } = context;
 
       if (

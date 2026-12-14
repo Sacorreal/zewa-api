@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { type EntityManager, In } from 'typeorm';
 import { isUniqueViolation } from '../../shared/database/postgres-errors';
+import { EventBusService } from '../../shared/events';
 import type { RequestMeta } from '../../shared/http/request-meta.decorator';
 import { chunked } from '../../utils/chunked';
 import { todayInColombia } from '../../utils/colombia-date';
@@ -48,7 +49,30 @@ export const ROLE_ALREADY_ASSIGNED =
  */
 @Injectable()
 export class RoleAssignments {
-  constructor(private readonly audit: AuditService) {}
+  constructor(
+    private readonly audit: AuditService,
+    private readonly eventBus: EventBusService,
+  ) {}
+
+  /**
+   * Anuncia un rol otorgado. Quien otorga lo llama **después** del commit de
+   * su transacción, para que los consumidores lean el rol ya guardado.
+   */
+  announceGranted(
+    tenantId: string,
+    {
+      membershipId,
+      role,
+      startsOn,
+    }: Pick<MembershipRole, 'membershipId' | 'role' | 'startsOn'>,
+  ): void {
+    this.eventBus.emit('role-assignment.granted', {
+      tenantId,
+      membershipId,
+      role,
+      startsOn,
+    });
+  }
 
   /** Asignación vigente o programada (no vencida) del rol, si existe. */
   async findCurrent(

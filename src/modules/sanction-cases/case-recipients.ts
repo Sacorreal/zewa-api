@@ -139,6 +139,24 @@ export class CaseRecipients {
     );
   }
 
+  /**
+   * Miembros vigentes del comité de convivencia (conciliación PSC); con
+   * `membershipIds`, solo esas personas si lo son.
+   */
+  committeeOf(
+    manager: EntityManager,
+    tenantId: string,
+    membershipIds?: readonly string[],
+  ) {
+    return this.withRole(
+      manager,
+      tenantId,
+      MembershipRoleName.ComiteConvivencia,
+      SanctionRecipientRole.Committee,
+      membershipIds,
+    );
+  }
+
   /** Administración y Consejo: destinatarios de los avisos internos. */
   async staffOf(
     manager: EntityManager,
@@ -155,12 +173,20 @@ export class CaseRecipients {
     tenantId: string,
     role: MembershipRoleName,
     recipientRole: SanctionRecipientRole,
+    membershipIds?: readonly string[],
   ): Promise<CaseRecipient[]> {
+    if (membershipIds && !membershipIds.length) return [];
     const memberships = await manager
       .getRepository(Membership)
       .createQueryBuilder('membership')
       .innerJoinAndSelect('membership.user', 'user')
       .where('membership.tenantId = :tenantId', { tenantId })
+      .andWhere(
+        membershipIds ? 'membership.id IN (:...membershipIds)' : 'TRUE',
+        {
+          membershipIds,
+        },
+      )
       .andWhere('membership.status = :active', {
         active: MembershipStatus.Active,
       })

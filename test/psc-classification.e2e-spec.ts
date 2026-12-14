@@ -345,6 +345,8 @@ describe('Flujo PSC: clasificación y confirmación por el Consejo (e2e)', () =>
 
     const detail = await caseOf(processId, council);
     expect(detail.classification?.conciliation.required).toBe(true);
+    // CA-11: la entrada en la etapa es automática en la misma operación.
+    expect(detail.process.status).toBe('IN_CONCILIATION');
     const document = await dataSource
       .getRepository(SanctionDocument)
       .findOneByOrFail({ sanctionProcessId: processId });

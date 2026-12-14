@@ -1,3 +1,4 @@
+import type { PscConciliationView } from './conciliation/psc-conciliation.views';
 import type { FineConfirmationView } from '../fine-assessment/fine-assessment.views';
 import type { PropertyRelation } from '../properties/entities/property-occupant.entity';
 import type {
@@ -43,6 +44,8 @@ export interface PscUnitView {
   occupants: (PscPersonView & { relation: PropertyRelation })[];
   /** Expedientes PSC en firme de la unidad (multa sucesiva). */
   previousCases: { id: string; code: string }[];
+  /** Expedientes PSC conciliados de la unidad (acuerdo incumplido). */
+  conciliatedCases: { id: string; code: string }[];
 }
 
 export interface PscEvidenceView {
@@ -106,6 +109,8 @@ export interface PscCaseView extends CaseTrailView {
       email: string | null;
     } | null;
     previousProcess: { id: string; code: string } | null;
+    /** Expediente conciliado cuyo acuerdo se incumplió (no vuelve a la conciliación). */
+    breachedAgreementProcess: { id: string; code: string } | null;
     councilAuthority: { basis: CouncilAuthorityBasis; text: string };
     updatedAt: Date;
   };
@@ -114,6 +119,8 @@ export interface PscCaseView extends CaseTrailView {
   evidence: PscEvidenceView[];
   /** Conducta confirmada por el Consejo con la decisión de conciliación; `null` en REGISTRO. */
   classification: FineConfirmationView | null;
-  /** Actos expedidos (el auto de apertura al confirmar la clasificación). */
+  /** Actos expedidos (auto de apertura, invitación y cierre de la conciliación). */
   documents: PscCaseDocumentView[];
+  /** Conciliación previa; `null` si el expediente no pasó por ella. */
+  conciliation: PscConciliationView | null;
 }

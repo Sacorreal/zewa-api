@@ -30,7 +30,10 @@ export async function renderSanctionPdf(
     logo: logo ? { image: logo, width: 80 } : undefined,
     metadata: { author: variables.tenantName, subject: template.title },
     blocks: template.blocks(variables),
-    footer: signedFooter(variables.tenantName ?? values.tenantName ?? ''),
+    footer: signedFooter(
+      variables.tenantName ?? values.tenantName ?? '',
+      template.signer,
+    ),
   });
   return { content, variables };
 }

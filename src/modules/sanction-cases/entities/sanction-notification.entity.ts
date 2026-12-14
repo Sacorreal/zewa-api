@@ -23,6 +23,10 @@ export enum SanctionRecipientRole {
   Council = 'COUNCIL',
   Administrator = 'ADMINISTRATOR',
   Accountant = 'ACCOUNTANT',
+  /** Miembro vigente del comité de convivencia. */
+  Committee = 'COMMITTEE',
+  /** Parte afectada del hecho PSC: solo la invitación a conciliar y su cancelación. */
+  AffectedParty = 'AFFECTED_PARTY',
 }
 
 /** Destinatarios cuya entrega cuenta como notificación del acto. */

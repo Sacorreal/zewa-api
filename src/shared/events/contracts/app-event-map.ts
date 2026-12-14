@@ -137,6 +137,21 @@ export interface AppEventMap {
     recipientName: string;
   };
 
+  // 🧑‍⚖️ ROLES DEL CONJUNTO
+
+  /**
+   * Se otorgó un rol a una persona del conjunto (ya confirmado: se emite
+   * después del commit). Lo usa, p. ej., el flujo PSC para avisar al nuevo
+   * miembro del comité de convivencia de las conciliaciones pendientes.
+   */
+  'role-assignment.granted': {
+    tenantId: string;
+    membershipId: string;
+    /** `MembershipRoleName`. */
+    role: string;
+    startsOn: string;
+  };
+
   // 🤖 AGENTES DE IA
 
   /** Análisis de descargos reservado (`RUNNING`); el agente corre fuera de la petición HTTP. */

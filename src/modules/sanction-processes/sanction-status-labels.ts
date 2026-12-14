@@ -9,6 +9,8 @@ export const SANCTION_STATUS_LABELS: Readonly<Record<S, string>> = {
   [S.Closed]: 'Cerrado',
   [S.Registered]: 'Registro',
   [S.Classified]: 'Clasificado',
+  [S.InConciliation]: 'En conciliación',
+  [S.Conciliated]: 'Conciliado',
   [S.Voided]: 'Anulado',
   [S.PendingNotification]: 'Pendiente de notificación',
   [S.AwaitingDefense]: 'En término de descargos',

@@ -29,6 +29,7 @@ import {
   previousProcessCodeOf,
 } from './psc-act-facts';
 import { assertRegistered, findPscIncidentOrFail } from './psc-incidents';
+import { PscConciliationService } from './conciliation/psc-conciliation.service';
 import { StaffAudience, PscStaffNotices } from './psc-staff-notices';
 import { pscOpeningValues } from './psc-template-values';
 
@@ -52,6 +53,7 @@ export class PscClassificationService {
     private readonly flows: SanctionFlowRegistry,
     private readonly respondents: CaseRespondents,
     private readonly staffNotices: PscStaffNotices,
+    private readonly conciliations: PscConciliationService,
   ) {}
 
   async confirm(
@@ -99,25 +101,12 @@ export class PscClassificationService {
         ],
         document: openingOrder,
       });
-      if (!confirmed.conciliation.required) {
-        await this.notifyAssessmentReady(work, incident, values.conduct);
+      if (confirmed.conciliation.required) {
+        // CA-11: nadie la solicita; la abre el sistema en la misma operación.
+        await this.conciliations.open(work, incident, confirmed.conciliation);
+      } else {
+        await this.staffNotices.assessmentReady(work, incident, values.conduct);
       }
-    });
-  }
-
-  /** Aviso al correo del Consejo: el expediente está listo para fijar el valor (paso 5.4). */
-  private notifyAssessmentReady(
-    work: CaseWork,
-    incident: PscIncident,
-    conduct: string | null | undefined,
-  ): Promise<void> {
-    return this.staffNotices.send(work, incident, {
-      audience: StaffAudience.Council,
-      message: SanctionMessageKind.AssessmentReady,
-      subject: 'Fijar el valor de la multa',
-      paragraphs: [
-        `El expediente de la conducta «${conduct}» está listo para fijar el valor de la sanción. Un consejero debe revisar la vista previa de la citación y el desglose de la tasación y confirmarla; al hacerlo, el valor queda fijado y se envía la citación a descargos.`,
-      ],
     });
   }
 

@@ -47,6 +47,7 @@ import {
 } from '../sanction-settings/sanction-schedule';
 import { SanctionScheduleService } from '../sanction-settings/sanction-schedule.service';
 import { formatUnitLocation } from '../tenants/unit-location-scheme';
+import { PscConciliation } from './conciliation/entities/psc-conciliation.entity';
 import type { PscIncident } from './entities/psc-incident.entity';
 import { pscActValues } from './psc-act-facts';
 import { findPscIncidentOrFail } from './psc-incidents';
@@ -62,6 +63,22 @@ const NOT_CLASSIFIED =
   'El valor se fija y la citación se envía solo con el proceso clasificado.';
 export const CONCILIATION_PENDING =
   'La conducta confirmada exige la conciliación previa ante el Comité de Convivencia: el expediente no se cita sin pasar por esa etapa.';
+
+/**
+ * CA-11: si la conducta exige la conciliación, no se cita hasta que la etapa
+ * termine sin acuerdo (sin acuerdo, inasistencia, renuncia o vencimiento).
+ */
+async function isConciliationPending(
+  manager: EntityManager,
+  { tenantId, sanctionProcessId }: PscIncident,
+  required: boolean,
+): Promise<boolean> {
+  if (!required) return false;
+  const conciliation = await manager
+    .getRepository(PscConciliation)
+    .findOneBy({ tenantId, sanctionProcessId });
+  return !conciliation?.outcome;
+}
 
 /** Lo que decide si se puede citar, calculado igual en la vista previa y en la confirmación. */
 interface SummonsReadiness {
@@ -263,7 +280,11 @@ export class PscSummonsService {
     return {
       outcome,
       modifierKeys: confirmation?.modifierKeys ?? [],
-      conciliationRequired: confirmation?.conciliation?.required ?? false,
+      conciliationRequired: await isConciliationPending(
+        manager,
+        incident,
+        confirmation?.conciliation?.required ?? false,
+      ),
       respondents,
       owners,
       audience,

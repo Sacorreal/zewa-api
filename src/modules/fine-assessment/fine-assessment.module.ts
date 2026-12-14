@@ -19,10 +19,7 @@ import { FineAssessmentListener } from './fine-assessment.listener';
 import { FineProcessController } from './fine-process.controller';
 import { FineProcesses } from './fine-processes';
 import { FineSchedulesController } from './fine-schedules.controller';
-import {
-  ConciliationStage,
-  DisabledConciliationStage,
-} from './schedule/conciliation-stage';
+import { ConciliationStage } from './schedule/conciliation-stage';
 import { FineScheduleAgent } from './schedule/fine-schedule.agent';
 import { FineScheduleQueryService } from './schedule/fine-schedule-query.service';
 import { FineScheduleService } from './schedule/fine-schedule.service';
@@ -61,10 +58,11 @@ import { FineScheduleService } from './schedule/fine-schedule.service';
     FineAssessor,
     FineAssessmentService,
     FineAssessmentListener,
-    { provide: ConciliationStage, useClass: DisabledConciliationStage },
+    ConciliationStage,
   ],
   exports: [
     FineCaseRegistry,
+    ConciliationStage,
     FineClassificationService,
     FineAssessor,
     FineAssessmentService,

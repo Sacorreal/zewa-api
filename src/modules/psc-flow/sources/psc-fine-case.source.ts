@@ -88,7 +88,7 @@ export class PscFineCaseSource extends FineCaseSource {
         attachmentDocumentRef(this.storage, attachment!, description),
       ),
       hasAffectedParty: Boolean(incident.affectedPartyName),
-      breachedAgreementOf: null,
+      breachedAgreementOf: incident.breachedAgreementProcessId,
     };
   }
 }

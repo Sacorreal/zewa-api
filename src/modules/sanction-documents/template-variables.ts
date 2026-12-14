@@ -67,6 +67,14 @@ export const TEMPLATE_VARIABLES = {
   conciliationHearingTime: 'HORA AUDIENCIA CONCILIACION',
   conciliationHearingPlace: 'LUGAR AUDIENCIA CONCILIACION',
   conciliationWaiverUrl: 'ENLACE RENUNCIA CONCILIACION',
+  // Flujo PSC: conciliación previa (paso 5.3.1).
+  conciliationParties: 'PARTES CONCILIACION',
+  conciliationBasis: 'FUNDAMENTO CONCILIACION',
+  conciliationTermDays: 'DIAS CONCILIACION COMITE',
+  conciliationDeadline: 'FECHA LIMITE CONCILIACION',
+  conciliationOutcome: 'RESULTADO CONCILIACION',
+  conciliationWaiverReason: 'MOTIVO RENUNCIA CONCILIACION',
+  conciliationCommitments: 'COMPROMISOS CONCILIACION',
   measureStartsOn: 'FECHA INICIO MEDIDA',
   // Flujo PSC: decisión.
   defenseSummary: 'RESUMEN DESCARGOS',

@@ -5,6 +5,13 @@ import type {
   TemplateVariable,
 } from '../template-variables';
 
+/** Órgano que firma electrónicamente el documento. */
+export enum DocumentSigner {
+  Council = 'el Consejo de Administración',
+  /** Documentos de la conciliación previa (FLUJO PSC, paso 5.3.1). */
+  Committee = 'el Comité de Convivencia',
+}
+
 /**
  * Plantilla PDF de un acto del expediente: declara sus variables y arma los
  * bloques con los valores ya resueltos (nunca con corchetes).
@@ -14,6 +21,8 @@ export interface SanctionPdfTemplate<
 > {
   kind: SanctionDocumentKind;
   title: string;
+  /** Quién firma el documento (pie); por defecto, el Consejo de Administración. */
+  signer?: DocumentSigner;
   variables: readonly K[];
   blocks: (values: ResolvedVariables<K>) => PdfBlock[];
 }
@@ -53,6 +62,9 @@ export const signature = (...lines: string[]): PdfBlock[] => [
   ...lines.map((line) => text(line, true)),
 ];
 
-/** Pie de todos los documentos: los firma el Consejo de Administración. */
-export const signedFooter = (tenantName: string): string =>
-  `Documento firmado electrónicamente por el Consejo de Administración de ${tenantName}.`;
+/** Pie de todos los documentos: los firma el Consejo (o el comité, en la conciliación). */
+export const signedFooter = (
+  tenantName: string,
+  signer: DocumentSigner = DocumentSigner.Council,
+): string =>
+  `Documento firmado electrónicamente por ${signer} de ${tenantName}.`;

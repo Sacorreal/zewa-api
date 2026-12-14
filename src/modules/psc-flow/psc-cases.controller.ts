@@ -83,7 +83,11 @@ export class PscCasesController {
 
   /** Ficha del hecho: el Consejo la consulta en solo lectura. */
   @Get(':processId')
-  @RequireCapability(Capability.SanctionsView, Capability.SanctionsPscOpen)
+  @RequireCapability(
+    Capability.SanctionsView,
+    Capability.SanctionsPscOpen,
+    Capability.SanctionConciliationRecord,
+  )
   detail(
     @CurrentTenant() { tenantId }: TenantContext,
     @ProcessId() processId: string,

@@ -5,6 +5,7 @@ import {
   PSC_NOTICE_EMAILS,
   PSC_NOTICE_USES,
   PscNoticeUse,
+  pscConciliationCopyEmail,
   pscNotificationEmail,
   pscSanctionRemittanceEmail,
 } from './psc-case-emails';
@@ -108,6 +109,45 @@ describe('EMAIL-NOTIFICACION PSC', () => {
       );
     expect(linksWaiver(forRespondent.blocks)).toBe(true);
     expect(linksWaiver(forAffected.blocks)).toBe(false);
+  });
+
+  it('la etapa de conciliación no enlaza la consulta pública del expediente', () => {
+    const conciliationValues = {
+      ...values,
+      conciliationHearingDate: '5 de febrero de 2027',
+      conciliationHearingTime: '6:00 p. m.',
+      conciliationHearingPlace: 'salón comunal',
+      conciliationWaiverUrl: 'https://app.test/renuncia',
+      conciliationDeadline: '20 de febrero de 2027',
+      conciliationCommitments: '1. Bajar el volumen.',
+    };
+    const linksCase = (blocks: EmailBlock[]) =>
+      blocks.some(
+        (block) => 'url' in block && block.url === context.caseStatusUrl,
+      );
+    for (const use of [
+      PscNoticeUse.ConciliationInvitation,
+      PscNoticeUse.ConciliationInvitationAffectedParty,
+      PscNoticeUse.ConciliationClosure,
+    ]) {
+      const email = pscNotificationEmail(context, {
+        recipientName: 'Luis Mora',
+        use,
+        values: conciliationValues,
+        issuedOn: '1 de febrero de 2027',
+      });
+      expect(linksCase(email.blocks)).toBe(false);
+    }
+    const copy = pscConciliationCopyEmail(context, {
+      recipientName: 'Ana Ruiz',
+      document: {
+        kind: SanctionDocumentKind.ClosureConciliated,
+        title: 'Auto de cierre por acuerdo de conciliación',
+        issuedOn: '2027-02-10',
+      },
+      values: conciliationValues,
+    });
+    expect(linksCase(copy.blocks)).toBe(false);
   });
 
   it('no se genera si falta una variable de la fila', () => {

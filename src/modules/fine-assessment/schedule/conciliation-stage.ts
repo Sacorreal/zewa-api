@@ -2,23 +2,29 @@ import { Injectable } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 
 /**
- * Puerto: si el conjunto tiene habilitada la etapa de conciliación previa
- * ante el comité de convivencia (FLUJO PSC, apartado 3). Una tabla de
- * tasación con conductas que exigen la conciliación solo se confirma con la
- * etapa habilitada. La configuración del conjunto la implementará el flujo
- * PSC y reemplazará el enlace en `FineAssessmentModule`.
+ * Configuración del conjunto que dice si tiene habilitada la etapa de
+ * conciliación previa ante el comité de convivencia (FLUJO PSC, apartado 3).
+ * La implementa el flujo PSC.
  */
-export abstract class ConciliationStage {
-  abstract isEnabled(
-    tenantId: string,
-    manager?: EntityManager,
-  ): Promise<boolean>;
+export interface ConciliationStageSource {
+  isEnabled(tenantId: string, manager?: EntityManager): Promise<boolean>;
 }
 
-/** Mientras no exista la configuración de la etapa, ningún conjunto la tiene habilitada. */
+/**
+ * Punto de extensión: una tabla de tasación con conductas que exigen la
+ * conciliación solo se confirma con la etapa habilitada. El flujo PSC
+ * registra su configuración en `onModuleInit`; sin ella, ningún conjunto
+ * tiene la etapa habilitada.
+ */
 @Injectable()
-export class DisabledConciliationStage extends ConciliationStage {
-  isEnabled(): Promise<boolean> {
-    return Promise.resolve(false);
+export class ConciliationStage {
+  private source: ConciliationStageSource | null = null;
+
+  register(source: ConciliationStageSource): void {
+    this.source = source;
+  }
+
+  isEnabled(tenantId: string, manager?: EntityManager): Promise<boolean> {
+    return this.source?.isEnabled(tenantId, manager) ?? Promise.resolve(false);
   }
 }

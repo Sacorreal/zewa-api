@@ -81,7 +81,12 @@ const invitationParagraph = withVariables(
   ],
 );
 
-/** Tabla de usos de [EMAIL-NOTIFICACION PSC] (FLUJO PSC, plantillas). */
+/**
+ * Tabla de usos de [EMAIL-NOTIFICACION PSC] (FLUJO PSC, plantillas). Los
+ * correos de la conciliación no llevan [ENLACE CONSULTA EXPEDIENTE]: la
+ * consulta pública existe desde la citación, y la parte afectada no consulta
+ * el expediente (CA-16).
+ */
 export const PSC_NOTICE_USES: Readonly<Record<PscNoticeUse, PscNoticeUseRule>> =
   {
     [PscNoticeUse.ConciliationInvitation]: {
@@ -97,7 +102,7 @@ export const PSC_NOTICE_USES: Readonly<Record<PscNoticeUse, PscNoticeUseRule>> =
         ])(values),
       ],
       attachment: true,
-      caseStatusLink: true,
+      caseStatusLink: false,
       informativeCopy: false,
     },
     [PscNoticeUse.ConciliationInvitationAffectedParty]: {
@@ -105,7 +110,7 @@ export const PSC_NOTICE_USES: Readonly<Record<PscNoticeUse, PscNoticeUseRule>> =
       notifier: COMMITTEE_NOTIFIER,
       instructions: invitationParagraph,
       attachment: true,
-      caseStatusLink: true,
+      caseStatusLink: false,
       informativeCopy: false,
     },
     [PscNoticeUse.ConciliationCancelled]: {
@@ -127,7 +132,7 @@ export const PSC_NOTICE_USES: Readonly<Record<PscNoticeUse, PscNoticeUseRule>> =
         'Con el acuerdo logrado en la audiencia, el expediente queda cerrado sin sanción. Le recordamos que el incumplimiento de los compromisos adquiridos puede dar lugar a un nuevo proceso sancionatorio.',
       ),
       attachment: true,
-      caseStatusLink: true,
+      caseStatusLink: false,
       informativeCopy: true,
     },
     [PscNoticeUse.NoSanction]: {
@@ -239,6 +244,9 @@ const USE_BY_DOCUMENT: Partial<Record<SanctionDocumentKind, PscNoticeUse>> = {
   [SanctionDocumentKind.ClosurePaid]: PscNoticeUse.ClosurePaid,
   [SanctionDocumentKind.ClosureMeasureFulfilled]:
     PscNoticeUse.ClosureMeasureFulfilled,
+  [SanctionDocumentKind.ConciliationInvitation]:
+    PscNoticeUse.ConciliationInvitation,
+  [SanctionDocumentKind.ClosureConciliated]: PscNoticeUse.ConciliationClosure,
 };
 
 export const pscNoticeUseOf = (
@@ -547,11 +555,19 @@ interface InformativeCopyParts {
   /** [FECHA DOCUMENTO]; `null` en un aviso sin acto. */
   issuedOn: string | null;
   values: TemplateValues;
+  /** Incluye [ENLACE CONSULTA EXPEDIENTE] (no en la conciliación). */
+  caseStatusLink?: boolean;
 }
 
 function informativeCopyEmail(
   context: CaseEmailContext,
-  { recipientName, notifiedDocument, issuedOn, values }: InformativeCopyParts,
+  {
+    recipientName,
+    notifiedDocument,
+    issuedOn,
+    values,
+    caseStatusLink = true,
+  }: InformativeCopyParts,
 ): EmailContent {
   const v = resolveTemplateVariables(
     ['respondentNames', 'respondentCapacity', 'conduct'],
@@ -572,14 +588,36 @@ function informativeCopyEmail(
       paragraph(
         'Esta es una copia informativa: la sanción por convivencia recae sobre quien reside en la unidad, y las actuaciones del proceso (descargos y recursos) le corresponden a esa persona. Usted no necesita realizar ninguna acción.',
       ),
-      link(
-        'Puede consultar el estado del expediente en el siguiente enlace:',
-        context.caseStatusUrl,
-      ),
+      ...(caseStatusLink
+        ? [
+            link(
+              'Puede consultar el estado del expediente en el siguiente enlace:',
+              context.caseStatusUrl,
+            ),
+          ]
+        : []),
       paragraph(CONTACT_NOTE),
       paragraph('Este es un mensaje automático. Por favor, no lo ignore.'),
     ],
   };
+}
+
+/**
+ * Copia informativa de un acto de la conciliación (el auto de cierre por
+ * acuerdo) a los propietarios cuando los responsables son los arrendatarios:
+ * sin enlace de consulta, que aún no existe.
+ */
+export function pscConciliationCopyEmail(
+  context: CaseEmailContext,
+  input: NoticeEmailInput,
+): EmailContent {
+  return informativeCopyEmail(context, {
+    recipientName: input.recipientName,
+    notifiedDocument: pscNotifiedDocument(input),
+    issuedOn: formatLongDate(input.document.issuedOn),
+    values: input.values,
+    caseStatusLink: false,
+  });
 }
 
 /** Correos de los actos del flujo PSC. */

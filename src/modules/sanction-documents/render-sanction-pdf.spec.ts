@@ -1,6 +1,9 @@
 import { SanctionDocumentKind } from '../sanction-cases/entities/sanction-document.entity';
 import { IPA_TEMPLATES } from './pdf-templates/ipa-templates';
-import type { SanctionTemplateSet } from './pdf-templates/pdf-template';
+import {
+  DocumentSigner,
+  type SanctionTemplateSet,
+} from './pdf-templates/pdf-template';
 import { PSC_TEMPLATES } from './pdf-templates/psc-templates';
 import { renderSanctionPdf } from './render-sanction-pdf';
 import {
@@ -18,6 +21,8 @@ const ALL_VALUES = Object.fromEntries(
 const PSC_ONLY: readonly SanctionDocumentKind[] = [
   SanctionDocumentKind.PscOpeningOrder,
   SanctionDocumentKind.ClosureMeasureFulfilled,
+  SanctionDocumentKind.ConciliationInvitation,
+  SanctionDocumentKind.ClosureConciliated,
 ];
 
 const rendersEveryTemplate = (
@@ -62,6 +67,30 @@ describe('plantillas PDF del flujo PSC', () => {
         'conduct',
         'sanctionAmountInWords',
         'sanctionEquivalence',
+      ]),
+    );
+  });
+});
+
+describe('actos de la conciliación previa', () => {
+  it.each([
+    SanctionDocumentKind.ConciliationInvitation,
+    SanctionDocumentKind.ClosureConciliated,
+  ])('%s lo firma el comité de convivencia', (kind) => {
+    expect(PSC_TEMPLATES[kind]!.signer).toBe(DocumentSigner.Committee);
+  });
+
+  it('la invitación identifica a las partes, la audiencia y la fecha límite', () => {
+    expect(
+      PSC_TEMPLATES[SanctionDocumentKind.ConciliationInvitation]!.variables,
+    ).toEqual(
+      expect.arrayContaining([
+        'conciliationParties',
+        'conciliationBasis',
+        'conciliationHearingDate',
+        'conciliationHearingTime',
+        'conciliationHearingPlace',
+        'conciliationDeadline',
       ]),
     );
   });

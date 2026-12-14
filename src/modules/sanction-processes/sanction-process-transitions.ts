@@ -7,6 +7,8 @@ export enum TransitionActor {
   Council = 'COUNCIL',
   Administrator = 'ADMINISTRATOR',
   Accountant = 'ACCOUNTANT',
+  /** Miembro del comité de convivencia (conciliación PSC). */
+  Committee = 'COMMITTEE',
   /** Propietario o apoderado, por los formularios públicos. */
   Public = 'PUBLIC',
 }
@@ -50,6 +52,16 @@ export enum SanctionProcessAction {
   MeasureApplicationRecorded = 'MEASURE_APPLICATION_RECORDED',
   /** PSC: la medida se cumplió (inmediata al quedar en firme, o al terminar su duración). */
   MeasureFulfilled = 'MEASURE_FULFILLED',
+  /** PSC: la conducta confirmada exige la conciliación previa (automático, paso 5.3.1). */
+  ConciliationStarted = 'CONCILIATION_STARTED',
+  /** PSC: acuerdo en la audiencia; el expediente se cierra sin sanción. */
+  ConciliationAgreed = 'CONCILIATION_AGREED',
+  /** PSC: el comité registra que no hubo acuerdo, que el investigado no asistió o su renuncia escrita. */
+  ConciliationEnded = 'CONCILIATION_ENDED',
+  /** PSC: un responsable renuncia a la conciliación por el formulario público. */
+  ConciliationWaived = 'CONCILIATION_WAIVED',
+  /** PSC: venció el plazo de la etapa sin resultado registrado. */
+  ConciliationTermExpired = 'CONCILIATION_TERM_EXPIRED',
   /** Solo el SUPERADMIN en desarrollo: cualquier estado. */
   DevelopmentOverride = 'DEVELOPMENT_OVERRIDE',
 }
@@ -217,6 +229,31 @@ export const SANCTION_TRANSITIONS: Readonly<
     to: S.MeasureFulfilled,
     actor: TransitionActor.System,
   },
+  [A.ConciliationStarted]: {
+    from: [S.Classified],
+    to: S.InConciliation,
+    actor: TransitionActor.System,
+  },
+  [A.ConciliationAgreed]: {
+    from: [S.InConciliation],
+    to: S.Conciliated,
+    actor: TransitionActor.Committee,
+  },
+  [A.ConciliationEnded]: {
+    from: [S.InConciliation],
+    to: S.Classified,
+    actor: TransitionActor.Committee,
+  },
+  [A.ConciliationWaived]: {
+    from: [S.InConciliation],
+    to: S.Classified,
+    actor: TransitionActor.Public,
+  },
+  [A.ConciliationTermExpired]: {
+    from: [S.InConciliation],
+    to: S.Classified,
+    actor: TransitionActor.System,
+  },
 };
 
 export type FlowAction = keyof typeof SANCTION_TRANSITIONS;
@@ -229,12 +266,13 @@ export const TERMINAL_STATUSES: readonly S[] = [
   S.Closed,
   S.Voided,
   S.MeasureFulfilled,
+  S.Conciliated,
 ];
 
 /**
  * Sanción en firme, pecuniaria o no (incluida la amonestación): cuenta como
  * antecedente para la reincidencia. No cuentan las revocadas, anuladas,
- * vencidas, suspendidas por impugnación judicial ni las que siguen en trámite.
+ * conciliadas, vencidas, suspendidas por impugnación judicial ni las que siguen en trámite.
  */
 export const FIRM_STATUSES: readonly S[] = [
   S.Firm,

@@ -4,8 +4,11 @@ import { CaseRecipients } from '../sanction-cases/case-recipients';
 import type { CaseWork } from '../sanction-cases/case-unit-of-work';
 import type { SanctionDocument } from '../sanction-cases/entities/sanction-document.entity';
 import { SanctionCaseLinks } from '../sanction-cases/links/sanction-case-links';
-import { SanctionCaseNotices } from '../sanction-cases/sanction-case-notices';
-import type { SanctionMessageKind } from '../sanction-cases/sanction-message-kind';
+import {
+  type CaseRecipient,
+  SanctionCaseNotices,
+} from '../sanction-cases/sanction-case-notices';
+import { SanctionMessageKind } from '../sanction-cases/sanction-message-kind';
 import { staffNoticeEmail } from '../sanction-documents/case-emails';
 import { SANCTION_STATUS_LABELS } from '../sanction-processes/sanction-status-labels';
 import { formatUnitLocation } from '../tenants/unit-location-scheme';
@@ -16,6 +19,8 @@ export enum StaffAudience {
   Council = 'COUNCIL',
   Administration = 'ADMINISTRATION',
   CouncilAndAdministration = 'COUNCIL_AND_ADMINISTRATION',
+  /** Miembros vigentes del comité de convivencia. */
+  Committee = 'COMMITTEE',
 }
 
 export interface StaffNotice {
@@ -27,6 +32,8 @@ export interface StaffNotice {
   paragraphs: string[];
   /** PDF adjunto, si la fila de la tabla de avisos lo indica. */
   document?: SanctionDocument | null;
+  /** Destinatarios explícitos en lugar de la audiencia (p. ej. quien acaba de recibir el rol). */
+  recipients?: readonly CaseRecipient[];
 }
 
 /**
@@ -59,7 +66,8 @@ export class PscStaffNotices {
       process,
       message: notice.message,
       document: notice.document ?? null,
-      recipients: await this.recipientsOf(work, notice.audience),
+      recipients:
+        notice.recipients ?? (await this.recipientsOf(work, notice.audience)),
       content: (recipient) =>
         staffNoticeEmail(context, {
           recipientName: recipient.name,
@@ -68,6 +76,25 @@ export class PscStaffNotices {
           statusLabel: SANCTION_STATUS_LABELS[process.status],
           caseUrl,
         }),
+    });
+  }
+
+  /**
+   * Aviso al correo del Consejo: el expediente quedó en CLASIFICADO listo para
+   * fijar el valor (paso 5.4), sin conciliación o de regreso de ella.
+   */
+  assessmentReady(
+    work: CaseWork,
+    incident: PscIncident,
+    conduct: string | null | undefined,
+  ): Promise<void> {
+    return this.send(work, incident, {
+      audience: StaffAudience.Council,
+      message: SanctionMessageKind.AssessmentReady,
+      subject: 'Fijar el valor de la multa',
+      paragraphs: [
+        `El expediente de la conducta «${conduct}» está listo para fijar el valor de la sanción. Un consejero debe revisar la vista previa de la citación y el desglose de la tasación y confirmarla; al hacerlo, el valor queda fijado y se envía la citación a descargos.`,
+      ],
     });
   }
 
@@ -80,6 +107,8 @@ export class PscStaffNotices {
         return this.recipients.administratorsOf(manager, tenantId);
       case StaffAudience.CouncilAndAdministration:
         return this.recipients.staffOf(manager, tenantId);
+      case StaffAudience.Committee:
+        return this.recipients.committeeOf(manager, tenantId);
     }
   }
 }

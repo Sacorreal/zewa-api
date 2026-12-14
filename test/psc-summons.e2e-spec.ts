@@ -333,8 +333,15 @@ describe('Flujo PSC: fijación del valor y citación a descargos (e2e)', () => {
 
   it('una conducta que exige conciliación no se cita sin esa etapa (CA-11)', async () => {
     const processId = await classified('mascotas');
-    const body = await preview(processId, council);
-    expect(body).toMatchObject({ ready: false, conciliationRequired: true });
+    const { body } = await http()
+      .get(`${PSC}/${processId}`)
+      .set(bearer(admin))
+      .expect(200);
+    expect(body.process.status).toBe('IN_CONCILIATION');
+    await http()
+      .get(`${PSC}/${processId}/summons/preview`)
+      .set(bearer(council))
+      .expect(409);
     await confirmSummons(processId).expect(409);
     expect(await summonsOf(processId)).toBeNull();
   });

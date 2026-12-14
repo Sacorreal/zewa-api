@@ -104,6 +104,10 @@ export class PscIncidentDto {
   @IsOptional()
   @IsUUID('all', { message: 'El expediente anterior no es válido.' })
   previousProcessId?: string | null;
+
+  @IsOptional()
+  @IsUUID('all', { message: 'El acuerdo incumplido no es válido.' })
+  breachedAgreementProcessId?: string | null;
 }
 
 export class RegisterPscCaseDto extends PscIncidentDto {
