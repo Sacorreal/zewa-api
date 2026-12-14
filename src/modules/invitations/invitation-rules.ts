@@ -1,4 +1,7 @@
-import type { Invitation } from './entities/invitation.entity';
+import {
+  type Invitation,
+  InvitationAudience,
+} from './entities/invitation.entity';
 
 export type InvitationUnusableReason = 'ACCEPTED' | 'REVOKED' | 'EXPIRED';
 
@@ -23,4 +26,20 @@ export function unusableReason(
   if (invitation.revokedAt) return 'REVOKED';
   if (invitation.expiresAt <= now) return 'EXPIRED';
   return null;
+}
+
+/** Quién reenvía el enlace vencido: ZEWA al administrador; el conjunto a sus personas. */
+const EXPIRED_MESSAGES: Record<InvitationAudience, string> = {
+  [InvitationAudience.Administrator]: INVITATION_UNUSABLE_MESSAGES.EXPIRED,
+  [InvitationAudience.Member]:
+    'Esta invitación expiró. Pide a la administración del conjunto que te envíe un nuevo enlace.',
+};
+
+export function unusableMessage(
+  reason: InvitationUnusableReason,
+  audience: InvitationAudience,
+): string {
+  return reason === 'EXPIRED'
+    ? EXPIRED_MESSAGES[audience]
+    : INVITATION_UNUSABLE_MESSAGES[reason];
 }

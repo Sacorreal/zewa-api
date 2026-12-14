@@ -1,4 +1,9 @@
-import { unusableReason } from './invitation-rules';
+import { InvitationAudience } from './entities/invitation.entity';
+import {
+  INVITATION_UNUSABLE_MESSAGES,
+  unusableMessage,
+  unusableReason,
+} from './invitation-rules';
 
 const NOW = new Date('2026-11-25T12:00:00Z');
 const future = new Date('2026-11-26T12:00:00Z');
@@ -45,5 +50,25 @@ describe('unusableReason', () => {
         NOW,
       ),
     ).toBe('EXPIRED');
+  });
+});
+
+describe('unusableMessage', () => {
+  it('al administrador le pide el enlace a ZEWA', () => {
+    expect(unusableMessage('EXPIRED', InvitationAudience.Administrator)).toBe(
+      INVITATION_UNUSABLE_MESSAGES.EXPIRED,
+    );
+  });
+
+  it('a una persona del conjunto le pide el enlace a la administración', () => {
+    const message = unusableMessage('EXPIRED', InvitationAudience.Member);
+    expect(message).toContain('administración del conjunto');
+    expect(message).not.toContain('ZEWA');
+  });
+
+  it('los demás motivos no dependen de la audiencia', () => {
+    expect(unusableMessage('ACCEPTED', InvitationAudience.Member)).toBe(
+      INVITATION_UNUSABLE_MESSAGES.ACCEPTED,
+    );
   });
 });

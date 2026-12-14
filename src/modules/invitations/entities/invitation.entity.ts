@@ -17,6 +17,14 @@ export enum InvitationDeliveryStatus {
   Failed = 'FAILED',
 }
 
+/** A quién activa la invitación: decide el correo y el login al que vuelve. */
+export enum InvitationAudience {
+  /** Administrador del conjunto (alta del cliente): marca ZEWA, login por NIT. */
+  Administrator = 'ADMINISTRATOR',
+  /** Persona del conjunto (p. ej. consejero): a nombre del conjunto, login de residentes. */
+  Member = 'MEMBER',
+}
+
 /** Invitación de un solo uso. El token en claro nunca se persiste. */
 @Entity('invitations')
 @Unique('UQ_invitations_token_hash', ['tokenHash'])
@@ -38,6 +46,14 @@ export class Invitation {
   @ManyToOne(() => Membership, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'membership_id' })
   membership?: Membership;
+
+  @Column({
+    type: 'enum',
+    enum: InvitationAudience,
+    enumName: 'invitation_audience',
+    default: InvitationAudience.Administrator,
+  })
+  audience: InvitationAudience;
 
   /** SHA-256 (hex) del token enviado por correo. */
   @Column({ name: 'token_hash', type: 'varchar', length: 64 })

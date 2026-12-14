@@ -25,6 +25,7 @@ import {
   CurrentTenant,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
+import { CouncilMemberActivation } from './council-member-activation';
 import { CouncilQueryService } from './council-query.service';
 import { CouncilService } from './council.service';
 import {
@@ -42,6 +43,7 @@ export class CouncilController {
   constructor(
     private readonly council: CouncilService,
     private readonly queries: CouncilQueryService,
+    private readonly activation: CouncilMemberActivation,
   ) {}
 
   @Get()
@@ -51,6 +53,17 @@ export class CouncilController {
     @Query() { history }: ListCouncilQueryDto,
   ) {
     return this.queries.list(tenantId, history);
+  }
+
+  /** Activación de la cuenta de todos los consejeros en firme que aún no la tienen. */
+  @Post('activations')
+  @HttpCode(HttpStatus.OK)
+  sendPendingActivations(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.activation.sendPending(tenantId, auditActorOf(principal, meta));
   }
 
   @Get('candidates')
@@ -96,6 +109,18 @@ export class CouncilController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.council.resend(tenantId, id, auditActorOf(principal, meta));
+  }
+
+  /** Envía (o reenvía) la activación de la cuenta; el enlace anterior deja de servir. */
+  @Post(':id/activation')
+  @HttpCode(HttpStatus.OK)
+  sendActivation(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.activation.send(tenantId, id, auditActorOf(principal, meta));
   }
 
   @Delete(':id')

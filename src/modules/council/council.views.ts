@@ -1,5 +1,6 @@
 import type { OccupantStatus } from '../properties/entities/property-occupant.entity';
 import type { Property } from '../properties/entities/property.entity';
+import type { CouncilAccountStatus } from './council-member-account';
 import {
   type CouncilMemberDisplayStatus,
   displayStatus,
@@ -27,6 +28,8 @@ export interface CouncilMemberView {
   removedAt: Date | null;
   termStartsOn: string | null;
   termEndsOn: string | null;
+  /** Cuenta de la persona en la plataforma; `null` si ya no está vinculada al censo. */
+  accountStatus: CouncilAccountStatus | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -61,7 +64,10 @@ const toPropertyRef = ({ id, section, unit }: Property): PropertyRef => ({
   unit,
 });
 
-export function toCouncilMemberView(member: CouncilMember): CouncilMemberView {
+export function toCouncilMemberView(
+  member: CouncilMember,
+  accountStatus: CouncilAccountStatus | null = null,
+): CouncilMemberView {
   if (!member.property) {
     throw new Error('toCouncilMemberView requiere el inmueble.');
   }
@@ -77,6 +83,7 @@ export function toCouncilMemberView(member: CouncilMember): CouncilMemberView {
     removedAt: member.removedAt,
     termStartsOn: member.termStartsOn,
     termEndsOn: member.termEndsOn,
+    accountStatus,
     createdAt: member.createdAt,
     updatedAt: member.updatedAt,
   };

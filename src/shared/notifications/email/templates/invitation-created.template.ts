@@ -1,10 +1,8 @@
 import { buildUrl } from '../../../../utils/url';
 import type { EmailTemplate } from '../contracts/email-template';
 import { formatDateTime } from './email-formatters';
+import { ACTIVATION_PATH } from './app-links';
 import { button, composePlatformEmail, paragraph } from './email-layout';
-
-/** Ruta del frontend donde el administrador define su contraseña. */
-export const ACTIVATION_PATH = '/activar';
 
 export const invitationCreatedTemplate: EmailTemplate<'invitation.created'> = (
   { clientName, activationToken, expiresAt },

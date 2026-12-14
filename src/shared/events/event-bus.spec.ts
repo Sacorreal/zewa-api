@@ -16,6 +16,8 @@ const invitationPayload: AppEventPayload<'invitation.created'> = {
   tenantId: 'tenant-1',
   clientName: 'Conjunto Los Pinos',
   email: 'admin@lospinos.co',
+  recipientName: null,
+  audience: 'ADMINISTRATOR',
   activationToken: 'abc',
   expiresAt: new Date('2026-12-01'),
 };

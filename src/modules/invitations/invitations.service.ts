@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
-import { EventBusService } from '../../shared/events';
+import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
+import { type AppEventPayload, EventBusService } from '../../shared/events';
 import type { RequestMeta } from '../../shared/http/request-meta.decorator';
 import { PasswordHasher } from '../../shared/security/password-hasher';
 import { PASSWORD_POLICY_MESSAGE } from '../../shared/security/password-policy';
@@ -19,10 +19,12 @@ import {
 import { User, UserStatus } from '../users/entities/user.entity';
 import {
   Invitation,
+  InvitationAudience,
   InvitationDeliveryStatus,
 } from './entities/invitation.entity';
 import {
   INVITATION_UNUSABLE_MESSAGES,
+  unusableMessage,
   unusableReason,
 } from './invitation-rules';
 import {
@@ -40,6 +42,8 @@ export interface InvitationDispatch extends IssuedInvitation {
   tenantId: string;
   clientName: string;
   email: string;
+  /** Nombre de la persona, para saludarla en el correo (si se conoce). */
+  recipientName?: string | null;
 }
 
 export interface InvitationPreview {
@@ -47,12 +51,21 @@ export interface InvitationPreview {
   email: string;
   expiresAt: Date;
   requiresPassword: boolean;
+  audience: InvitationAudience;
 }
 
 export interface AcceptedInvitation {
   clientName: string;
   email: string;
   tenantId: string;
+  audience: InvitationAudience;
+}
+
+export interface IssueInvitationParams {
+  userId: string;
+  membershipId: string;
+  /** Por defecto, la del administrador (alta del cliente). */
+  audience?: InvitationAudience;
 }
 
 @Injectable()
@@ -69,15 +82,20 @@ export class InvitationsService {
 
   /** Crea una invitación de un solo uso dentro de la transacción del llamador. */
   async issue(
-    params: { userId: string; membershipId: string },
+    {
+      userId,
+      membershipId,
+      audience = InvitationAudience.Administrator,
+    }: IssueInvitationParams,
     manager: EntityManager,
   ): Promise<IssuedInvitation> {
     const token = generateSecureToken();
     const repository = manager.getRepository(Invitation);
     const invitation = await repository.save(
       repository.create({
-        userId: params.userId,
-        membershipId: params.membershipId,
+        userId,
+        membershipId,
+        audience,
         tokenHash: hashToken(token),
         expiresAt: new Date(Date.now() + this.options.ttlHours * 3_600_000),
       }),
@@ -102,26 +120,23 @@ export class InvitationsService {
    * Dispara el correo (después del commit) y devuelve el resultado del envío.
    * Un fallo no deshace nada: la invitación queda `FAILED` y puede reenviarse.
    */
-  async dispatch({
-    invitation,
-    token,
-    tenantId,
-    clientName,
-    email,
-  }: InvitationDispatch): Promise<InvitationDeliveryStatus> {
-    await this.eventBus.emitAndWait('invitation.created', {
-      invitationId: invitation.id,
-      tenantId,
-      clientName,
-      email,
-      activationToken: token,
-      expiresAt: invitation.expiresAt,
-    });
+  async dispatch(
+    dispatch: InvitationDispatch,
+  ): Promise<InvitationDeliveryStatus> {
+    await this.eventBus.emitAndWait('invitation.created', eventOf(dispatch));
 
     const { deliveryStatus } = await this.invitations.findOneByOrFail({
-      id: invitation.id,
+      id: dispatch.invitation.id,
     });
     return deliveryStatus;
+  }
+
+  /**
+   * Dispara el correo sin esperar el envío (después del commit). El resultado
+   * se registra igual por `invitation.delivery-*`.
+   */
+  announce(dispatch: InvitationDispatch): void {
+    this.eventBus.emit('invitation.created', eventOf(dispatch));
   }
 
   async recordDelivery(
@@ -144,6 +159,24 @@ export class InvitationsService {
     });
   }
 
+  /** Última invitación de cada membresía dada (las que no tienen, no aparecen). */
+  async latestForMemberships(
+    membershipIds: readonly string[],
+  ): Promise<Map<string, Invitation>> {
+    if (membershipIds.length === 0) return new Map();
+    const invitations = await this.invitations.find({
+      where: { membershipId: In([...membershipIds]) },
+      order: { createdAt: 'DESC' },
+    });
+    const latest = new Map<string, Invitation>();
+    for (const invitation of invitations) {
+      if (!latest.has(invitation.membershipId)) {
+        latest.set(invitation.membershipId, invitation);
+      }
+    }
+    return latest;
+  }
+
   async validate(token: string): Promise<InvitationPreview> {
     const invitation = await this.findUsable(token, this.dataSource.manager);
     const { user, tenant } = await this.loadParticipants(
@@ -155,6 +188,7 @@ export class InvitationsService {
       email: user.email,
       expiresAt: invitation.expiresAt,
       requiresPassword: !user.passwordHash,
+      audience: invitation.audience,
     };
   }
 
@@ -205,6 +239,7 @@ export class InvitationsService {
         clientName: tenant.name,
         email: user.email,
         tenantId: tenant.id,
+        audience: invitation.audience,
       };
     });
   }
@@ -225,8 +260,11 @@ export class InvitationsService {
     }
 
     const reason = unusableReason(invitation);
-    if (reason)
-      throw new BadRequestException(INVITATION_UNUSABLE_MESSAGES[reason]);
+    if (reason) {
+      throw new BadRequestException(
+        unusableMessage(reason, invitation.audience),
+      );
+    }
     return invitation;
   }
 
@@ -275,4 +313,24 @@ export class InvitationsService {
       .update(tenant.id, { status: TenantStatus.Active, activatedAt: now });
     return true;
   }
+}
+
+function eventOf({
+  invitation,
+  token,
+  tenantId,
+  clientName,
+  email,
+  recipientName = null,
+}: InvitationDispatch): AppEventPayload<'invitation.created'> {
+  return {
+    invitationId: invitation.id,
+    tenantId,
+    clientName,
+    email,
+    recipientName,
+    audience: invitation.audience,
+    activationToken: token,
+    expiresAt: invitation.expiresAt,
+  };
 }

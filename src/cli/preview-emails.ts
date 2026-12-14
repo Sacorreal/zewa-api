@@ -11,6 +11,7 @@ import { councilMemberAppointedTemplate } from '../shared/notifications/email/te
 import { councilMemberRemovedTemplate } from '../shared/notifications/email/templates/council-member-removed.template';
 import { councilNotificationEmailRegisteredTemplate } from '../shared/notifications/email/templates/council-notification-email-registered.template';
 import { invitationCreatedTemplate } from '../shared/notifications/email/templates/invitation-created.template';
+import { memberActivationTemplate } from '../shared/notifications/email/templates/member-activation.template';
 import { trimTrailingSlash } from '../utils/url';
 import { loadCliEnvironment } from './cli-environment';
 import { passwordResetRequestedTemplate } from '../shared/notifications/email/templates/password-reset-requested.template';
@@ -65,6 +66,14 @@ function readArgs(): PreviewArgs {
 function buildPreviews(appWebUrl: string, tenant: TenantEmailBrand): Preview[] {
   const inOneWeek = new Date(Date.now() + 7 * 24 * 3_600_000);
   const tenantContext = { appWebUrl, tenant };
+  const invitation = {
+    invitationId: 'preview',
+    tenantId: 'preview',
+    clientName: tenant.name,
+    recipientName: null,
+    activationToken: 'token-de-ejemplo',
+    expiresAt: inOneWeek,
+  };
 
   return [
     {
@@ -130,14 +139,24 @@ function buildPreviews(appWebUrl: string, tenant: TenantEmailBrand): Preview[] {
       label: 'Invitación del cliente (a nombre de ZEWA)',
       email: invitationCreatedTemplate(
         {
-          invitationId: 'preview',
-          tenantId: 'preview',
-          clientName: tenant.name,
+          ...invitation,
           email: 'admin@ejemplo.com',
-          activationToken: 'token-de-ejemplo',
-          expiresAt: inOneWeek,
+          audience: 'ADMINISTRATOR',
         },
         { appWebUrl },
+      ),
+    },
+    {
+      file: 'member-activation.html',
+      label: 'Activación de la cuenta de un consejero (a nombre del conjunto)',
+      email: memberActivationTemplate(
+        {
+          ...invitation,
+          email: 'ana@ejemplo.com',
+          recipientName: 'Ana Gómez',
+          audience: 'MEMBER',
+        },
+        tenantContext,
       ),
     },
   ];

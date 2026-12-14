@@ -24,6 +24,8 @@ const invitationPayload: AppEventPayload<'invitation.created'> = {
   tenantId: 'tenant-1',
   clientName: 'Conjunto Los Pinos',
   email: 'admin@lospinos.co',
+  recipientName: null,
+  audience: 'ADMINISTRATOR',
   activationToken: 'abc',
   expiresAt: new Date('2026-12-01T15:00:00Z'),
 };
@@ -181,6 +183,32 @@ describe('EmailNotificationListener', () => {
           'https://pruebas.zewa.co/activar?token=abc',
         ) as string,
       }),
+    );
+  });
+
+  it('envía la activación de un consejero a nombre del conjunto e informa la entrega', async () => {
+    const delivered = jest.fn();
+    eventBus.subscribe('invitation.delivery-succeeded', delivered);
+
+    await eventBus.emitAndWait('invitation.created', {
+      ...invitationPayload,
+      invitationId: 'inv-2',
+      email: 'ana@lospinos.co',
+      recipientName: 'Ana Gómez',
+      audience: 'MEMBER',
+    });
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: '"Conjunto Los Pinos (tenant-1)" <no-reply@zewa.co>',
+        replyTo: 'administracion@lospinos.co',
+        to: ['ana@lospinos.co'],
+        subject: expect.stringContaining('activa tu cuenta') as string,
+        idempotencyKey: 'invitation-created/inv-2',
+      }),
+    );
+    expect(delivered).toHaveBeenCalledWith(
+      expect.objectContaining({ invitationId: 'inv-2' }),
     );
   });
 

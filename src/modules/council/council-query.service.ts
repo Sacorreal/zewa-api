@@ -7,6 +7,8 @@ import {
 } from '../properties/entities/property-occupant.entity';
 import { findTenantProperty } from '../properties/find-tenant-property';
 import { compareByProperty } from '../properties/property-key';
+import { InvitationsService } from '../invitations/invitations.service';
+import { accountStatusOf } from './council-member-account';
 import { displayStatus } from './council-member-rules';
 import {
   CouncilMember,
@@ -21,6 +23,11 @@ import { memberDisplayName } from '../users/member-display-name';
 
 const MEMBER_NOT_FOUND = 'El nombramiento no existe en este conjunto.';
 
+const MEMBER_VIEW_RELATIONS = {
+  property: true,
+  membership: { user: true },
+} as const;
+
 /** Lecturas del consejo de administración del conjunto de la sesión. */
 @Injectable()
 export class CouncilQueryService {
@@ -28,6 +35,7 @@ export class CouncilQueryService {
     @InjectRepository(CouncilMember)
     private readonly members: Repository<CouncilMember>,
     private readonly dataSource: DataSource,
+    private readonly invitations: InvitationsService,
   ) {}
 
   /** Consejo vigente (por agrupación y unidad) o, con `history`, todos los nombramientos (recientes primero). */
@@ -37,13 +45,13 @@ export class CouncilQueryService {
         tenantId,
         ...(history ? {} : { status: In(SEATED_STATUSES) }),
       },
-      relations: { property: true },
+      relations: MEMBER_VIEW_RELATIONS,
       order: { createdAt: 'DESC' },
     });
     if (!history) {
       members.sort((a, b) => compareByProperty(a.property!, b.property!));
     }
-    return members.map(toCouncilMemberView);
+    return this.toViews(members);
   }
 
   async findOrFail(
@@ -66,10 +74,33 @@ export class CouncilQueryService {
   async view(tenantId: string, id: string): Promise<CouncilMemberView> {
     const member = await this.members.findOne({
       where: { tenantId, id },
-      relations: { property: true },
+      relations: MEMBER_VIEW_RELATIONS,
     });
     if (!member) throw new NotFoundException(MEMBER_NOT_FOUND);
-    return toCouncilMemberView(member);
+    const [view] = await this.toViews([member]);
+    return view;
+  }
+
+  /** Vistas con el estado de la cuenta de cada persona (última invitación incluida). */
+  private async toViews(
+    members: CouncilMember[],
+  ): Promise<CouncilMemberView[]> {
+    const membershipIds = members.flatMap(({ membershipId }) =>
+      membershipId ? [membershipId] : [],
+    );
+    const invitations =
+      await this.invitations.latestForMemberships(membershipIds);
+    return members.map((member) => {
+      const membership = member.membership;
+      const accountStatus = membership?.user
+        ? accountStatusOf(
+            membership.user,
+            membership,
+            invitations.get(membership.id) ?? null,
+          )
+        : null;
+      return toCouncilMemberView(member, accountStatus);
+    });
   }
 
   /** Propietarios del inmueble, indicando quiénes ya ocupan un cupo del consejo. */

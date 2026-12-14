@@ -57,6 +57,7 @@ export enum AuditAction {
   CouncilMemberAccepted = 'COUNCIL_MEMBER_ACCEPTED',
   CouncilMemberDeclined = 'COUNCIL_MEMBER_DECLINED',
   CouncilMemberRemoved = 'COUNCIL_MEMBER_REMOVED',
+  CouncilMemberActivationSent = 'COUNCIL_MEMBER_ACTIVATION_SENT',
   CouncilSettingsUpdated = 'COUNCIL_SETTINGS_UPDATED',
   CouncilMinutesNumberingConfigured = 'COUNCIL_MINUTES_NUMBERING_CONFIGURED',
   DefenseAnalysisRequested = 'DEFENSE_ANALYSIS_REQUESTED',

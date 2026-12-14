@@ -10,6 +10,7 @@ import { formatUnitLocation } from '../tenants/unit-location-scheme';
 import { MembershipRoleName } from '../users/entities/membership-role.entity';
 import { Membership } from '../users/entities/membership.entity';
 import { todayInColombia } from '../../utils/colombia-date';
+import { CouncilMemberActivation } from './council-member-activation';
 import {
   ACCEPTANCE_UNUSABLE_MESSAGES,
   acceptanceUnusableReason,
@@ -51,6 +52,7 @@ export class CouncilAcceptanceService {
     private readonly dataSource: DataSource,
     private readonly audit: AuditService,
     private readonly roles: RoleAssignments,
+    private readonly activation: CouncilMemberActivation,
   ) {}
 
   async preview(token: string): Promise<CouncilAcceptancePreview> {
@@ -65,44 +67,58 @@ export class CouncilAcceptanceService {
     };
   }
 
-  /** Con bloqueo de la fila: dos respuestas simultáneas no pueden prosperar. */
+  /**
+   * Con bloqueo de la fila: dos respuestas simultáneas no pueden prosperar.
+   * Aceptar emite, en la misma transacción, la activación de la cuenta si la
+   * persona aún no tiene una; el correo sale después del commit.
+   */
   async respond(
     token: string,
     answer: CouncilAnswer,
     meta: RequestMeta,
   ): Promise<CouncilAcceptanceResult> {
     const { status, action } = ANSWERS[answer];
-    return this.dataSource.transaction(async (manager) => {
-      const member = await this.findUsable(token, manager, true);
-      const previous = memberValues(member);
-      const accepted = status === CouncilMemberStatus.Active;
-      Object.assign(member, {
-        status,
-        tokenHash: null,
-        respondedAt: new Date(),
-        ...(accepted && !member.termStartsOn
-          ? { termStartsOn: todayInColombia() }
-          : {}),
-      });
-      await manager.getRepository(CouncilMember).save(member);
-      const actorUserId = await memberUserId(manager, member);
-      if (accepted)
-        await this.grantCouncilRole(member, actorUserId, meta, manager);
-      await this.audit.record(
-        {
-          actorUserId,
-          tenantId: member.tenantId,
-          action,
-          entityType: AuditEntityType.CouncilMember,
-          entityId: member.id,
-          previousValues: previous,
-          newValues: memberValues(member),
-          meta,
-        },
-        manager,
-      );
-      return { status: displayStatus(member) };
-    });
+    const { result, activation } = await this.dataSource.transaction(
+      async (manager) => {
+        const member = await this.findUsable(token, manager, true);
+        const previous = memberValues(member);
+        const accepted = status === CouncilMemberStatus.Active;
+        Object.assign(member, {
+          status,
+          tokenHash: null,
+          respondedAt: new Date(),
+          ...(accepted && !member.termStartsOn
+            ? { termStartsOn: todayInColombia() }
+            : {}),
+        });
+        await manager.getRepository(CouncilMember).save(member);
+        const actorUserId = await memberUserId(manager, member);
+        if (accepted)
+          await this.grantCouncilRole(member, actorUserId, meta, manager);
+        await this.audit.record(
+          {
+            actorUserId,
+            tenantId: member.tenantId,
+            action,
+            entityType: AuditEntityType.CouncilMember,
+            entityId: member.id,
+            previousValues: previous,
+            newValues: memberValues(member),
+            meta,
+          },
+          manager,
+        );
+        const activation = accepted
+          ? await this.activation.issueIfNeeded(manager, member, {
+              actorUserId,
+              meta,
+            })
+          : null;
+        return { result: { status: displayStatus(member) }, activation };
+      },
+    );
+    this.activation.announce([activation]);
+    return result;
   }
 
   /**

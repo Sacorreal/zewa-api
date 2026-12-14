@@ -23,6 +23,13 @@ export interface AppEventMap {
     tenantId: string;
     clientName: string;
     email: string;
+    /** Nombre de la persona invitada, si se conoce (para saludarla). */
+    recipientName: string | null;
+    /**
+     * `ADMINISTRATOR`: correo de marca ZEWA (alta del cliente).
+     * `MEMBER`: correo a nombre del conjunto (p. ej. consejeros).
+     */
+    audience: 'ADMINISTRATOR' | 'MEMBER';
     /** Token en claro: solo viaja en el correo; en BD se guarda su hash. */
     activationToken: string;
     expiresAt: Date;

@@ -2,9 +2,11 @@ import { Module, type Provider } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuditModule } from '../audit/audit.module';
+import { InvitationsModule } from '../invitations/invitations.module';
 import { RoleAssignmentsModule } from '../role-assignments/role-assignments.module';
 import { CouncilAcceptanceController } from './council-acceptance.controller';
 import { CouncilAcceptanceService } from './council-acceptance.service';
+import { CouncilMemberActivation } from './council-member-activation';
 import { CouncilNotificationRecipient } from './council-notification-recipient';
 import { CouncilQueryService } from './council-query.service';
 import { CouncilSettingsController } from './council-settings.controller';
@@ -34,6 +36,7 @@ const councilOptionsProvider: Provider = {
   imports: [
     TypeOrmModule.forFeature([CouncilMember, CouncilSettings]),
     AuditModule,
+    InvitationsModule,
     RoleAssignmentsModule,
   ],
   controllers: [
@@ -46,6 +49,7 @@ const councilOptionsProvider: Provider = {
     CouncilService,
     CouncilQueryService,
     CouncilAcceptanceService,
+    CouncilMemberActivation,
     CouncilSettingsService,
     CouncilNotificationRecipient,
   ],

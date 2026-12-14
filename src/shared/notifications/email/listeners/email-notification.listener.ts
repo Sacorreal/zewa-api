@@ -8,6 +8,7 @@ import {
 import { TenantEmailBrandSource } from '../contracts/email-branding';
 import type {
   EmailTemplateContext,
+  RenderedEmail,
   TenantEmailTemplate,
 } from '../contracts/email-template';
 import type { EmailOptions } from '../contracts/email.types';
@@ -18,6 +19,7 @@ import { councilMemberAppointedTemplate } from '../templates/council-member-appo
 import { councilMemberRemovedTemplate } from '../templates/council-member-removed.template';
 import { councilNotificationEmailRegisteredTemplate } from '../templates/council-notification-email-registered.template';
 import { invitationCreatedTemplate } from '../templates/invitation-created.template';
+import { memberActivationTemplate } from '../templates/member-activation.template';
 import { passwordResetRequestedTemplate } from '../templates/password-reset-requested.template';
 import { sanctionNoticeTemplate } from '../templates/sanction-notice.template';
 
@@ -58,7 +60,7 @@ export class EmailNotificationListener {
   ): Promise<void> {
     const { invitationId } = payload;
     try {
-      const rendered = invitationCreatedTemplate(payload, this.templateContext);
+      const rendered = await this.renderInvitation(payload);
       await this.email.send(payload.email, rendered, {
         idempotencyKey: `invitation-created/${invitationId}`,
       });
@@ -155,11 +157,11 @@ export class EmailNotificationListener {
           content: await this.storage.read(tenantId, storageKey),
         })),
       );
-      const tenant = await this.tenantBrands.brandOf(tenantId);
-      const rendered = sanctionNoticeTemplate(payload, {
-        ...this.templateContext,
-        tenant,
-      });
+      const rendered = await this.renderForTenant(
+        tenantId,
+        sanctionNoticeTemplate,
+        payload,
+      );
       await this.email.send(payload.to.email, rendered, {
         idempotencyKey: payload.idempotencyKey,
         attachments,
@@ -182,7 +184,35 @@ export class EmailNotificationListener {
     }
   }
 
-  /** Arma el correo con el nombre y el logo del conjunto, y lo envía a su nombre. */
+  /**
+   * La activación del administrador es de la plataforma (marca ZEWA); la de
+   * una persona del conjunto sale a nombre del conjunto.
+   */
+  private renderInvitation(
+    payload: AppEventPayload<'invitation.created'>,
+  ): Promise<RenderedEmail> {
+    return payload.audience === 'MEMBER'
+      ? this.renderForTenant(
+          payload.tenantId,
+          memberActivationTemplate,
+          payload,
+        )
+      : Promise.resolve(
+          invitationCreatedTemplate(payload, this.templateContext),
+        );
+  }
+
+  /** Arma el correo con el nombre y el logo del conjunto. */
+  private async renderForTenant<E extends AppEventName>(
+    tenantId: string,
+    template: TenantEmailTemplate<E>,
+    payload: AppEventPayload<E>,
+  ): Promise<RenderedEmail> {
+    const tenant = await this.tenantBrands.brandOf(tenantId);
+    return template(payload, { ...this.templateContext, tenant });
+  }
+
+  /** Envía a nombre del conjunto un correo armado con su nombre y logo. */
   private async sendForTenant<E extends AppEventName>({
     tenantId,
     to,
@@ -190,8 +220,7 @@ export class EmailNotificationListener {
     payload,
     idempotencyKey,
   }: TenantEmail<E>): Promise<void> {
-    const tenant = await this.tenantBrands.brandOf(tenantId);
-    const rendered = template(payload, { ...this.templateContext, tenant });
+    const rendered = await this.renderForTenant(tenantId, template, payload);
     await this.email.send(to, rendered, { idempotencyKey });
   }
 }
