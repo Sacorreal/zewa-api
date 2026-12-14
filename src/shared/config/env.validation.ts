@@ -27,6 +27,9 @@ import { NodeEnv, usesHostConnection } from './environment';
 
 const usesHostDb = (env: EnvironmentVariables) =>
   usesHostConnection(env.NODE_ENV);
+/** En pruebas, DATABASE_URL reemplaza host, usuario y clave (DB_NAME sigue fijando la base). */
+const usesHostCredentials = (env: EnvironmentVariables) =>
+  usesHostDb(env) && !env.DATABASE_URL;
 /** HS256 exige un secreto de al menos 256 bits. */
 const MIN_JWT_SECRET_LENGTH = 32;
 
@@ -50,7 +53,7 @@ export class EnvironmentVariables {
   @IsInt()
   PORT?: number;
 
-  @ValidateIf(usesHostDb)
+  @ValidateIf(usesHostCredentials)
   @IsString()
   @IsNotEmpty()
   DB_HOST?: string;
@@ -60,12 +63,12 @@ export class EnvironmentVariables {
   @IsInt()
   DB_PORT?: number;
 
-  @ValidateIf(usesHostDb)
+  @ValidateIf(usesHostCredentials)
   @IsString()
   @IsNotEmpty()
   DB_USERNAME?: string;
 
-  @ValidateIf(usesHostDb)
+  @ValidateIf(usesHostCredentials)
   @IsString()
   @IsNotEmpty()
   DB_PASSWORD?: string;

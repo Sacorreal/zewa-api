@@ -90,6 +90,52 @@ describe('buildDatabaseOptions', () => {
     });
   });
 
+  it('usa host/puerto con migraciones automáticas en test sin DATABASE_URL', () => {
+    const options = buildDatabaseOptions(
+      readerFrom({ ...LOCAL_ENV, NODE_ENV: 'test', DB_NAME: 'zewa_test' }),
+    );
+
+    expect(options).toMatchObject({
+      host: 'localhost',
+      database: 'zewa_test',
+      migrationsRun: true,
+    });
+    expect(options.url).toBeUndefined();
+  });
+
+  it('usa DATABASE_URL con SSL en test y fija la base de DB_NAME', () => {
+    const options = buildDatabaseOptions(
+      readerFrom({
+        NODE_ENV: 'test',
+        DATABASE_URL: 'postgresql://user:pass@postgres.internal:5432/railway',
+        DB_NAME: 'zewa_test',
+        DB_SSL_CA:
+          '-----BEGIN CERTIFICATE-----\\nABC\\n-----END CERTIFICATE-----',
+      }),
+    );
+
+    expect(options).toMatchObject({
+      url: 'postgresql://user:pass@postgres.internal:5432/zewa_test',
+      ssl: {
+        ca: '-----BEGIN CERTIFICATE-----\nABC\n-----END CERTIFICATE-----',
+        rejectUnauthorized: true,
+      },
+      migrationsRun: true,
+    });
+    expect(options.host).toBeUndefined();
+  });
+
+  it('exige DB_NAME en test con DATABASE_URL para no truncar otra base', () => {
+    expect(() =>
+      buildDatabaseOptions(
+        readerFrom({
+          NODE_ENV: 'test',
+          DATABASE_URL: 'postgresql://user:pass@host:5432/railway',
+        }),
+      ),
+    ).toThrow('Falta la variable de entorno DB_NAME.');
+  });
+
   it('falla con un NODE_ENV inválido', () => {
     expect(() =>
       buildDatabaseOptions(readerFrom({ NODE_ENV: 'staging' })),

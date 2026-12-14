@@ -47,19 +47,46 @@ const localConnection = (read: EnvReader): ConnectionOptions => ({
 const readCertificate = (read: EnvReader, key: string): string | undefined =>
   readOptional(read, key)?.replace(/\\n/g, '\n');
 
+const sslOptions = (read: EnvReader): ConnectionOptions['ssl'] => ({
+  ca: readCertificate(read, 'DB_SSL_CA'),
+  rejectUnauthorized:
+    readOptional(read, 'DB_SSL_REJECT_UNAUTHORIZED') !== 'false',
+});
+
 const remoteConnection = (read: EnvReader): ConnectionOptions => ({
   url: readRequired(read, 'DATABASE_URL'),
-  ssl: {
-    ca: readCertificate(read, 'DB_SSL_CA'),
-    rejectUnauthorized:
-      readOptional(read, 'DB_SSL_REJECT_UNAUTHORIZED') !== 'false',
-  },
+  ssl: sslOptions(read),
   migrationsRun: true,
 });
 
-/** Base de datos efímera de integración/e2e: aplica las migraciones al arrancar. */
+/**
+ * `pg` da prioridad a la base de la URL sobre la opción `database`, así que se
+ * reescribe en la propia URL: las suites truncan la base y nunca deben tocar
+ * otra distinta de DB_NAME, aunque la URL del proveedor apunte a la principal.
+ */
+export const withDatabaseName = (url: string, database: string): string => {
+  const parsed = new URL(url);
+  parsed.pathname = `/${encodeURIComponent(database)}`;
+  return parsed.toString();
+};
+
+const remoteTestConnection = (read: EnvReader): ConnectionOptions => ({
+  url: withDatabaseName(
+    readRequired(read, 'DATABASE_URL'),
+    readRequired(read, 'DB_NAME'),
+  ),
+  ssl: sslOptions(read),
+});
+
+/**
+ * Base de datos efímera de integración/e2e: aplica las migraciones al arrancar.
+ * Con DATABASE_URL usa la base remota (URL + SSL) con el nombre de DB_NAME; sin
+ * ella, la conexión por host de local.
+ */
 const testConnection = (read: EnvReader): ConnectionOptions => ({
-  ...localConnection(read),
+  ...(readOptional(read, 'DATABASE_URL')
+    ? remoteTestConnection(read)
+    : localConnection(read)),
   migrationsRun: true,
 });
 
