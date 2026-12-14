@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, Not, Repository } from 'typeorm';
 import type { RequestMeta } from '../../shared/http/request-meta.decorator';
 import {
   generateSecureToken,
@@ -31,6 +31,23 @@ export async function revokeUserSessions(
   await manager
     .getRepository(AuthSession)
     .update({ userId, revokedAt: IsNull() }, { revokedAt: new Date() });
+}
+
+/**
+ * Cierra las demás sesiones del usuario y conserva la familia indicada (la
+ * del dispositivo desde el que cambió su contraseña).
+ */
+export async function revokeOtherUserSessions(
+  manager: EntityManager,
+  userId: string,
+  keepFamilyId: string,
+): Promise<void> {
+  await manager
+    .getRepository(AuthSession)
+    .update(
+      { userId, revokedAt: IsNull(), familyId: Not(keepFamilyId) },
+      { revokedAt: new Date() },
+    );
 }
 
 export interface SessionGrant {

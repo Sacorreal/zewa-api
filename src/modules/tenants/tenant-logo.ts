@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Injectable,
   type PipeTransform,
   UseInterceptors,
@@ -8,9 +7,11 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { UploadedFileData } from '../../shared/http/uploaded-file';
 import { StorageService } from '../../shared/storage';
 import {
-  detectImageType,
-  normalizeImageMime,
-} from '../../utils/image/detect-image-type';
+  assertPngUpload,
+  PNG_CONTENT_TYPE,
+  type PngUploadRule,
+  type ValidatedPng,
+} from '../../utils/image/png-upload';
 
 export const MAX_LOGO_BYTES = 5 * 1024 * 1024;
 /**
@@ -23,7 +24,7 @@ export const LOGO_FIELD = 'logo';
  * Único formato del logo: PNG se ve en todos los clientes de correo (WEBP no
  * en Outlook) y es el que acepta el generador de PDF.
  */
-export const LOGO_CONTENT_TYPE = 'image/png';
+export const LOGO_CONTENT_TYPE = PNG_CONTENT_TYPE;
 
 /** Recibe el logo opcional del campo multipart `logo`. */
 export const LogoUpload = () =>
@@ -33,11 +34,18 @@ export const LogoUpload = () =>
     }),
   );
 
-export interface ValidatedLogo {
-  fileName: string;
-  body: Buffer;
-  contentType: typeof LOGO_CONTENT_TYPE;
-}
+export type ValidatedLogo = ValidatedPng;
+
+const LOGO_RULE: PngUploadRule = {
+  maxBytes: MAX_LOGO_BYTES,
+  messages: {
+    empty: 'El logo está vacío.',
+    tooLarge: 'El logo no puede superar 5 MB.',
+    notPng: 'El logo debe ser una imagen PNG.',
+    mismatch:
+      'El contenido del logo no corresponde al tipo de archivo declarado.',
+  },
+};
 
 /** Valida el logo opcional por tamaño y por contenido real (no por extensión). */
 @Injectable()
@@ -46,28 +54,7 @@ export class LogoFilePipe implements PipeTransform<
   ValidatedLogo | undefined
 > {
   transform(file: UploadedFileData | undefined): ValidatedLogo | undefined {
-    if (!file) return undefined;
-    if (file.size === 0) {
-      throw new BadRequestException('El logo está vacío.');
-    }
-    if (file.size > MAX_LOGO_BYTES) {
-      throw new BadRequestException('El logo no puede superar 5 MB.');
-    }
-
-    if (detectImageType(file.buffer) !== LOGO_CONTENT_TYPE) {
-      throw new BadRequestException('El logo debe ser una imagen PNG.');
-    }
-    if (normalizeImageMime(file.mimetype) !== LOGO_CONTENT_TYPE) {
-      throw new BadRequestException(
-        'El contenido del logo no corresponde al tipo de archivo declarado.',
-      );
-    }
-
-    return {
-      fileName: file.originalname,
-      body: file.buffer,
-      contentType: LOGO_CONTENT_TYPE,
-    };
+    return file ? assertPngUpload(file, LOGO_RULE) : undefined;
   }
 }
 

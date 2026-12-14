@@ -53,6 +53,6 @@ const councilOptionsProvider: Provider = {
     CouncilSettingsService,
     CouncilNotificationRecipient,
   ],
-  exports: [CouncilNotificationRecipient],
+  exports: [CouncilNotificationRecipient, CouncilQueryService],
 })
 export class CouncilModule {}

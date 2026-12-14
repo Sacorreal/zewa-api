@@ -12,6 +12,7 @@ import { accountStatusOf } from './council-member-account';
 import { displayStatus } from './council-member-rules';
 import {
   CouncilMember,
+  CouncilMemberStatus,
   SEATED_STATUSES,
 } from './entities/council-member.entity';
 import {
@@ -52,6 +53,18 @@ export class CouncilQueryService {
       members.sort((a, b) => compareByProperty(a.property!, b.property!));
     }
     return this.toViews(members);
+  }
+
+  /** Nombramiento vigente (aceptado) de la persona en el consejo, si lo tiene. */
+  seatOf(
+    tenantId: string,
+    membershipId: string,
+  ): Promise<CouncilMember | null> {
+    return this.members.findOneBy({
+      tenantId,
+      membershipId,
+      status: CouncilMemberStatus.Active,
+    });
   }
 
   async findOrFail(

@@ -5,6 +5,10 @@ export enum AuditAction {
   LoginFailed = 'AUTH_LOGIN_FAILED',
   PasswordResetRequested = 'PASSWORD_RESET_REQUESTED',
   PasswordResetCompleted = 'PASSWORD_RESET_COMPLETED',
+  PasswordChanged = 'PASSWORD_CHANGED',
+  MemberProfileUpdated = 'MEMBER_PROFILE_UPDATED',
+  MemberSignatureUpdated = 'MEMBER_SIGNATURE_UPDATED',
+  MemberSignatureRemoved = 'MEMBER_SIGNATURE_REMOVED',
   ClientCreated = 'CLIENT_CREATED',
   ClientUpdated = 'CLIENT_UPDATED',
   ClientSuspended = 'CLIENT_SUSPENDED',
@@ -119,6 +123,7 @@ export enum AuditEntityType {
   Role = 'ROLE',
   Capability = 'CAPABILITY',
   Membership = 'MEMBERSHIP',
+  MemberSignature = 'MEMBER_SIGNATURE',
   RoleAssignment = 'ROLE_ASSIGNMENT',
   ProxyAuthorization = 'PROXY_AUTHORIZATION',
 }

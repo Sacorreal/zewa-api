@@ -16,6 +16,7 @@ import {
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { CredentialsVerifier } from './credentials-verifier';
+import { PasswordChangeService } from './password-change.service';
 import { AuthSession } from './entities/auth-session.entity';
 import { AccessTokenGuard } from './guards/access-token.guard';
 import { ScopeGuard } from './guards/scope.guard';
@@ -76,6 +77,7 @@ const authOptionsProvider: Provider = {
     AuthSessionsService,
     AuthService,
     CredentialsVerifier,
+    PasswordChangeService,
     TenantAccessService,
     TenantLoginService,
     passwordResetOptionsProvider,

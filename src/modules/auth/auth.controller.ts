@@ -26,6 +26,8 @@ import {
   ResidentLoginDto,
   SelectTenantDto,
 } from './dto/auth.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
+import { PasswordChangeService } from './password-change.service';
 import { TenantLoginService } from './tenant-login.service';
 
 @Controller('auth')
@@ -33,6 +35,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly tenantLogin: TenantLoginService,
+    private readonly passwordChange: PasswordChangeService,
   ) {}
 
   @Public()
@@ -82,6 +85,24 @@ export class AuthController {
   @Get('me')
   me(@CurrentPrincipal() principal: AuthPrincipal) {
     return this.auth.toPrincipalView(principal);
+  }
+
+  /** Cuentas de conjunto (el SUPERADMIN cambia la suya por CLI). */
+  @RequireScope(AuthScope.Account, AuthScope.Tenant)
+  @RateLimit('login')
+  @Post('me/password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  changePassword(
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @Body() { currentPassword, newPassword }: ChangePasswordDto,
+    @ReqMeta() meta: RequestMeta,
+  ): Promise<void> {
+    return this.passwordChange.change(
+      principal,
+      currentPassword,
+      newPassword,
+      meta,
+    );
   }
 
   @RequireScope(AuthScope.Account, AuthScope.Tenant)

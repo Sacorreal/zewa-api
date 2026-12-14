@@ -59,6 +59,7 @@ const TABLES = [
   'defense_analysis_revisions',
   'defense_analyses',
   'council_minutes_sequences',
+  'member_signatures',
   'council_members',
   'council_settings',
   'auth_sessions',
