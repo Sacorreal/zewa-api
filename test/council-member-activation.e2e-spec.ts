@@ -19,6 +19,7 @@ const API = '/api/v1';
 const ROOT = { email: 'root@zewa.test', password: 'clave-superadmin-segura' };
 const ADMIN_PASSWORD = 'clave-administrador-1';
 const MEMBER_PASSWORD = 'clave-consejera-segura-1';
+const NEW_MEMBER_PASSWORD = 'clave-consejera-nueva-2';
 
 const PINOS = {
   name: 'Conjunto Los Pinos',
@@ -67,10 +68,10 @@ describe('Activación de cuentas de los consejeros (e2e)', () => {
   const memberOf = async (person: Person) =>
     (await council()).find(({ memberEmail }) => memberEmail === person.email)!;
 
-  const loginAsResident = (person: Person) =>
+  const loginAsResident = (person: Person, password = MEMBER_PASSWORD) =>
     http()
       .post(`${API}/auth/login/resident`)
-      .send({ email: person.email, password: MEMBER_PASSWORD });
+      .send({ email: person.email, password });
 
   /** Nombra a la persona y acepta desde el enlace del correo; devuelve el id del nombramiento. */
   const seat = async (person: Person, role: string) => {
@@ -249,6 +250,31 @@ describe('Activación de cuentas de los consejeros (e2e)', () => {
       .post(`${API}/tenant/council/${members.get(PEOPLE.ana.email)}/activation`)
       .set(bearer(pinos))
       .expect(409);
+
+    // Con su sesión iniciada, la consejera cambia su contraseña.
+    await http()
+      .post(`${API}/auth/me/password`)
+      .set(bearer(session.tokens.accessToken as string))
+      .send({
+        currentPassword: MEMBER_PASSWORD,
+        newPassword: NEW_MEMBER_PASSWORD,
+      })
+      .expect(204);
+    await loginAsResident(PEOPLE.ana).expect(401);
+    const { body: renewed } = await loginAsResident(
+      PEOPLE.ana,
+      NEW_MEMBER_PASSWORD,
+    ).expect(200);
+
+    // Vuelve a la original: las demás pruebas inician sesión con ella.
+    await http()
+      .post(`${API}/auth/me/password`)
+      .set(bearer(renewed.tokens.accessToken as string))
+      .send({
+        currentPassword: NEW_MEMBER_PASSWORD,
+        newPassword: MEMBER_PASSWORD,
+      })
+      .expect(204);
   });
 
   it('CA-04: quien ya tiene cuenta activa no recibe la activación', async () => {
