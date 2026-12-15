@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource, type EntityManager } from 'typeorm';
+import { DataSource, type EntityManager, In } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { chunked } from '../../../utils/chunked';
 import {
@@ -177,12 +177,34 @@ async function applyHouseholds(
   { households }: CensusImportPlan,
 ): Promise<void> {
   const repository = manager.getRepository(Property);
-  for (const [propertyId, { occupancy, agency }] of households) {
-    await repository.update(
-      { tenantId, id: propertyId },
-      { ...(occupancy && { occupancy }), ...agency },
-    );
+  for (const { changes, propertyIds } of groupBySameChanges(households)) {
+    for (const ids of chunked(propertyIds)) {
+      await repository.update({ tenantId, id: In(ids) }, changes);
+    }
   }
+}
+
+interface HouseholdGroup {
+  changes: Partial<Property>;
+  propertyIds: string[];
+}
+
+/** Agrupa las unidades que reciben los mismos cambios: una sentencia por grupo, no por unidad. */
+function groupBySameChanges(
+  households: CensusImportPlan['households'],
+): HouseholdGroup[] {
+  const groups = new Map<string, HouseholdGroup>();
+  for (const [propertyId, { occupancy, agency }] of households) {
+    const changes = { ...(occupancy && { occupancy }), ...agency };
+    const key = JSON.stringify(changes);
+    const group: HouseholdGroup = groups.get(key) ?? {
+      changes,
+      propertyIds: [],
+    };
+    group.propertyIds.push(propertyId);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
 /** Borra los registros de cada unidad presente y guarda los del archivo; devuelve cuántos guardó. */

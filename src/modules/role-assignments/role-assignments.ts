@@ -6,7 +6,7 @@ import type { RequestMeta } from '../../shared/http/request-meta.decorator';
 import { chunked } from '../../utils/chunked';
 import { todayInColombia } from '../../utils/colombia-date';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
-import { AuditService } from '../audit/audit.service';
+import { type AuditEntry, AuditService } from '../audit/audit.service';
 import type { AuditValues } from '../audit/entities/audit-log.entity';
 import {
   ACTIVE_ROLE_ASSIGNMENT_UNIQUE,
@@ -180,14 +180,17 @@ export class RoleAssignments {
       manager,
       created.map(({ membershipId }) => membershipId),
     );
-    for (const assignment of created) {
-      await this.record(manager, tenantId, actor, {
-        action: AuditAction.RoleAssigned,
-        assignment,
-        userId: userIds.get(assignment.membershipId) ?? null,
-        newValues: periodValues(assignment),
-      });
-    }
+    await this.audit.recordMany(
+      created.map((assignment) =>
+        assignmentAuditEntry(tenantId, actor, {
+          action: AuditAction.RoleAssigned,
+          assignment,
+          userId: userIds.get(assignment.membershipId) ?? null,
+          newValues: periodValues(assignment),
+        }),
+      ),
+      manager,
+    );
   }
 
   /** Cambia la vigencia o las notas de una asignación activa. */
@@ -282,14 +285,8 @@ export class RoleAssignments {
   private async record(
     manager: EntityManager,
     tenantId: string,
-    { actorUserId, meta }: AssignmentActor,
-    entry: {
-      action: AuditAction;
-      assignment: Pick<MembershipRole, 'id' | 'membershipId' | 'role'>;
-      userId?: string | null;
-      previousValues?: AuditValues;
-      newValues?: AuditValues;
-    },
+    actor: AssignmentActor,
+    entry: AssignmentAuditFacts & { userId?: string | null },
   ): Promise<void> {
     const { assignment } = entry;
     const userId =
@@ -299,24 +296,40 @@ export class RoleAssignments {
             assignment.membershipId,
           ) ?? null);
     await this.audit.record(
-      {
-        actorUserId,
-        tenantId,
-        action: entry.action,
-        entityType: AuditEntityType.RoleAssignment,
-        entityId: assignment.id,
-        previousValues: entry.previousValues ?? null,
-        newValues: {
-          userId,
-          membershipId: assignment.membershipId,
-          role: assignment.role,
-          ...entry.newValues,
-        },
-        meta,
-      },
+      assignmentAuditEntry(tenantId, actor, { ...entry, userId }),
       manager,
     );
   }
+}
+
+interface AssignmentAuditFacts {
+  action: AuditAction;
+  assignment: Pick<MembershipRole, 'id' | 'membershipId' | 'role'>;
+  previousValues?: AuditValues;
+  newValues?: AuditValues;
+}
+
+function assignmentAuditEntry(
+  tenantId: string,
+  { actorUserId, meta }: AssignmentActor,
+  entry: AssignmentAuditFacts & { userId: string | null },
+): AuditEntry {
+  const { assignment } = entry;
+  return {
+    actorUserId,
+    tenantId,
+    action: entry.action,
+    entityType: AuditEntityType.RoleAssignment,
+    entityId: assignment.id,
+    previousValues: entry.previousValues ?? null,
+    newValues: {
+      userId: entry.userId,
+      membershipId: assignment.membershipId,
+      role: assignment.role,
+      ...entry.newValues,
+    },
+    meta,
+  };
 }
 
 interface RawAssignment {
