@@ -5,9 +5,11 @@ import type {
   PdfHeadingBlock,
   PdfListBlock,
   PdfParagraphBlock,
+  PdfSignatureBlock,
   PdfSpacerBlock,
   PdfTableBlock,
 } from './pdf.types';
+import { readPngSize } from './pdf-logo';
 
 type PdfDoc = PDFKit.PDFDocument;
 
@@ -18,6 +20,7 @@ export const PDF_STYLES = {
   bodyFontSize: 11,
   blockGap: 0.6,
   table: { cellPadding: 4, lineColor: '#D0D5DD', lineWidth: 0.5 },
+  signature: { maxImageWidth: 200, maxImageHeight: 60, imageGap: 4 },
 } as const;
 
 type BlockRenderer<T extends PdfBlock> = (doc: PdfDoc, block: T) => void;
@@ -133,6 +136,52 @@ const renderTable: BlockRenderer<PdfTableBlock> = (doc, block) => {
   doc.moveDown(PDF_STYLES.blockGap);
 };
 
+/** Tamaño de la imagen de la firma dentro del recuadro máximo, conservando la proporción. */
+function signatureImageSize(image: Buffer): { width: number; height: number } {
+  const natural = readPngSize(image, 'La imagen de la firma');
+  const { maxImageWidth, maxImageHeight } = PDF_STYLES.signature;
+  const scale = Math.min(
+    maxImageWidth / natural.width,
+    maxImageHeight / natural.height,
+    1,
+  );
+  return { width: natural.width * scale, height: natural.height * scale };
+}
+
+const renderSignature: BlockRenderer<PdfSignatureBlock> = (doc, block) => {
+  const { imageGap } = PDF_STYLES.signature;
+  const { lineColor, lineWidth } = PDF_STYLES.table;
+  const image = block.image ? signatureImageSize(block.image) : null;
+  const width = usableWidth(doc);
+  const linesHeight = block.lines.reduce(
+    (total, line, index) =>
+      total + useBodyFont(doc, index === 0).heightOfString(line, { width }),
+    0,
+  );
+  const height = (image ? image.height + imageGap : 0) + linesHeight;
+  if (doc.y + height > bottomLimit(doc)) doc.addPage();
+
+  const left = doc.page.margins.left;
+  if (block.image && image) {
+    const top = doc.y;
+    doc.image(block.image, left, top, image);
+    doc.y = top + image.height + imageGap;
+  }
+  block.lines.forEach((line, index) => {
+    useBodyFont(doc, index === 0).text(line, left, doc.y, { width });
+  });
+  const bottom = doc.y + imageGap;
+  doc
+    .moveTo(left, bottom)
+    .lineTo(left + width, bottom)
+    .lineWidth(lineWidth)
+    .strokeColor(lineColor)
+    .stroke();
+  doc.x = left;
+  doc.y = bottom;
+  doc.moveDown(PDF_STYLES.blockGap * 2);
+};
+
 export const BLOCK_RENDERERS: BlockRendererRegistry = {
   heading: renderHeading,
   paragraph: renderParagraph,
@@ -140,6 +189,7 @@ export const BLOCK_RENDERERS: BlockRendererRegistry = {
   table: renderTable,
   fields: renderFields,
   spacer: renderSpacer,
+  signature: renderSignature,
 };
 
 const FOOTER_FONT_SIZE = 8;

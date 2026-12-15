@@ -75,6 +75,7 @@ export enum AuditAction {
   CouncilSignatureRequestResent = 'COUNCIL_SIGNATURE_REQUEST_RESENT',
   CouncilMinutesSigned = 'COUNCIL_MINUTES_SIGNED',
   CouncilMinutesNotSigned = 'COUNCIL_MINUTES_NOT_SIGNED',
+  CouncilSessionClosed = 'COUNCIL_SESSION_CLOSED',
   DefenseAnalysisRequested = 'DEFENSE_ANALYSIS_REQUESTED',
   DefenseAnalysisCompleted = 'DEFENSE_ANALYSIS_COMPLETED',
   DefenseAnalysisFailed = 'DEFENSE_ANALYSIS_FAILED',

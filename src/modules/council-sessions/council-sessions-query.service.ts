@@ -12,12 +12,13 @@ import { AuditLog } from '../audit/entities/audit-log.entity';
 import { CouncilQueryService } from '../council/council-query.service';
 import { MembershipsService } from '../users/memberships.service';
 import { attendanceOpen, minutesUploadError } from './council-session-rules';
-import { allSignersAnswered, signatureRequestError } from './signers-rules';
+import { signatureRequestError } from './signers-rules';
 import {
   type ConvocationRecipientView,
   type CouncilSessionDetailView,
   type CouncilSessionSummaryView,
   type MinutesView,
+  type SignedMinutesView,
   toConvocationView,
   toInviteeView,
   toSessionSummaryView,
@@ -162,7 +163,8 @@ export class CouncilSessionsQueryService {
       signers: signers.map(toSignerView),
       mySigner: mySigner ? toSignerView(mySigner) : null,
       canRequestSignatures: signatureRequestError(session) === null,
-      allSignaturesAnswered: allSignersAnswered(signers),
+      closedAt: session.closedAt,
+      signedMinutes: await this.signedMinutesOf(session),
       history: logs.map((log) => ({
         id: log.id,
         action: log.action,
@@ -172,6 +174,26 @@ export class CouncilSessionsQueryService {
         newValues: log.newValues,
         createdAt: log.createdAt,
       })),
+    };
+  }
+
+  private async signedMinutesOf(
+    session: CouncilSession,
+  ): Promise<SignedMinutesView | null> {
+    const { signedMinutesKey, signedMinutesFileName, signedMinutesSha256 } =
+      session;
+    if (!signedMinutesKey || !signedMinutesFileName || !signedMinutesSha256) {
+      return null;
+    }
+    return {
+      fileName: signedMinutesFileName,
+      sizeBytes: session.signedMinutesSizeBytes ?? 0,
+      sha256: signedMinutesSha256,
+      url: await this.storage.getAccessUrl(
+        session.tenantId,
+        signedMinutesKey,
+        'private',
+      ),
     };
   }
 

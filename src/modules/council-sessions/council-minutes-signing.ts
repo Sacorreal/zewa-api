@@ -3,7 +3,9 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import type { RequestMeta } from '../../shared/http/request-meta.decorator';
@@ -17,6 +19,10 @@ import { MembershipsService } from '../users/memberships.service';
 import { Membership } from '../users/entities/membership.entity';
 import { User } from '../users/entities/user.entity';
 import { CouncilSessionAudit } from './council-session-audit';
+import {
+  type ClosedSession,
+  CouncilSessionClosing,
+} from './council-session-closing';
 import {
   CouncilSessionNotices,
   type SessionCreatorContact,
@@ -33,6 +39,7 @@ import {
 import type { CouncilSession } from './entities/council-session.entity';
 import { findCouncilSession } from './find-council-session';
 import {
+  allSignersAnswered,
   collectingSignatures,
   SIGNER_RULE_MESSAGES,
   signatureAnswerError,
@@ -46,6 +53,8 @@ export const SIGNING_MESSAGES = {
   alreadyAnswered: 'Ya respondiste la solicitud de firma de esta acta.',
   tampered:
     'El acta guardada no coincide con la que se envió a firma. Avisa a la administración.',
+  closingFailed:
+    'No pudimos cerrar el acta con la hoja de firmas. Tu respuesta no se registró: intenta de nuevo en unos minutos.',
 } as const;
 
 /** Quién responde: el dueño del enlace o el consejero con su sesión iniciada. */
@@ -54,10 +63,19 @@ interface SigningActor {
   meta: RequestMeta;
 }
 
-/** Lo que se prepara fuera de la transacción: la huella del acta y la copia de la firma. */
+/** Lo que se prepara fuera de la transacción: el acta, su huella y la copia de la firma. */
 interface PreparedAnswer {
+  minutes: Buffer;
   minutesSha256: string;
   signatureImageKey: string | null;
+}
+
+interface RecordedAnswer {
+  session: CouncilSession;
+  signer: CouncilSessionSigner;
+  creator: SessionCreatorContact | null;
+  /** Presente si esta fue la última respuesta y la sesión quedó cerrada. */
+  closed: ClosedSession | null;
 }
 
 /**
@@ -65,10 +83,14 @@ interface PreparedAnswer {
  * del correo o desde la sesión iniciada. Guarda la evidencia de la firma
  * electrónica: fecha y hora, IP, navegador y la huella del acta mostrada; si
  * firma con una imagen registrada, la copia para que cambiarla después no
- * altere el acta. Una respuesta es definitiva.
+ * altere el acta. Una respuesta es definitiva. La última respuesta cierra la
+ * sesión en la misma transacción (`CouncilSessionClosing`): si el cierre
+ * falla, la respuesta no se registra y el enlace sigue sirviendo.
  */
 @Injectable()
 export class CouncilMinutesSigning {
+  private readonly logger = new Logger(CouncilMinutesSigning.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly storage: StorageService,
@@ -76,6 +98,7 @@ export class CouncilMinutesSigning {
     private readonly memberships: MembershipsService,
     private readonly audit: CouncilSessionAudit,
     private readonly notices: CouncilSessionNotices,
+    private readonly closing: CouncilSessionClosing,
   ) {}
 
   async preview(token: string): Promise<MinutesSignaturePreview> {
@@ -162,16 +185,24 @@ export class CouncilMinutesSigning {
       throw new ConflictException(SIGNER_RULE_MESSAGES.notCollecting);
     }
     const prepared = await this.prepare(session, found, answer);
-    const copies = prepared.signatureImageKey
+    // Mutable: el cierre agrega el acta firmada para borrarla si algo falla.
+    const uploads = prepared.signatureImageKey
       ? [prepared.signatureImageKey]
       : [];
 
     const result = await this.storage.withUploadRollback(
       session.tenantId,
-      copies,
+      uploads,
       () =>
         this.dataSource.transaction((manager) =>
-          this.record(manager, found, { ...dto, answer }, prepared, actor),
+          this.record(
+            manager,
+            found,
+            { ...dto, answer },
+            prepared,
+            actor,
+            uploads,
+          ),
         ),
     );
     this.notices.signatureAnswered(
@@ -179,6 +210,9 @@ export class CouncilMinutesSigning {
       result.signer,
       result.creator,
     );
+    if (result.closed) {
+      this.notices.closed(result.closed);
+    }
     return {
       answer: result.signer.answer,
       answeredAt: result.signer.answeredAt!,
@@ -195,11 +229,8 @@ export class CouncilMinutesSigning {
     { answer, comment }: { answer: SignerAnswer; comment?: string | null },
     prepared: PreparedAnswer,
     { actorUserId, meta }: SigningActor,
-  ): Promise<{
-    session: CouncilSession;
-    signer: CouncilSessionSigner;
-    creator: SessionCreatorContact | null;
-  }> {
+    uploads: string[],
+  ): Promise<RecordedAnswer> {
     const session = await findCouncilSession(
       manager,
       found.tenantId,
@@ -254,7 +285,43 @@ export class CouncilMinutesSigning {
       answer === SignerAnswer.NotSigned
         ? await this.creatorOf(manager, session)
         : null;
-    return { session, signer, creator };
+    const closed = await this.closeIfComplete(
+      manager,
+      session,
+      prepared.minutes,
+      uploads,
+      { actorUserId, meta },
+    );
+    return { session, signer, creator, closed };
+  }
+
+  /** Con la sesión aún bloqueada: si ya respondieron todos, la cierra. */
+  private async closeIfComplete(
+    manager: EntityManager,
+    session: CouncilSession,
+    minutes: Buffer,
+    uploads: string[],
+    actor: SigningActor,
+  ): Promise<ClosedSession | null> {
+    const signers = await manager
+      .getRepository(CouncilSessionSigner)
+      .findBy({ tenantId: session.tenantId, sessionId: session.id });
+    if (!allSignersAnswered(signers)) return null;
+    try {
+      return await this.closing.close(
+        manager,
+        session,
+        minutes,
+        uploads,
+        actor,
+      );
+    } catch (error) {
+      this.logger.error(
+        `No se pudo cerrar la sesión ${session.id}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      throw new ServiceUnavailableException(SIGNING_MESSAGES.closingFailed);
+    }
   }
 
   /**
@@ -271,11 +338,10 @@ export class CouncilMinutesSigning {
       session.minutesKey ?? '',
     );
     const minutesSha256 = createHash('sha256').update(minutes).digest('hex');
-    if (answer !== SignerAnswer.Signed || !signer.membershipId) {
-      return { minutesSha256, signatureImageKey: null };
-    }
+    const unsigned = { minutes, minutesSha256, signatureImageKey: null };
+    if (answer !== SignerAnswer.Signed || !signer.membershipId) return unsigned;
     const image = await this.signatures.imageOf(signer.membershipId);
-    if (!image) return { minutesSha256, signatureImageKey: null };
+    if (!image) return unsigned;
     const { key } = await this.storage.upload({
       tenantId: session.tenantId,
       category: 'council-sessions',
@@ -284,7 +350,7 @@ export class CouncilMinutesSigning {
       contentType: PNG_CONTENT_TYPE,
       body: await this.storage.read(image.tenantId, image.key),
     });
-    return { minutesSha256, signatureImageKey: key };
+    return { minutes, minutesSha256, signatureImageKey: key };
   }
 
   private async signerByToken(

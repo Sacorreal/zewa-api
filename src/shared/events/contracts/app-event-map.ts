@@ -189,6 +189,23 @@ export interface AppEventMap {
     answeredAt: Date;
   };
 
+  /** Sesión cerrada: acta firmada (acta + hoja de firmas) a un firmante o al buzón del consejo. */
+  'council-session.closed': {
+    sessionId: string;
+    tenantId: string;
+    email: string;
+    /** `null` para el buzón colectivo del consejo. */
+    recipientName: string | null;
+    kind: CouncilSessionKindValue;
+    heldAt: Date;
+    minutesCode: string;
+    /** Acta firmada a adjuntar (key privada del conjunto; el listener la lee del storage). */
+    signedMinutesKey: string;
+    signedMinutesFileName: string;
+    signed: number;
+    notSigned: number;
+  };
+
   // ⚖️ PROCESOS SANCIONATORIOS
   // Correos a nombre del conjunto; el contenido ya viene resuelto por el
   // módulo de plantillas del expediente (nunca con variables vacías).

@@ -17,3 +17,13 @@ export const colombiaDateOf = (instant: Date): string =>
 /** Año calendario en Colombia de un instante (los consecutivos anuales reinician el 1.º de enero). */
 export const colombiaYearOf = (instant: Date = new Date()): number =>
   Number(COLOMBIA_DATE.format(instant).slice(0, 4));
+
+const COLOMBIA_DATE_TIME = new Intl.DateTimeFormat('es-CO', {
+  dateStyle: 'long',
+  timeStyle: 'short',
+  timeZone: 'America/Bogota',
+});
+
+/** Fecha y hora legibles en hora de Colombia («14 de diciembre de 2026, 3:00 p. m.»). */
+export const formatColombiaDateTime = (instant: Date): string =>
+  COLOMBIA_DATE_TIME.format(instant);

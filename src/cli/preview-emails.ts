@@ -18,6 +18,7 @@ import {
   councilMinutesSignatureAnsweredTemplate,
   councilMinutesSignatureDeclinedTemplate,
   councilMinutesSignatureRequestedTemplate,
+  councilSessionClosedTemplate,
 } from '../shared/notifications/email/templates/council-minutes-signature.templates';
 import { invitationCreatedTemplate } from '../shared/notifications/email/templates/invitation-created.template';
 import { memberActivationTemplate } from '../shared/notifications/email/templates/member-activation.template';
@@ -215,6 +216,26 @@ function buildPreviews(appWebUrl: string, tenant: TenantEmailBrand): Preview[] {
           signerName: 'Ana Gómez',
           comment: 'El acta omite mi intervención sobre el presupuesto.',
           answeredAt: new Date(),
+        },
+        tenantContext,
+      ),
+    },
+    {
+      file: 'council-session-closed.html',
+      label: 'Consejo: acta firmada y sesión cerrada (a nombre del conjunto)',
+      email: councilSessionClosedTemplate(
+        {
+          sessionId: 'preview',
+          tenantId: 'preview',
+          email: 'ana@ejemplo.com',
+          recipientName: 'Ana Gómez',
+          kind: minutesSignature.kind,
+          heldAt: minutesSignature.heldAt,
+          minutesCode: minutesSignature.minutesCode,
+          signedMinutesKey: 'preview',
+          signedMinutesFileName: `${minutesSignature.minutesCode}-firmada.pdf`,
+          signed: 3,
+          notSigned: 1,
         },
         tenantContext,
       ),

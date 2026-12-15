@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   CreateDateColumn,
   Entity,
@@ -44,12 +45,19 @@ export const COUNCIL_SESSION_LIMITS = {
   minutesFileName: 255,
 } as const;
 
+export const COUNCIL_SESSION_CLOSED_CHECK = 'CHK_council_sessions_closed';
+
 /**
  * Sesión del Consejo de administración. El número del acta (`minutes_*`) se
  * asigna al cargarla y se guarda: cambiar la configuración del consecutivo
- * no altera las actas ya numeradas.
+ * no altera las actas ya numeradas. Al cerrarse guarda el acta firmada
+ * (`signed_minutes_*`): el acta cargada más la hoja de firmas.
  */
 @Entity('council_sessions')
+@Check(
+  COUNCIL_SESSION_CLOSED_CHECK,
+  `("status" = 'CLOSED' AND "signed_minutes_key" IS NOT NULL AND "signed_minutes_file_name" IS NOT NULL AND "signed_minutes_size_bytes" IS NOT NULL AND "signed_minutes_sha256" IS NOT NULL AND "closed_at" IS NOT NULL) OR ("status" <> 'CLOSED' AND "signed_minutes_key" IS NULL AND "signed_minutes_file_name" IS NULL AND "signed_minutes_size_bytes" IS NULL AND "signed_minutes_sha256" IS NULL AND "closed_at" IS NULL)`,
+)
 @Index(COUNCIL_SESSION_MINUTES_CODE_UNIQUE, ['tenantId', 'minutesCode'], {
   unique: true,
   where: `"minutes_code" IS NOT NULL`,
@@ -146,6 +154,42 @@ export class CouncilSession extends TenantScopedEntity {
     foreignKeyConstraintName: 'FK_council_sessions_minutes_uploaded_by',
   })
   minutesUploadedBy?: User | null;
+
+  /** Acta firmada: el acta cargada más la hoja de firmas, en un solo PDF. */
+  @Column({
+    name: 'signed_minutes_key',
+    type: 'varchar',
+    length: COUNCIL_SESSION_LIMITS.minutesKey,
+    nullable: true,
+  })
+  signedMinutesKey: string | null;
+
+  @Column({
+    name: 'signed_minutes_file_name',
+    type: 'varchar',
+    length: COUNCIL_SESSION_LIMITS.minutesFileName,
+    nullable: true,
+  })
+  signedMinutesFileName: string | null;
+
+  @Column({
+    name: 'signed_minutes_size_bytes',
+    type: 'bigint',
+    nullable: true,
+    transformer: nullableBigintTransformer,
+  })
+  signedMinutesSizeBytes: number | null;
+
+  @Column({
+    name: 'signed_minutes_sha256',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+  })
+  signedMinutesSha256: string | null;
+
+  @Column({ name: 'closed_at', type: 'timestamptz', nullable: true })
+  closedAt: Date | null;
 
   @Column({
     name: 'cancellation_reason',

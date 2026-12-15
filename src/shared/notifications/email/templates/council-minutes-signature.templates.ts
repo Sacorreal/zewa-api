@@ -94,6 +94,36 @@ export const councilMinutesSignatureAnsweredTemplate: TenantEmailTemplate<
   );
 };
 
+const greetingOf = (recipientName: string | null) =>
+  recipientName
+    ? `Hola, ${recipientName}:`
+    : 'Hola, Consejo de administración:';
+
+export const councilSessionClosedTemplate: TenantEmailTemplate<
+  'council-session.closed'
+> = (payload, context) => {
+  const { kind, heldAt, minutesCode, signed, notSigned } = payload;
+  return composeTenantEmail(
+    {
+      subject: `Acta ${minutesCode} firmada – ${describeSessionKind(kind)}`,
+      title: `Acta ${minutesCode} firmada`,
+      blocks: [
+        paragraph(greetingOf(payload.recipientName)),
+        paragraph(
+          `Todos los firmantes respondieron la solicitud de firma del acta de la ${describeSessionKind(kind)} de ${context.tenant.name} del ${formatLongDate(heldAt)}. La sesión quedó cerrada.`,
+        ),
+        field('Acta', minutesCode),
+        field('Firmaron', String(signed)),
+        field('No firmaron', String(notSigned)),
+        paragraph(
+          'Adjuntamos el acta firmada: el acta cargada y, al final, la hoja de firmas con las firmas y los comentarios de todos los firmantes.',
+        ),
+      ],
+    },
+    context,
+  );
+};
+
 export const councilMinutesSignatureDeclinedTemplate: TenantEmailTemplate<
   'council-session.signature-declined'
 > = (payload, context) => {

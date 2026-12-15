@@ -26,6 +26,7 @@ import {
   councilMinutesSignatureAnsweredTemplate,
   councilMinutesSignatureDeclinedTemplate,
   councilMinutesSignatureRequestedTemplate,
+  councilSessionClosedTemplate,
 } from '../templates/council-minutes-signature.templates';
 import {
   type CalendarOrganizer,
@@ -242,6 +243,31 @@ export class EmailNotificationListener {
       template: councilMinutesSignatureAnsweredTemplate,
       payload,
       idempotencyKey: `council-minutes-signature-answered/${payload.signerId}`,
+    });
+  }
+
+  /** Sesión cerrada: el acta firmada (acta + hoja de firmas) adjunta. */
+  @OnAppEvent('council-session.closed', { channel: 'email' })
+  async sendCouncilSessionClosed(
+    payload: AppEventPayload<'council-session.closed'>,
+  ): Promise<void> {
+    const signedMinutes = await this.storage.read(
+      payload.tenantId,
+      payload.signedMinutesKey,
+    );
+    await this.sendForTenant({
+      tenantId: payload.tenantId,
+      to: payload.email,
+      template: councilSessionClosedTemplate,
+      payload,
+      idempotencyKey: `council-session-closed/${payload.sessionId}/${payload.email.toLowerCase()}`,
+      attachmentsFor: () => [
+        {
+          filename: payload.signedMinutesFileName,
+          content: signedMinutes,
+          contentType: 'application/pdf',
+        },
+      ],
     });
   }
 

@@ -44,13 +44,24 @@ export interface PdfSpacerBlock {
   lines?: number;
 }
 
+/**
+ * Firma: imagen PNG opcional (escalada a un tamaño máximo) seguida de sus
+ * líneas de texto; la primera va en negrita. Nunca se parte entre páginas.
+ */
+export interface PdfSignatureBlock {
+  type: 'signature';
+  image?: Buffer;
+  lines: string[];
+}
+
 export type PdfBlock =
   | PdfHeadingBlock
   | PdfParagraphBlock
   | PdfListBlock
   | PdfTableBlock
   | PdfFieldsBlock
-  | PdfSpacerBlock;
+  | PdfSpacerBlock
+  | PdfSignatureBlock;
 
 export type PdfBlockType = PdfBlock['type'];
 

@@ -40,6 +40,23 @@ function createDocument(
   });
 }
 
+/**
+ * Si la imagen PNG se puede incrustar en un PDF. La validación de una subida
+ * solo mira la firma del archivo; esto detecta un PNG dañado antes de que
+ * tumbe un documento completo.
+ */
+export async function canEmbedPng(image: Buffer): Promise<boolean> {
+  try {
+    await generatePdf({
+      title: '',
+      blocks: [{ type: 'signature', image, lines: [] }],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Genera un PDF a partir de una definición de documento y lo devuelve como Buffer. */
 export function generatePdf(
   definition: PdfDocumentDefinition,

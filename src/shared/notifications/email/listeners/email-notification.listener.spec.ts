@@ -163,6 +163,12 @@ describe('EmailNotificationListener', () => {
         handler: 'sendCouncilMinutesSignatureReceipt',
       },
       {
+        event: 'council-session.closed',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendCouncilSessionClosed',
+      },
+      {
         event: 'council-session.signature-declined',
         channel: 'email',
         provider: 'EmailNotificationListener',

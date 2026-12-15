@@ -105,8 +105,10 @@ export interface CouncilSessionDetailView extends CouncilSessionSummaryView {
   mySigner: SignerView | null;
   /** Si el acta se puede enviar a firma ahora (cargada y sin enviar). */
   canRequestSignatures: boolean;
-  /** Todos los firmantes respondieron: el acta queda lista para el cierre. */
-  allSignaturesAnswered: boolean;
+  /** Fecha de cierre (cuando respondió el último firmante). */
+  closedAt: Date | null;
+  /** Acta firmada (acta + hoja de firmas) con URL prefirmada; `null` hasta el cierre. */
+  signedMinutes: SignedMinutesView | null;
   history: SessionHistoryEntryView[];
 }
 
@@ -172,6 +174,13 @@ export interface MinutesView {
   sha256: string;
   uploadedAt: Date | null;
   uploadedByName: string | null;
+  url: string;
+}
+
+export interface SignedMinutesView {
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
   url: string;
 }
 

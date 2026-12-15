@@ -3,6 +3,7 @@ import type { TenantEmailTemplateContext } from '../contracts/email-template';
 import {
   councilMinutesSignatureAnsweredTemplate,
   councilMinutesSignatureDeclinedTemplate,
+  councilSessionClosedTemplate,
   councilMinutesSignatureRequestedTemplate,
 } from './council-minutes-signature.templates';
 
@@ -95,5 +96,27 @@ describe('constancia y aviso de la respuesta', () => {
     expect(email.subject).toBe('Ana Gómez no firmó el acta ACTA-CA-2026-007');
     expect(email.text).toContain('Hola, Luis Pérez');
     expect(email.text).toContain('El acta omite mi intervención.');
+  });
+
+  it('el acta firmada saluda al buzón del consejo y resume las respuestas', () => {
+    const email = councilSessionClosedTemplate(
+      {
+        sessionId: 'session-1',
+        tenantId: answered.tenantId,
+        email: 'consejo@pinos.test',
+        recipientName: null,
+        kind: answered.kind,
+        heldAt: answered.heldAt,
+        minutesCode: 'ACTA-CA-2026-007',
+        signedMinutesKey: 'key',
+        signedMinutesFileName: 'ACTA-CA-2026-007-firmada.pdf',
+        signed: 2,
+        notSigned: 1,
+      },
+      context,
+    );
+    expect(email.subject).toContain('Acta ACTA-CA-2026-007 firmada');
+    expect(email.text).toContain('Hola, Consejo de administración');
+    expect(email.text).toContain('No firmaron');
   });
 });

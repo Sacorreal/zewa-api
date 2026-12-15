@@ -12,6 +12,7 @@ import { CouncilMinutesSigning } from './council-minutes-signing';
 import { CouncilMinutesUploads } from './council-minutes-uploads';
 import { CouncilSessionAudit } from './council-session-audit';
 import { CouncilSessionAttendance } from './council-session-attendance';
+import { CouncilSessionClosing } from './council-session-closing';
 import { CouncilSessionInvitationsController } from './council-session-invitations.controller';
 import { CouncilSessionNotices } from './council-session-notices';
 import { CouncilSessionsQueryService } from './council-sessions-query.service';
@@ -39,7 +40,7 @@ const councilSessionsOptionsProvider: Provider = {
 /**
  * Sesiones del Consejo de administración: creación con o sin convocatoria,
  * respuestas de asistencia, cancelación, carga del acta y su consecutivo,
- * solicitud y recolección de firmas.
+ * solicitud y recolección de firmas y cierre con el acta firmada.
  */
 @Module({
   imports: [
@@ -65,6 +66,7 @@ const councilSessionsOptionsProvider: Provider = {
     councilSessionsOptionsProvider,
     CouncilMinutesSignatureRequests,
     CouncilMinutesSigning,
+    CouncilSessionClosing,
     CouncilMinutesNumbering,
     CouncilSessionsService,
     CouncilSessionsQueryService,

@@ -1,7 +1,8 @@
 import { PDFDocument } from 'pdf-lib';
 import { CouncilMinutesNumbering } from '../src/modules/council-sessions/council-minutes-numbering';
 import { colombiaYearOf } from '../src/utils/colombia-date';
-import { PNG_BYTES } from '../src/utils/image/image.fixtures';
+import { PNG_BYTES, solidPng } from '../src/utils/image/image.fixtures';
+import { countPdfPages } from '../src/utils/pdf';
 import {
   API,
   bearer,
@@ -1270,7 +1271,8 @@ describe('Sesiones del Consejo: firmas del acta (e2e)', () => {
       .set(bearer(scenario.council))
       .expect(409);
     const session = await detail(id);
-    expect(session.allSignaturesAnswered).toBe(false);
+    expect(session.status).toBe('COLLECTING_SIGNATURES');
+    expect(session.signedMinutes).toBeNull();
     expect(session.signatures).toMatchObject({ notSigned: 1, pending: 1 });
   });
 
@@ -1332,5 +1334,243 @@ describe('Sesiones del Consejo: firmas del acta (e2e)', () => {
       withSignatureImage: true,
     });
     expect(session.signatures).toMatchObject({ signed: 1, pending: 1 });
+  });
+
+  describe('cierre con el acta firmada (P7)', () => {
+    const COUNCIL_MAILBOX = 'consejo@pinos.test';
+
+    beforeAll(async () => {
+      await scenario
+        .http()
+        .put(`${API}/tenant/council/settings`)
+        .set(bearer(scenario.admin))
+        .send({ notificationEmail: COUNCIL_MAILBOX })
+        .expect(200);
+      await scenario
+        .http()
+        .put(`${API}/tenant/me/signature`)
+        .set(bearer(scenario.council))
+        .attach('file', solidPng(120, 40), {
+          filename: 'firma.png',
+          contentType: 'image/png',
+        })
+        .expect(200);
+    });
+
+    /** Sesión enviada a firma a Marta (Presidente, firma desde su sesión) y Luis (Secretario, por el enlace). */
+    const collectingSession = async (): Promise<string> => {
+      const id = await loadedSession();
+      const sent = scenario.email.sent.length;
+      await requestSignatures(id, [
+        signer(COUNCILLOR.email, 'PRESIDENTE'),
+        signer(SECRETARY.email, 'SECRETARIO'),
+      ]).expect(204);
+      await scenario.email.waitForSent(sent + 2);
+      return id;
+    };
+
+    const signAsCouncillor = (id: string) =>
+      scenario
+        .http()
+        .post(`${SESSIONS}/${id}/my-signature`)
+        .set(bearer(scenario.council))
+        .send({ answer: 'SIGNED', comment: 'Aprobada' })
+        .expect(200);
+
+    it('CA-25 y CA-26: la última respuesta cierra la sesión aunque alguien no firme y envía el acta firmada', async () => {
+      const id = await collectingSession();
+      await signAsCouncillor(id);
+      expect((await detail(id)).status).toBe('COLLECTING_SIGNATURES');
+
+      const before = scenario.email.sent.length;
+      await answer({
+        token: signatureTokenFor(SECRETARY.email),
+        answer: 'NOT_SIGNED',
+        comment: 'No estuve de acuerdo con el punto 3.',
+      }).expect(200);
+
+      const session = await detail(id);
+      expect(session.status).toBe('CLOSED');
+      expect(session.closedAt).toBeTruthy();
+      expect(session.canRequestSignatures).toBe(false);
+      expect(session.signedMinutes).toMatchObject({
+        fileName: `${session.minutesCode}-firmada.pdf`,
+      });
+      expect(session.signedMinutes.url).toBeTruthy();
+      expect(session.minutes.url).toBeTruthy();
+
+      const [row] = await scenario.dataSource.query(
+        `SELECT signed_minutes_key, signed_minutes_sha256, signed_minutes_size_bytes FROM council_sessions WHERE id = $1`,
+        [id],
+      );
+      const signed = scenario.storage.objects.get(
+        row.signed_minutes_key as string,
+      )!;
+      expect(Number(row.signed_minutes_size_bytes)).toBe(signed.body.length);
+      expect(
+        await countPdfPages({ fileName: 'firmada.pdf', content: signed.body }),
+      ).toBe(2);
+
+      const [log] = await scenario.dataSource.query(
+        `SELECT new_values FROM audit_logs WHERE entity_id = $1 AND action = 'COUNCIL_SESSION_CLOSED'`,
+        [id],
+      );
+      expect(log.new_values).toMatchObject({
+        status: 'CLOSED',
+        signed: 1,
+        notSigned: 1,
+        signedMinutesSha256: row.signed_minutes_sha256,
+      });
+      expect(JSON.stringify(log.new_values)).not.toContain(
+        row.signed_minutes_key,
+      );
+
+      // Constancia, aviso de «no firmó» y el acta firmada a los dos firmantes y al buzón.
+      await scenario.email.waitForSent(before + 5);
+      const closing = scenario.email.sent
+        .slice(before)
+        .filter(({ subject }) => subject.includes('firmada'));
+      expect(closing.flatMap(({ to }) => to).sort()).toEqual(
+        [COUNCILLOR.email, SECRETARY.email, COUNCIL_MAILBOX].sort(),
+      );
+      for (const message of closing) {
+        expect(message.attachments).toEqual([
+          expect.objectContaining({
+            filename: `${session.minutesCode}-firmada.pdf`,
+            contentType: 'application/pdf',
+          }),
+        ]);
+      }
+    });
+
+    it('CA-27: la sesión cerrada es inmutable y cambiar la firma del perfil no altera el acta firmada', async () => {
+      const id = await collectingSession();
+      await signAsCouncillor(id);
+      await answer({
+        token: signatureTokenFor(SECRETARY.email),
+        answer: 'SIGNED',
+      }).expect(200);
+      const [before] = await scenario.dataSource.query(
+        `SELECT signed_minutes_key, signed_minutes_sha256 FROM council_sessions WHERE id = $1`,
+        [id],
+      );
+      const content = scenario.storage.objects.get(
+        before.signed_minutes_key as string,
+      )!.body;
+
+      await scenario
+        .http()
+        .put(`${API}/tenant/me/signature`)
+        .set(bearer(scenario.council))
+        .attach('file', solidPng(60, 20), {
+          filename: 'firma-nueva.png',
+          contentType: 'image/png',
+        })
+        .expect(200);
+      expect(
+        scenario.storage.objects.get(before.signed_minutes_key as string)!.body,
+      ).toEqual(content);
+
+      const query = (sql: string) => scenario.dataSource.query(sql, [id]);
+      await expect(
+        query(
+          `UPDATE council_sessions SET signed_minutes_sha256 = repeat('0', 64) WHERE id = $1`,
+        ),
+      ).rejects.toThrow(/cerrada o cancelada no se modifica/);
+      await expect(
+        query(`DELETE FROM council_sessions WHERE id = $1`),
+      ).rejects.toThrow(/no se eliminan/);
+      await scenario
+        .http()
+        .post(`${SESSIONS}/${id}/minutes`)
+        .set(bearer(scenario.council))
+        .send({ fileName: 'otra.pdf', sizeBytes: 100 })
+        .expect(409);
+    });
+
+    it('CA-28: si falla la subida del acta firmada, la respuesta no se registra y el enlace sigue sirviendo', async () => {
+      const id = await collectingSession();
+      await signAsCouncillor(id);
+      const token = signatureTokenFor(SECRETARY.email);
+
+      scenario.storage.failNextPut((key) => key.endsWith('-firmada.pdf'));
+      const { body } = await answer({ token, answer: 'SIGNED' }).expect(503);
+      expect(body.message).toContain('intenta de nuevo');
+
+      const session = await detail(id);
+      expect(session.status).toBe('COLLECTING_SIGNATURES');
+      expect(session.signatures).toMatchObject({ signed: 1, pending: 1 });
+      expect((await signerRow(id, SECRETARY.email)).answer).toBe('PENDING');
+      const orphanCopies = [...scenario.storage.objects.keys()].filter((key) =>
+        key.endsWith('-firmada.pdf'),
+      ).length;
+
+      await answer({ token, answer: 'SIGNED' }).expect(200);
+      expect((await detail(id)).status).toBe('CLOSED');
+      expect(
+        [...scenario.storage.objects.keys()].filter((key) =>
+          key.endsWith('-firmada.pdf'),
+        ).length,
+      ).toBe(orphanCopies + 1);
+    });
+
+    it('cierra aunque la imagen de firma copiada esté dañada (queda solo el texto)', async () => {
+      await scenario
+        .http()
+        .put(`${API}/tenant/me/signature`)
+        .set(bearer(scenario.council))
+        .attach('file', PNG_BYTES, {
+          filename: 'firma-danada.png',
+          contentType: 'image/png',
+        })
+        .expect(200);
+      const id = await collectingSession();
+      await signAsCouncillor(id);
+      await answer({
+        token: signatureTokenFor(SECRETARY.email),
+        answer: 'SIGNED',
+      }).expect(200);
+      expect((await detail(id)).status).toBe('CLOSED');
+    });
+  });
+
+  it('los convocados no se borran y su respuesta no cambia después de la convocatoria', async () => {
+    const { body } = await scenario
+      .http()
+      .post(SESSIONS)
+      .set(bearer(scenario.council))
+      .send({
+        heldAt: inDays(3),
+        kind: 'ORDINARY',
+        convene: true,
+        convocation: {
+          modality: 'IN_PERSON',
+          location: 'Salón comunal',
+          purpose: 'Presupuesto',
+        },
+      })
+      .expect(201);
+    const id = body.id as string;
+    const query = (sql: string) => scenario.dataSource.query(sql, [id]);
+    await expect(
+      query(`DELETE FROM council_session_invitees WHERE session_id = $1`),
+    ).rejects.toThrow(/no se eliminan/);
+    await expect(
+      query(
+        `UPDATE council_session_invitees SET member_email = 'x@pinos.test' WHERE session_id = $1`,
+      ),
+    ).rejects.toThrow(/identificación de un convocado/);
+
+    await scenario
+      .http()
+      .post(`${SESSIONS}/${id}/cancel`)
+      .set(bearer(scenario.council))
+      .send({ reason: 'Se aplaza' })
+      .expect(204);
+    await expect(
+      query(
+        `UPDATE council_session_invitees SET response = 'ACCEPTED' WHERE session_id = $1`,
+      ),
+    ).rejects.toThrow(/ya no se modifica/);
   });
 });

@@ -18,7 +18,18 @@ import { StorageProvider } from '../../src/shared/storage/contracts/storage-prov
 export class InMemoryStorageProvider extends StorageProvider {
   readonly objects = new Map<string, PutObjectInput>();
 
+  private failingPut: ((key: string) => boolean) | null = null;
+
+  /** Hace fallar la próxima subida cuya key cumpla la condición (simula una caída). */
+  failNextPut(matches: (key: string) => boolean): void {
+    this.failingPut = matches;
+  }
+
   putObject(input: PutObjectInput): Promise<void> {
+    if (this.failingPut?.(input.key)) {
+      this.failingPut = null;
+      return Promise.reject(new Error('Storage no disponible (simulado).'));
+    }
     this.objects.set(input.key, input);
     return Promise.resolve();
   }

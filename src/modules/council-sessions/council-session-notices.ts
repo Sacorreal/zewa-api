@@ -4,6 +4,7 @@ import {
   generateSecureToken,
   hashToken,
 } from '../../utils/crypto/secure-token';
+import type { ClosedSession } from './council-session-closing';
 import type { CouncilSessionConvocation } from './entities/council-session-convocation.entity';
 import type { CouncilSessionInvitee } from './entities/council-session-invitee.entity';
 import {
@@ -165,6 +166,25 @@ export class CouncilSessionNotices {
         recipientName: creator.name,
         signerName: signer.memberName,
         comment: signer.comment ?? '',
+      });
+    }
+  }
+
+  /** Sesión cerrada: el acta firmada a cada firmante y al buzón del consejo. */
+  closed({ session, recipients, tally }: ClosedSession): void {
+    for (const { email, name } of recipients) {
+      this.eventBus.emit('council-session.closed', {
+        sessionId: session.id,
+        tenantId: session.tenantId,
+        email,
+        recipientName: name,
+        kind: session.kind,
+        heldAt: session.heldAt,
+        minutesCode: session.minutesCode ?? '',
+        signedMinutesKey: session.signedMinutesKey ?? '',
+        signedMinutesFileName: session.signedMinutesFileName ?? 'acta.pdf',
+        signed: tally.signed,
+        notSigned: tally.notSigned,
       });
     }
   }

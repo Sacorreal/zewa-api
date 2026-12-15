@@ -17,12 +17,13 @@ interface ImageSize {
   height: number;
 }
 
-export function readPngSize(image: Buffer): ImageSize {
+/** Ancho y alto de un PNG, validado por su firma; `subject` nombra la imagen en el error. */
+export function readPngSize(image: Buffer, subject = 'El logo'): ImageSize {
   const isPng =
     image.length >= MIN_PNG_LENGTH &&
     image.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE);
   if (!isPng) {
-    throw new Error('El logo debe ser una imagen PNG válida.');
+    throw new Error(`${subject} debe ser una imagen PNG válida.`);
   }
   return {
     width: image.readUInt32BE(IHDR_WIDTH_OFFSET),

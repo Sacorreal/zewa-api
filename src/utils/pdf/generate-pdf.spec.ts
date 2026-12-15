@@ -1,33 +1,7 @@
-import { crc32, deflateSync } from 'node:zlib';
-import { generatePdf } from './generate-pdf';
+import { solidPng as createPng } from '../image/image.fixtures';
+import { canEmbedPng, generatePdf } from './generate-pdf';
 import { readPngSize } from './pdf-logo';
 import type { PdfDocumentDefinition } from './pdf.types';
-
-function pngChunk(type: string, data: Buffer): Buffer {
-  const length = Buffer.alloc(4);
-  length.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([length, body, crc]);
-}
-
-/** PNG RGB real de un solo color, para no depender de archivos de prueba. */
-function createPng(width: number, height: number): Buffer {
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.writeUInt8(8, 8); // profundidad de bits
-  header.writeUInt8(2, 9); // tipo de color: RGB
-  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x16)]);
-  const pixels = Buffer.concat(Array.from({ length: height }, () => row));
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    pngChunk('IHDR', header),
-    pngChunk('IDAT', deflateSync(pixels)),
-    pngChunk('IEND', Buffer.alloc(0)),
-  ]);
-}
 
 const ALL_BLOCKS_DOCUMENT: PdfDocumentDefinition = {
   title: 'Acta de reunión del consejo',
@@ -163,6 +137,68 @@ describe('generatePdf', () => {
           blocks: [],
         }),
       ).rejects.toThrow('El logo debe ser una imagen PNG válida.');
+    });
+  });
+
+  describe('firma', () => {
+    const FIRMADO_HEX = Buffer.from('Firmado electr', 'latin1').toString('hex');
+    const signatureDocument = (image?: Buffer): PdfDocumentDefinition => ({
+      title: 'Hoja de firmas',
+      blocks: [
+        {
+          type: 'signature',
+          image,
+          lines: ['Firmado electrónicamente por: Ana Pérez', 'Presidente'],
+        },
+      ],
+    });
+
+    it('incrusta la imagen escalada y escribe sus líneas', async () => {
+      const pdf = asText(
+        await generatePdf(signatureDocument(createPng(800, 200)), {
+          compress: false,
+        }),
+      );
+
+      expect(pdf).toContain('/Subtype /Image');
+      expect(pdf).toContain('/Width 800');
+      // «Firmado electr» en hexadecimal (pdfkit parte el texto por el interletrado).
+      expect(pdf).toContain(FIRMADO_HEX);
+    });
+
+    it('sin imagen escribe solo el texto', async () => {
+      const pdf = asText(
+        await generatePdf(signatureDocument(), { compress: false }),
+      );
+
+      expect(pdf).not.toContain('/Subtype /Image');
+      expect(pdf).toContain(FIRMADO_HEX);
+    });
+
+    it('no parte una firma entre páginas', async () => {
+      const blocks = Array.from({ length: 12 }, () => ({
+        type: 'signature' as const,
+        image: createPng(400, 120),
+        lines: ['Firmado electrónicamente por: Ana Pérez', 'Consejero'],
+      }));
+
+      const pdf = await generatePdf({ title: 'Hoja extensa', blocks });
+
+      expect(asText(pdf).match(/\/Type \/Page\b/g)?.length).toBeGreaterThan(1);
+    });
+
+    it('distingue un PNG que se puede incrustar de uno dañado', async () => {
+      await expect(canEmbedPng(createPng(10, 10))).resolves.toBe(true);
+      const truncated = createPng(10, 10).subarray(0, 40);
+      await expect(canEmbedPng(truncated)).resolves.toBe(false);
+    });
+
+    it('rechaza una imagen de firma que no es PNG', async () => {
+      await expect(
+        generatePdf(signatureDocument(Buffer.alloc(40))),
+      ).rejects.toThrow(
+        'La imagen de la firma debe ser una imagen PNG válida.',
+      );
     });
   });
 

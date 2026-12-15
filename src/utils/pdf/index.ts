@@ -1,4 +1,4 @@
-export { generatePdf } from './generate-pdf';
+export { canEmbedPng, generatePdf } from './generate-pdf';
 export {
   countPdfPages,
   InvalidPdfError,
@@ -12,4 +12,5 @@ export type {
   PdfLogo,
   PdfMetadata,
   PdfPageSize,
+  PdfSignatureBlock,
 } from './pdf.types';
