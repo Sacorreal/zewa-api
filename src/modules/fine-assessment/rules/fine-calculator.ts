@@ -18,6 +18,7 @@ import {
   RecidivismScope,
   RecidivismSubject,
   RoundingMode,
+  usesMinimumWage,
 } from './fine-rule';
 import { amountWording, basisWording, ordinal } from './fine-wording';
 
@@ -55,6 +56,29 @@ export interface FineFacts {
   modifierKeys: string[];
 }
 
+/**
+ * Valores de referencia de ZEWA vigentes en el año de la imposición (el de la
+ * tasación), no en el del hecho: los aporta la plataforma, no el expediente.
+ */
+export interface FineReferences {
+  /** Año, en Colombia, en que se impone (tasa) la multa. */
+  year: number;
+  /** SMMLV de ese año en pesos; `null` si ZEWA aún no lo registra. */
+  minimumWage: number | null;
+}
+
+/** SMMLV con el que se tasó una multa. */
+export interface MinimumWageReference {
+  year: number;
+  amount: number;
+}
+
+/** Montos de referencia con los que se convierten las cantidades a pesos. */
+export interface FineBaseValues {
+  monthlyFee: number;
+  minimumWage: number | null;
+}
+
 export enum FineCapKind {
   Regulation = 'REGULATION',
   LegalPerFine = 'LEGAL_PER_FINE',
@@ -70,6 +94,8 @@ export interface FineBreakdown {
   ruleKey: string;
   base: FineBase;
   monthlyFee: number;
+  /** SMMLV usado si la regla lo necesita; ausente en los desgloses anteriores a la base SMMLV. */
+  minimumWage?: MinimumWageReference | null;
   occurrence: number;
   precedents: CountedPrecedent[];
   step: MonetaryStep;
@@ -123,6 +149,9 @@ export interface FineOccurrence {
 
 export const MISSING_MONTHLY_FEE =
   'La unidad no tiene registrada la cuota de expensa común; sin ella no se puede calcular ni verificar el tope legal.';
+
+export const missingMinimumWage = (year: number): string =>
+  `ZEWA aún no tiene registrado el salario mínimo mensual legal vigente (SMMLV) de ${year}; sin él no se puede calcular la multa.`;
 
 const blocked = (...missing: string[]): FineCalculation => ({
   kind: 'BLOCKED',
@@ -209,7 +238,10 @@ export const LEGACY_NON_PECUNIARY_RULE = (key: string) =>
   `La regla «${key}» se confirmó con el formato anterior de sanciones no pecuniarias: confirma una versión nueva de la tabla de tasación.`;
 
 /** Valor en pesos (con centavos) de una cantidad expresada en la unidad dada. */
-export function toPesos(limit: FineAmountLimit, monthlyFee: number): number {
+export function toPesos(
+  limit: FineAmountLimit,
+  { monthlyFee, minimumWage }: FineBaseValues,
+): number {
   switch (limit.unit) {
     case FineUnit.Installments:
       return monthlyFee * limit.value;
@@ -217,6 +249,11 @@ export function toPesos(limit: FineAmountLimit, monthlyFee: number): number {
       return (monthlyFee * limit.value) / 100;
     case FineUnit.Pesos:
       return limit.value;
+    case FineUnit.MinimumWages:
+      if (minimumWage === null) {
+        throw new Error('Falta el SMMLV para convertir la cantidad a pesos.');
+      }
+      return minimumWage * limit.value;
   }
 }
 
@@ -238,13 +275,14 @@ const wholePesos = (amount: number): number =>
 function capChecks(
   rule: FineRule,
   facts: FineFacts,
-  monthlyFee: number,
+  values: FineBaseValues,
 ): FineCapCheck[] {
+  const { monthlyFee } = values;
   const checks: FineCapCheck[] = [];
   if (rule.cap) {
     checks.push({
       kind: FineCapKind.Regulation,
-      amount: wholePesos(toPesos(rule.cap, monthlyFee)),
+      amount: wholePesos(toPesos(rule.cap, values)),
     });
   }
   checks.push({
@@ -295,13 +333,16 @@ function equivalenceOf(
 }
 
 /**
- * Tasa una multa con una regla confirmada y los hechos del sistema. Es pura:
- * sin base de datos ni modelo de lenguaje. Nunca supera los topes de la Ley
- * 675 de 2001 (art. 59) y, si falta un dato, no supone ninguno.
+ * Tasa una multa con una regla confirmada, los hechos del sistema y los
+ * valores de referencia del año de la imposición. Es pura: sin base de datos
+ * ni modelo de lenguaje. Nunca supera los topes de la Ley 675 de 2001 (art.
+ * 59), que se miden siempre contra la cuota de la unidad aunque la base sea el
+ * SMMLV, y si falta un dato no supone ninguno.
  */
 export function calculateFine(
   rule: FineRule,
   facts: FineFacts,
+  references: FineReferences,
 ): FineCalculation {
   if (rule.steps.length === 0) {
     return blocked(
@@ -339,12 +380,27 @@ export function calculateFine(
   if (!rule.base) {
     return blocked(`La regla «${rule.key}» no tiene base del cálculo.`);
   }
-  if (facts.monthlyFee === null || facts.monthlyFee <= 0) {
-    return blocked(MISSING_MONTHLY_FEE);
-  }
+  const needsMinimumWage = usesMinimumWage(rule);
+  const minimumWage: MinimumWageReference | null =
+    needsMinimumWage && references.minimumWage
+      ? { year: references.year, amount: references.minimumWage }
+      : null;
+  const missing = [
+    ...(facts.monthlyFee === null || facts.monthlyFee <= 0
+      ? [MISSING_MONTHLY_FEE]
+      : []),
+    ...(needsMinimumWage && !minimumWage
+      ? [missingMinimumWage(references.year)]
+      : []),
+  ];
+  if (facts.monthlyFee === null || missing.length) return blocked(...missing);
 
   const monthlyFee = facts.monthlyFee;
-  const stepAmount = toPesos(step, monthlyFee);
+  const values: FineBaseValues = {
+    monthlyFee,
+    minimumWage: minimumWage?.amount ?? null,
+  };
+  const stepAmount = toPesos(step, values);
 
   const modifiers = rule.modifiers
     .filter((modifier) => facts.modifierKeys.includes(modifier.key))
@@ -361,7 +417,7 @@ export function calculateFine(
   const rounding = rule.rounding ?? DEFAULT_ROUNDING;
   const roundedAmount = roundAmount(adjustedAmount, rounding);
 
-  const caps = capChecks(rule, facts, monthlyFee);
+  const caps = capChecks(rule, facts, values);
   const binding = caps.reduce<FineCapCheck | null>(
     (lowest, cap) =>
       cap.amount < roundedAmount && (!lowest || cap.amount < lowest.amount)
@@ -381,6 +437,7 @@ export function calculateFine(
       ruleKey: rule.key,
       base: rule.base,
       monthlyFee,
+      minimumWage,
       occurrence,
       precedents,
       step,

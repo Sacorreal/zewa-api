@@ -1,7 +1,7 @@
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import {
+  capUnitError,
   ConciliationRequirement,
-  FineBase,
   type FineRule,
   FineRuleOrigin,
   FineSanctionKind,
@@ -88,13 +88,8 @@ function kindErrors(rule: FineRule, label: string): string[] {
       ({ unit }) =>
         `${label}: la unidad ${unit} no corresponde a la base ${rule.base}.`,
     );
-  if (
-    rule.cap &&
-    rule.base === FineBase.FixedAmount &&
-    rule.cap.unit !== FineUnit.Pesos
-  ) {
-    errors.push(`${label}: con base en valor fijo, el tope va en pesos.`);
-  }
+  const capError = rule.cap && capUnitError(rule.base, rule.cap.unit);
+  if (capError) errors.push(`${label}: ${capError}`);
   return errors;
 }
 

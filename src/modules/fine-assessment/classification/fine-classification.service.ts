@@ -27,7 +27,9 @@ import type { AuditValues } from '../../audit/entities/audit-log.entity';
 import type { SanctionProcess } from '../../sanction-processes/entities/sanction-process.entity';
 import { TERMINAL_STATUSES } from '../../sanction-processes/sanction-process-transitions';
 import { MembershipsService } from '../../users/memberships.service';
+import { FineReferenceValues } from '../assessment/fine-reference-values';
 import type { FineCaseFile } from '../case/fine-case-file';
+import type { FineReferences } from '../rules/fine-calculator';
 import type {
   ClassificationSimulationQueryDto,
   ConfirmFineClassificationDto,
@@ -138,6 +140,7 @@ export class FineClassificationService {
     private readonly audit: AuditService,
     private readonly eventBus: EventBusService,
     private readonly memberships: MembershipsService,
+    private readonly references: FineReferenceValues,
     @Inject(LLM_OPTIONS) private readonly llm: LlmOptions,
     @InjectRepository(FineClassification)
     private readonly classifications: Repository<FineClassification>,
@@ -233,7 +236,12 @@ export class FineClassificationService {
       );
       const catalog = coexistenceCatalog(schedule);
       result = await this.agent.classify(tenantId, caseFile, catalog);
-      suggestions = suggestAmounts(result.classification, catalog, caseFile);
+      suggestions = suggestAmounts(
+        result.classification,
+        catalog,
+        caseFile,
+        await this.references.current(),
+      );
     } catch (error) {
       this.logger.error(
         `Falló la clasificación ${classificationId}`,
@@ -338,7 +346,12 @@ export class FineClassificationService {
       process,
       manager,
     );
-    const { conciliation } = evaluateConduct(rule, caseFile, modifierKeys);
+    const { conciliation } = evaluateConduct(
+      rule,
+      caseFile,
+      modifierKeys,
+      await this.references.current(manager),
+    );
     const repository = manager.getRepository(FineClassificationConfirmation);
     let confirmation: FineClassificationConfirmation;
     try {
@@ -393,7 +406,7 @@ export class FineClassificationService {
     processId: string,
     classificationId: string | undefined,
   ): Promise<ClassificationOptionsView> {
-    const { schedule, caseFile } = await this.confirmationContext(
+    const { schedule, caseFile, references } = await this.confirmationContext(
       tenantId,
       processId,
       classificationId,
@@ -402,7 +415,7 @@ export class FineClassificationService {
       scheduleId: schedule.id,
       version: schedule.version,
       conducts: coexistenceCatalog(schedule).map((rule) =>
-        toConductView(rule, evaluateConduct(rule, caseFile, [])),
+        toConductView(rule, evaluateConduct(rule, caseFile, [], references)),
       ),
     };
   }
@@ -417,7 +430,7 @@ export class FineClassificationService {
       modifierKeys = [],
     }: ClassificationSimulationQueryDto,
   ): Promise<ConductEvaluation> {
-    const { schedule, caseFile } = await this.confirmationContext(
+    const { schedule, caseFile, references } = await this.confirmationContext(
       tenantId,
       processId,
       classificationId,
@@ -427,6 +440,7 @@ export class FineClassificationService {
       conductOf(schedule, conductKey, keys),
       caseFile,
       keys,
+      references,
     );
   }
 
@@ -553,7 +567,11 @@ export class FineClassificationService {
     tenantId: string,
     processId: string,
     classificationId: string | undefined,
-  ): Promise<{ schedule: FineSchedule; caseFile: FineCaseFile }> {
+  ): Promise<{
+    schedule: FineSchedule;
+    caseFile: FineCaseFile;
+    references: FineReferences;
+  }> {
     const process = await this.processes.findCoexistenceOrFail(
       tenantId,
       processId,
@@ -565,11 +583,12 @@ export class FineClassificationService {
           classificationId,
         )
       : null;
-    const [schedule, caseFile] = await Promise.all([
+    const [schedule, caseFile, references] = await Promise.all([
       this.scheduleOf(tenantId, proposed),
       this.processes.caseFileOf(tenantId, process),
+      this.references.current(),
     ]);
-    return { schedule, caseFile };
+    return { schedule, caseFile, references };
   }
 
   private record(

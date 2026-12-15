@@ -1,5 +1,9 @@
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
-import type { FineFacts, FinePrecedent } from './fine-calculator';
+import type {
+  FineFacts,
+  FinePrecedent,
+  FineReferences,
+} from './fine-calculator';
 import {
   ConciliationRequirement,
   FineBase,
@@ -115,5 +119,14 @@ export const facts = (overrides: Partial<FineFacts> = {}): FineFacts => ({
   precedents: [],
   successiveAmounts: [],
   modifierKeys: [],
+  ...overrides,
+});
+
+/** Valores de referencia del año de la imposición; sin SMMLV registrado por defecto. */
+export const references = (
+  overrides: Partial<FineReferences> = {},
+): FineReferences => ({
+  year: 2027,
+  minimumWage: null,
   ...overrides,
 });

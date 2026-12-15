@@ -37,6 +37,12 @@ describe('fine-wording', () => {
       'cincuenta por ciento (50 %) de la cuota de la expensa común',
     );
     expect(amountWording(200_000, FineUnit.Pesos)).toBe('$ 200.000');
+    expect(amountWording(1, FineUnit.MinimumWages)).toBe(
+      'un (1) salario mínimo mensual legal vigente (SMMLV)',
+    );
+    expect(amountWording(0.5, FineUnit.MinimumWages)).toBe(
+      '0,5 salarios mínimos mensuales legales vigentes (SMMLV)',
+    );
     expect(formatPesos(1_234_567)).toBe('$ 1.234.567');
   });
 

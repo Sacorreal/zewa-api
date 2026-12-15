@@ -27,6 +27,7 @@ import {
 
 /** Tablas del módulo, en orden seguro para vaciarlas entre suites. */
 const TABLES = [
+  'minimum_wages',
   'psc_conciliation_waiver_links',
   'psc_conciliations',
   'conciliation_stage_settings',

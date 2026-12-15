@@ -4,7 +4,11 @@ import {
   conciliationFactsOf,
   factsOf,
 } from '../case/fine-case-facts';
-import { calculateFine, type FineCalculation } from '../rules/fine-calculator';
+import {
+  calculateFine,
+  type FineCalculation,
+  type FineReferences,
+} from '../rules/fine-calculator';
 import {
   type ConciliationDecision,
   requiresConciliation,
@@ -26,10 +30,11 @@ export function evaluateConduct(
   rule: FineRule,
   caseFile: FineCaseFile,
   modifierKeys: readonly string[],
+  references: FineReferences,
 ): ConductEvaluation {
   const selection: ConductSelection = { conductKey: rule.key, modifierKeys };
   return {
-    calculation: calculateFine(rule, factsOf(caseFile, selection)),
+    calculation: calculateFine(rule, factsOf(caseFile, selection), references),
     conciliation: requiresConciliation(
       rule,
       conciliationFactsOf(caseFile, selection),

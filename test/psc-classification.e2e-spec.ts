@@ -107,6 +107,7 @@ describe('Flujo PSC: clasificación y confirmación por el Consejo (e2e)', () =>
       processId = await register();
       await uploadEvidence(processId);
       const before = sentTo(COUNCIL_EMAIL).length;
+      const sentBefore = email.sent.length;
       llm.respondWith({
         outcome: 'CLASSIFIED',
         conductKey: 'ruido',
@@ -144,7 +145,7 @@ describe('Flujo PSC: clasificación y confirmación por el Consejo (e2e)', () =>
         }),
       ]);
 
-      await email.waitForSent(email.sent.length + 1);
+      await email.waitForSent(sentBefore + 1);
       const ready = sentTo(COUNCIL_EMAIL).slice(before);
       expect(ready).toEqual([
         expect.objectContaining({

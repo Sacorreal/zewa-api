@@ -13,12 +13,15 @@ import {
 import { IpaFineCaseSource } from '../src/modules/ipa-flow/sources/ipa-fine-case.source';
 import { PscFineCaseSource } from '../src/modules/psc-flow/sources/psc-fine-case.source';
 import { ipaRule } from '../src/modules/fine-assessment/rules/fine-rule.fixtures';
+import { missingMinimumWage } from '../src/modules/fine-assessment/rules/fine-calculator';
 import {
+  FineBase,
   FineRuleOrigin,
   FineUnit,
 } from '../src/modules/fine-assessment/rules/fine-rule';
 import { SanctionProcessType } from '../src/modules/sanction-processes/entities/sanction-process.entity';
 import { PasswordHasher } from '../src/shared/security/password-hasher';
+import { colombiaYearOf } from '../src/utils/colombia-date';
 import type {
   FakeLlmProvider,
   InMemoryEmailProvider,
@@ -1036,6 +1039,78 @@ describe('Agente tasador de multas (e2e)', () => {
     expect(result.calculation.breakdown).toMatchObject({
       amount: 350_000,
       basis: 'Reglamento de PH, art. 45, num. 2',
+    });
+  });
+
+  it('con base SMMLV usa el valor del año de la imposición que registra el SUPERADMIN', async () => {
+    const roblesUnit = await firstUnit(tokens.robles);
+    const { body } = await http()
+      .post(`${API}/tenant/sanction-processes`)
+      .set(bearer(tokens.robles))
+      .send({
+        type: SanctionProcessType.AssemblyParticipation,
+        propertyId: roblesUnit,
+      })
+      .expect(201);
+    const process = body as { id: string; code: string };
+    ipaCases.files.set(`${tenants.robles}:${process.id}`, {
+      processId: process.id,
+      processCode: process.code,
+      type: SanctionProcessType.AssemblyParticipation,
+      // El hecho es de un año anterior: manda el año en que se impone.
+      occurredOn: '2020-01-20',
+      assemblyId: null,
+      propertyId: roblesUnit,
+      ownerIds: ['propietario-robles'],
+      respondentIds: ['propietario-robles'],
+      unitLocation: 'Torre 3 - Apartamento 101',
+      monthlyFee: 350_000,
+      fallbackRule: ipaRule({
+        citations: [],
+        recidivism: null,
+        base: FineBase.MinimumWage,
+        steps: [{ fromOccurrence: 1, value: 0.1, unit: FineUnit.MinimumWages }],
+        origin: FineRuleOrigin.Administrator,
+        basis: 'Reglamento de PH, art. 45, num. 2',
+      }),
+      precedents: [],
+      successiveAmounts: [],
+      allegation: null,
+      statement: null,
+      evidence: [],
+      hasAffectedParty: false,
+      breachedAgreementOf: null,
+    });
+    const preview = () =>
+      http()
+        .get(`${processBase(process.id)}/fine-assessment/preview`)
+        .set(bearer(tokens.robles))
+        .expect(200);
+    const year = colombiaYearOf();
+
+    const blocked = (await preview()).body;
+    expect(blocked.calculation).toEqual({
+      kind: 'BLOCKED',
+      missing: [missingMinimumWage(year)],
+    });
+
+    await http()
+      .put(`${API}/admin/context/minimum-wages/2020`)
+      .set(bearer(rootToken))
+      .send({ amount: 877_803 })
+      .expect(200);
+    await http()
+      .put(`${API}/admin/context/minimum-wages/${year}`)
+      .set(bearer(rootToken))
+      .send({ amount: 2_000_000 })
+      .expect(200);
+
+    const { body: result } = await preview();
+    expect(result.calculation.breakdown).toMatchObject({
+      base: FineBase.MinimumWage,
+      minimumWage: { year, amount: 2_000_000 },
+      amount: 200_000,
+      equivalence: '0,1 salarios mínimos mensuales legales vigentes (SMMLV)',
     });
   });
 });

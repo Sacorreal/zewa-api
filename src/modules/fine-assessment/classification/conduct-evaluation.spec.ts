@@ -1,5 +1,9 @@
 import type { FineCaseFile } from '../case/fine-case-file';
-import { citationFixture, pscRule } from '../rules/fine-rule.fixtures';
+import {
+  citationFixture,
+  pscRule,
+  references,
+} from '../rules/fine-rule.fixtures';
 import {
   ConciliationRequirement,
   NO_CONCILIATION_CONDITIONS,
@@ -35,6 +39,7 @@ describe('evaluateConduct', () => {
       pscRule(),
       caseFile(),
       [],
+      references(),
     );
     expect(calculation.kind).toBe('NON_PECUNIARY');
     expect(conciliation.required).toBe(false);
@@ -51,13 +56,14 @@ describe('evaluateConduct', () => {
         citations: [citationFixture],
       },
     });
-    expect(evaluateConduct(rule, caseFile(), []).conciliation.required).toBe(
-      false,
-    );
+    expect(
+      evaluateConduct(rule, caseFile(), [], references()).conciliation.required,
+    ).toBe(false);
     const withParty = evaluateConduct(
       rule,
       caseFile({ hasAffectedParty: true }),
       [],
+      references(),
     );
     expect(withParty.conciliation).toMatchObject({
       required: true,

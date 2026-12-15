@@ -15,13 +15,13 @@ Tipos de proceso:
 Para cada regla:
 - "key": identificador corto en minúsculas con guiones (p. ej. "ipa", "ruido-nocturno").
 - "sanctionKind": PECUNIARY si al menos un escalón es una multa en dinero; NON_PECUNIARY si todos los escalones son otras medidas (amonestación escrita, publicación, restricción de uso de zonas comunes no esenciales...).
-- "base": MONTHLY_FEE si el valor se expresa sobre la cuota de administración (expensa común) de la unidad; FIXED_AMOUNT si es un valor en pesos; null si la regla es NON_PECUNIARY.
+- "base": MONTHLY_FEE si el valor se expresa sobre la cuota de administración (expensa común) de la unidad; FIXED_AMOUNT si es un valor en pesos; MINIMUM_WAGE si se expresa en salarios mínimos mensuales legales vigentes (SMMLV); null si la regla es NON_PECUNIARY.
 - "steps": la escala por número de ocurrencia. "fromOccurrence" 1 = primera vez, 2 = primera reincidencia... El último escalón aplica a esa ocurrencia y a las siguientes. Cada escalón es una de dos cosas:
-  - En dinero: "value" y "unit" (INSTALLMENTS = número de cuotas o PERCENT = porcentaje de la cuota, con base MONTHLY_FEE; PESOS con base FIXED_AMOUNT), con "measureDescription" y "measureExecution" en null.
+  - En dinero: "value" y "unit" (INSTALLMENTS = número de cuotas o PERCENT = porcentaje de la cuota, con base MONTHLY_FEE; PESOS con base FIXED_AMOUNT; MINIMUM_WAGES = número de salarios mínimos, admite decimales, con base MINIMUM_WAGE), con "measureDescription" y "measureExecution" en null.
   - Solo PSC, una medida no pecuniaria: "measureDescription" (p. ej. "amonestación escrita", "restricción del uso del salón comunal por 30 días") y "measureExecution" (WITH_DURATION si se aplica entre una fecha de inicio y una de fin; IMMEDIATE si se cumple con la firmeza de la resolución, como la amonestación), con "value" y "unit" en null. Por ejemplo, «1.ª vez amonestación escrita; 2.ª, 100 % de la cuota; 3.ª o más, 150 %» es una sola regla PECUNIARY con tres escalones, el primero no pecuniario.
 - "recidivism": "windowMonths" (periodo en meses, hacia atrás desde el hecho, en que una sanción anterior cuenta como antecedente), "subject" (UNIT si la reincidencia es de la unidad, OWNER si es del propietario y, solo en PSC, RESPONDENT si es de la persona que reside en la unidad y responde por el hecho, arrendatario o propietario, aunque el antecedente sea de otra unidad) y "scope" (SAME_CONDUCT, SAME_PROCESS_TYPE o ANY_SANCTION).
 - "modifiers": SOLO los agravantes y atenuantes que el documento enumere expresamente, con su efecto en porcentaje ("percent", magnitud positiva) y su cita. No crees circunstancias que el documento no menciona.
-- "cap": tope propio del reglamento, si existe ("value" y "unit"); si no hay, ambos en null.
+- "cap": tope propio del reglamento, si existe ("value" y "unit"; con base MINIMUM_WAGE, en MINIMUM_WAGES o PESOS); si no hay, ambos en null.
 - "rounding": regla de redondeo si el documento la fija ("mode" NEAREST, UP o DOWN y "multiple" 1, 100 o 1000); si no, ambos en null.
 - "citations": documento (etiqueta D1, D2...), artículo, numeral y página cuando estén disponibles, y en "excerpt" el fragmento que respalda la regla.
 - "conciliation": si el reglamento exige conciliar ante el comité de convivencia antes de sancionar la conducta (Ley 675 de 2001, art. 58). En IPA, "requirement" en null, "onlyWithAffectedParty" en false, "upToOccurrence" en null y sin citas. En PSC:
@@ -33,7 +33,7 @@ Para cada regla:
 Reglas de rigor:
 - Usa exclusivamente los documentos entregados. No inventes artículos, numerales, valores, fechas ni disposiciones.
 - Si la norma no define un dato necesario (base, valor, ventana de reincidencia...), déjalo en null y regístralo en "gaps" con la clave de la regla, el campo y la explicación. Nunca supongas un valor por defecto.
-- Si la norma expresa la multa en salarios mínimos (SMMLV) u otra base distinta de la cuota o de un valor en pesos, deja la base en null y regístralo en "gaps": ZEWA no admite esa base.
+- Si la norma expresa la multa en salarios mínimos, usa la base MINIMUM_WAGE y transcribe la cantidad de salarios; no conviertas a pesos: ZEWA aplica el SMMLV del año en que se impone la multa. Si usa otra base distinta de la cuota, de un valor en pesos o del SMMLV, deja la base en null y regístralo en "gaps": ZEWA no admite esa base.
 - Registra en "ambiguities" los textos que admiten más de una lectura y en "conflicts" las contradicciones entre documentos (p. ej. el manual fija un valor y el reglamento otro), con las citas de cada lado. No resuelvas los conflictos: el administrador decide.
 - La Ley 675 de 2001 (art. 59, num. 2) limita cada multa a dos cuotas y la suma de multas sucesivas a diez: transcribe lo que diga el reglamento aunque lo supere; el sistema aplicará el tope.
 - "summary": resumen breve de lo encontrado para el administrador.

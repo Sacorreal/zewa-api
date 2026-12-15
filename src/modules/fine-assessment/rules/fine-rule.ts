@@ -25,6 +25,8 @@ export enum FineBase {
   /** Cuota mensual de expensa común de la unidad. */
   MonthlyFee = 'MONTHLY_FEE',
   FixedAmount = 'FIXED_AMOUNT',
+  /** Salario mínimo mensual legal vigente del año de la imposición, que registra ZEWA. */
+  MinimumWage = 'MINIMUM_WAGE',
 }
 
 export enum FineUnit {
@@ -33,6 +35,8 @@ export enum FineUnit {
   /** Porcentaje de la cuota de la expensa común. */
   Percent = 'PERCENT',
   Pesos = 'PESOS',
+  /** Número de salarios mínimos mensuales legales vigentes (SMMLV). */
+  MinimumWages = 'MINIMUM_WAGES',
 }
 
 export enum RecidivismSubject {
@@ -188,7 +192,39 @@ export const isPecuniary = (rule: FineRule): boolean =>
 export const UNITS_BY_BASE: Record<FineBase, readonly FineUnit[]> = {
   [FineBase.MonthlyFee]: [FineUnit.Installments, FineUnit.Percent],
   [FineBase.FixedAmount]: [FineUnit.Pesos],
+  [FineBase.MinimumWage]: [FineUnit.MinimumWages],
 };
+
+/** Unidades válidas para el tope reglamentario de cada base. */
+export const CAP_UNITS_BY_BASE: Record<FineBase, readonly FineUnit[]> = {
+  [FineBase.MonthlyFee]: [
+    FineUnit.Installments,
+    FineUnit.Percent,
+    FineUnit.Pesos,
+  ],
+  [FineBase.FixedAmount]: [FineUnit.Pesos],
+  [FineBase.MinimumWage]: [FineUnit.MinimumWages, FineUnit.Pesos],
+};
+
+const CAP_UNIT_ERRORS: Record<FineBase, string> = {
+  [FineBase.MonthlyFee]:
+    'con base en la cuota, el tope va en cuotas, porcentaje de la cuota o pesos.',
+  [FineBase.FixedAmount]: 'con base en valor fijo, el tope va en pesos.',
+  [FineBase.MinimumWage]:
+    'con base en SMMLV, el tope va en salarios mínimos o en pesos.',
+};
+
+/** Error del tope reglamentario si su unidad no corresponde a la base; `null` si es válido. */
+export const capUnitError = (base: FineBase, unit: FineUnit): string | null =>
+  CAP_UNITS_BY_BASE[base].includes(unit) ? null : CAP_UNIT_ERRORS[base];
+
+/** Si la regla necesita el SMMLV para calcular (base, escalones o tope en salarios mínimos). */
+export const usesMinimumWage = (rule: FineRule): boolean =>
+  rule.base === FineBase.MinimumWage ||
+  rule.cap?.unit === FineUnit.MinimumWages ||
+  rule.steps.some(
+    (step) => !isMeasureStep(step) && step.unit === FineUnit.MinimumWages,
+  );
 
 /** Tope legal por multa (Ley 675 de 2001, art. 59, num. 2): dos cuotas. */
 export const LEGAL_CAP_INSTALLMENTS = 2;

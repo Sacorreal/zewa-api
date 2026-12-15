@@ -88,6 +88,59 @@ describe('validateRuleSet', () => {
   });
 });
 
+describe('validateRuleSet con base SMMLV', () => {
+  const minimumWageRule = (overrides = {}) =>
+    ipaRule({
+      base: FineBase.MinimumWage,
+      steps: [{ fromOccurrence: 1, value: 0.2, unit: FineUnit.MinimumWages }],
+      recidivism: null,
+      ...overrides,
+    });
+
+  it('acepta escalones y tope en salarios mínimos o tope en pesos', () => {
+    expect(validateRuleSet([minimumWageRule()], 'TENANT')).toEqual([]);
+    expect(
+      validateRuleSet(
+        [minimumWageRule({ cap: { value: 1, unit: FineUnit.MinimumWages } })],
+        'TENANT',
+      ),
+    ).toEqual([]);
+    expect(
+      validateRuleSet(
+        [minimumWageRule({ cap: { value: 500_000, unit: FineUnit.Pesos } })],
+        'TENANT',
+      ),
+    ).toEqual([]);
+  });
+
+  it('rechaza unidades que no corresponden a la base', () => {
+    expect(
+      validateRuleSet(
+        [
+          minimumWageRule({
+            steps: [
+              { fromOccurrence: 1, value: 1, unit: FineUnit.Installments },
+            ],
+            cap: { value: 2, unit: FineUnit.Installments },
+          }),
+        ],
+        'TENANT',
+      ),
+    ).toEqual([
+      'Regla «ipa»: la unidad INSTALLMENTS no corresponde a la base MINIMUM_WAGE.',
+      'Regla «ipa»: con base en SMMLV, el tope va en salarios mínimos o en pesos.',
+    ]);
+    expect(
+      validateRuleSet(
+        [ipaRule({ cap: { value: 1, unit: FineUnit.MinimumWages } })],
+        'TENANT',
+      ),
+    ).toEqual([
+      'Regla «ipa»: con base en la cuota, el tope va en cuotas, porcentaje de la cuota o pesos.',
+    ]);
+  });
+});
+
 describe('validateRuleSet con escalones no pecuniarios y conciliación', () => {
   it('acepta la conducta «amonestación → 100 % → 150 %» en una sola regla', () => {
     expect(validateRuleSet([pscRule()], 'TENANT')).toEqual([]);

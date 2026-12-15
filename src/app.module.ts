@@ -4,6 +4,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AiContextModule } from './modules/ai-context/ai-context.module';
 import { AssembliesModule } from './modules/assemblies/assemblies.module';
+import { MinimumWagesModule } from './modules/minimum-wages/minimum-wages.module';
 import { IpaFlowModule } from './modules/ipa-flow/ipa-flow.module';
 import { PscFlowModule } from './modules/psc-flow/psc-flow.module';
 import { SanctionCaseDevModule } from './modules/sanction-cases/dev/sanction-case-dev.module';
@@ -74,6 +75,7 @@ import { StorageDevModule, StorageModule } from './shared/storage';
     MemberSignaturesModule,
     MemberProfileModule,
     AiContextModule,
+    MinimumWagesModule,
     DefenseAnalysisModule,
     FineAssessmentModule,
     MembersModule,

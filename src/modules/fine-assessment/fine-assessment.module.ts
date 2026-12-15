@@ -4,9 +4,11 @@ import { AiContextModule } from '../ai-context/ai-context.module';
 import { AssembliesModule } from '../assemblies/assemblies.module';
 import { AuditModule } from '../audit/audit.module';
 import { SanctionProcess } from '../sanction-processes/entities/sanction-process.entity';
+import { MinimumWagesModule } from '../minimum-wages/minimum-wages.module';
 import { UsersModule } from '../users/users.module';
 import { FineAssessmentService } from './assessment/fine-assessment.service';
 import { FineAssessor } from './assessment/fine-assessor';
+import { FineReferenceValues } from './assessment/fine-reference-values';
 import { FineCaseRegistry } from './case/fine-case.registry';
 import { FineClassificationAgent } from './classification/fine-classification.agent';
 import { FineClassificationService } from './classification/fine-classification.service';
@@ -44,6 +46,7 @@ import { FineScheduleService } from './schedule/fine-schedule.service';
     AuditModule,
     AiContextModule,
     AssembliesModule,
+    MinimumWagesModule,
     UsersModule,
   ],
   controllers: [FineSchedulesController, FineProcessController],
@@ -55,6 +58,7 @@ import { FineScheduleService } from './schedule/fine-schedule.service';
     FineScheduleService,
     FineClassificationAgent,
     FineClassificationService,
+    FineReferenceValues,
     FineAssessor,
     FineAssessmentService,
     FineAssessmentListener,

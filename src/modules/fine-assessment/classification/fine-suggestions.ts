@@ -1,4 +1,5 @@
 import type { FineCaseFile } from '../case/fine-case-file';
+import type { FineReferences } from '../rules/fine-calculator';
 import type { FineRule } from '../rules/fine-rule';
 import { type ConductEvaluation, evaluateConduct } from './conduct-evaluation';
 import {
@@ -38,6 +39,7 @@ export function suggestAmounts(
   classification: VerifiedClassification,
   catalog: readonly FineRule[],
   caseFile: FineCaseFile,
+  references: FineReferences,
 ): FineSuggestion[] {
   if (
     classification.outcome !== ClassificationOutcome.Classified ||
@@ -64,7 +66,7 @@ export function suggestAmounts(
       {
         ...candidate,
         conductName: rule.conduct?.name ?? rule.key,
-        ...evaluateConduct(rule, caseFile, candidate.modifierKeys),
+        ...evaluateConduct(rule, caseFile, candidate.modifierKeys, references),
       },
     ];
   });

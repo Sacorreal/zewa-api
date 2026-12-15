@@ -9,6 +9,7 @@ import {
 } from '../rules/fine-calculator';
 import type { FineRule } from '../rules/fine-rule';
 import { FineScheduleQueryService } from '../schedule/fine-schedule-query.service';
+import { FineReferenceValues } from './fine-reference-values';
 
 /** Lo que hace falta para tasar, exista o no el expediente (en IPA se tasa antes de abrirlo). */
 export interface FineAssessmentRequest {
@@ -53,7 +54,10 @@ const ipaRuleOf = (schedule: FineSchedule | null): FineRule | undefined =>
  */
 @Injectable()
 export class FineAssessor {
-  constructor(private readonly schedules: FineScheduleQueryService) {}
+  constructor(
+    private readonly schedules: FineScheduleQueryService,
+    private readonly references: FineReferenceValues,
+  ) {}
 
   async assess(
     tenantId: string,
@@ -70,8 +74,9 @@ export class FineAssessor {
       };
     }
     const { rule, source, schedule } = resolved;
+    const references = await this.references.current(manager);
     return {
-      calculation: calculateFine(rule, request.facts),
+      calculation: calculateFine(rule, request.facts, references),
       rule,
       ruleSource: source,
       schedule: schedule && {

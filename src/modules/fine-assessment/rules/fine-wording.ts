@@ -150,7 +150,7 @@ export const formatPesos = (amount: number): string =>
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
 
-/** «una (1) cuota de la expensa común», «cincuenta por ciento (50 %) de la cuota...», «$ 200.000». */
+/** «una (1) cuota de la expensa común», «cincuenta por ciento (50 %) de la cuota...», «$ 200.000», «un (1) salario mínimo...». */
 export function amountWording(value: number, unit: FineUnit): string {
   switch (unit) {
     case FineUnit.Installments:
@@ -161,6 +161,8 @@ export function amountWording(value: number, unit: FineUnit): string {
         : `${decimal(value)} % de la cuota de la expensa común`;
     case FineUnit.Pesos:
       return formatPesos(value);
+    case FineUnit.MinimumWages:
+      return `${quantity(value, 'masculine')} ${value === 1 ? 'salario mínimo mensual legal vigente' : 'salarios mínimos mensuales legales vigentes'} (SMMLV)`;
   }
 }
 

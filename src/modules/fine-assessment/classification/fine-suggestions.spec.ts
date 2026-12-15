@@ -1,7 +1,7 @@
 import { SanctionProcessType } from '../../sanction-processes/entities/sanction-process.entity';
 import type { FineCaseFile } from '../case/fine-case-file';
 import { FineModifierKind, FineUnit } from '../rules/fine-rule';
-import { ipaRule } from '../rules/fine-rule.fixtures';
+import { ipaRule, references } from '../rules/fine-rule.fixtures';
 import {
   ClassificationOutcome,
   type VerifiedClassification,
@@ -82,7 +82,12 @@ const amountOf = ({ calculation }: FineSuggestion) =>
 
 describe('suggestAmounts', () => {
   it('sugiere el valor de la conducta propuesta y de cada alternativa', () => {
-    const suggestions = suggestAmounts(classification(), CATALOG, caseFile());
+    const suggestions = suggestAmounts(
+      classification(),
+      CATALOG,
+      caseFile(),
+      references(),
+    );
 
     expect(
       suggestions.map((suggestion) => [
@@ -103,6 +108,7 @@ describe('suggestAmounts', () => {
         classification({ outcome: ClassificationOutcome.Inconclusive }),
         CATALOG,
         caseFile(),
+        references(),
       ),
     ).toEqual([]);
   });
@@ -112,6 +118,7 @@ describe('suggestAmounts', () => {
       classification(),
       CATALOG,
       caseFile(null),
+      references(),
     );
     expect(proposed.calculation.kind).toBe('BLOCKED');
   });

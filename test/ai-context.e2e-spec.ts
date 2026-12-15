@@ -5,6 +5,8 @@ import type { DataSource } from 'typeorm';
 import { bootstrapSuperAdmin } from '../src/cli/superadmin-bootstrap';
 import { AgentContextComposer } from '../src/modules/ai-context/agent-context/agent-context.composer';
 import { ContextLayerScope } from '../src/modules/ai-context/agent-context/agent-context.types';
+import { AuditAction } from '../src/modules/audit/audit-action';
+import { AuditLog } from '../src/modules/audit/entities/audit-log.entity';
 import { PasswordHasher } from '../src/shared/security/password-hasher';
 import type {
   InMemoryEmailProvider,
@@ -21,6 +23,7 @@ const CLIENT = {
   administratorEmail: 'contexto@conjunto.test',
 };
 const PLATFORM_PATH = `${API}/admin/context/documents`;
+const MINIMUM_WAGES_PATH = `${API}/admin/context/minimum-wages`;
 
 const LAW = {
   title: 'Ley 675 de 2001 (propiedad horizontal)',
@@ -183,6 +186,83 @@ describe('Contexto documental del agente de IA (e2e)', () => {
         .field('name', 'Sin archivo')
         .expect(400);
       expect(body.message).toBe('Adjunta el documento.');
+    });
+  });
+
+  describe('salario mínimo (SMMLV) por año', () => {
+    const setMinimumWage = (
+      year: number | string,
+      amount: unknown,
+      token = rootToken,
+    ) =>
+      http()
+        .put(`${MINIMUM_WAGES_PATH}/${year}`)
+        .set(bearer(token))
+        .send({ amount });
+
+    const auditOf = (action: AuditAction) =>
+      dataSource
+        .getRepository(AuditLog)
+        .find({ where: { action }, order: { createdAt: 'ASC' } });
+
+    it('registra, corrige y lista el SMMLV por año, auditado sin conjunto', async () => {
+      await setMinimumWage(2026, 1_750_905).expect(200);
+      await setMinimumWage(2027, 1_900_000).expect(200);
+      const { body } = await setMinimumWage(2027, 1_905_000).expect(200);
+      expect(body).toMatchObject({ year: 2027, amount: 1_905_000 });
+      await setMinimumWage(2027, 1_905_000).expect(200);
+
+      const list = await http()
+        .get(MINIMUM_WAGES_PATH)
+        .set(bearer(rootToken))
+        .expect(200);
+      expect(
+        (list.body as Array<{ year: number; amount: number }>).map(
+          ({ year, amount }) => ({ year, amount }),
+        ),
+      ).toEqual([
+        { year: 2027, amount: 1_905_000 },
+        { year: 2026, amount: 1_750_905 },
+      ]);
+
+      const audits = await auditOf(AuditAction.MinimumWageSet);
+      expect(audits).toHaveLength(3);
+      expect(audits[2]).toMatchObject({
+        tenantId: null,
+        entityId: '2027',
+        previousValues: { amount: 1_900_000 },
+        newValues: { year: 2027, amount: 1_905_000 },
+      });
+    });
+
+    it('valida el año y el monto', async () => {
+      await setMinimumWage(1999, 1_000_000).expect(400);
+      await setMinimumWage('dos-mil', 1_000_000).expect(400);
+      await setMinimumWage(2028, 0).expect(400);
+      await setMinimumWage(2028, 1_000_000.5).expect(400);
+      await setMinimumWage(2028, '1000000').expect(400);
+    });
+
+    it('elimina el valor de un año (404 si no existe)', async () => {
+      await setMinimumWage(2030, 2_000_000).expect(200);
+      await http()
+        .delete(`${MINIMUM_WAGES_PATH}/2030`)
+        .set(bearer(rootToken))
+        .expect(204);
+      await http()
+        .delete(`${MINIMUM_WAGES_PATH}/2030`)
+        .set(bearer(rootToken))
+        .expect(404);
+      const [removed] = await auditOf(AuditAction.MinimumWageRemoved);
+      expect(removed).toMatchObject({
+        tenantId: null,
+        previousValues: { year: 2030, amount: 2_000_000 },
+      });
+    });
+
+    it('una sesión del conjunto no lo administra', async () => {
+      await http().get(MINIMUM_WAGES_PATH).set(bearer(tenantToken)).expect(403);
+      await setMinimumWage(2029, 2_000_000, tenantToken).expect(403);
     });
   });
 

@@ -3,7 +3,11 @@ import {
   MISSING_MONTHLY_FEE,
 } from '../fine-assessment/rules/fine-calculator';
 import { FineUnit, MeasureExecution } from '../fine-assessment/rules/fine-rule';
-import { facts, pscRule } from '../fine-assessment/rules/fine-rule.fixtures';
+import {
+  facts,
+  pscRule,
+  references,
+} from '../fine-assessment/rules/fine-rule.fixtures';
 import { SanctionRecipientRole } from '../sanction-cases/entities/sanction-notification.entity';
 import {
   NO_REACHABLE_RESPONDENTS,
@@ -28,6 +32,7 @@ const assessed = calculateFine(
     steps: [{ fromOccurrence: 1, value: 100, unit: FineUnit.Percent }],
   }),
   facts({ conductKey: 'ruido' }),
+  references(),
 );
 
 describe('summonsBlockers (paso 5.4)', () => {
@@ -72,7 +77,11 @@ describe('calculationFacts', () => {
 
   it('la medida no pecuniaria aporta la medida, sin valor', () => {
     // `pscRule()`: amonestación escrita en la primera ocurrencia.
-    const measure = calculateFine(pscRule(), facts({ conductKey: 'ruido' }));
+    const measure = calculateFine(
+      pscRule(),
+      facts({ conductKey: 'ruido' }),
+      references(),
+    );
     expect(measure.kind).toBe('NON_PECUNIARY');
     expect(calculationFacts(measure).outcome).toEqual({
       kind: 'NON_PECUNIARY',

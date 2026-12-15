@@ -7,6 +7,7 @@ import {
   type FinePrecedent,
   LEGACY_NON_PECUNIARY_RULE,
   MISSING_MONTHLY_FEE,
+  missingMinimumWage,
   monthsBefore,
   occurrenceOf,
   roundAmount,
@@ -22,7 +23,13 @@ import {
   RecidivismSubject,
   RoundingMode,
 } from './fine-rule';
-import { facts, ipaRule, precedent, pscRule } from './fine-rule.fixtures';
+import {
+  facts,
+  ipaRule,
+  precedent,
+  pscRule,
+  references,
+} from './fine-rule.fixtures';
 
 const assessed = (calculation: FineCalculation): FineBreakdown => {
   if (calculation.kind !== 'ASSESSED') {
@@ -79,7 +86,7 @@ const noisePrecedent = (occurredOn: string) =>
 
 describe('calculateFine', () => {
   it('tasa la primera ocurrencia con la cuota de la unidad', () => {
-    const breakdown = assessed(calculateFine(ipaRule(), facts()));
+    const breakdown = assessed(calculateFine(ipaRule(), facts(), references()));
     expect(breakdown).toMatchObject({
       occurrence: 1,
       amount: 350_000,
@@ -91,7 +98,11 @@ describe('calculateFine', () => {
 
   it('cuenta como reincidencia un antecedente en firme dentro de la ventana', () => {
     const breakdown = assessed(
-      calculateFine(ipaRule(), facts({ precedents: [precedent()] })),
+      calculateFine(
+        ipaRule(),
+        facts({ precedents: [precedent()] }),
+        references(),
+      ),
     );
     expect(breakdown.occurrence).toBe(2);
     expect(breakdown.amount).toBe(700_000);
@@ -118,6 +129,7 @@ describe('calculateFine', () => {
             precedent({ type: SanctionProcessType.Coexistence }),
           ],
         }),
+        references(),
       ),
     );
     expect(breakdown.occurrence).toBe(1);
@@ -135,6 +147,7 @@ describe('calculateFine', () => {
       calculateFine(
         rule,
         facts({ precedents: [precedent({ propertyId: 'unidad-9' })] }),
+        references(),
       ),
     );
     expect(breakdown.occurrence).toBe(2);
@@ -142,12 +155,16 @@ describe('calculateFine', () => {
 
   it('con alcance «misma conducta» no cuenta otras conductas de convivencia', () => {
     const breakdown = assessed(
-      calculateFine(noiseRule, {
-        ...pscFacts,
-        precedents: [
-          { ...noisePrecedent('2026-12-01'), conductKey: 'mascotas' },
-        ],
-      }),
+      calculateFine(
+        noiseRule,
+        {
+          ...pscFacts,
+          precedents: [
+            { ...noisePrecedent('2026-12-01'), conductKey: 'mascotas' },
+          ],
+        },
+        references(),
+      ),
     );
     expect(breakdown.occurrence).toBe(1);
     expect(breakdown.amount).toBe(150_000);
@@ -155,10 +172,14 @@ describe('calculateFine', () => {
 
   it('aplica agravantes y atenuantes confirmados sobre el valor del escalón', () => {
     const breakdown = assessed(
-      calculateFine(noiseRule, {
-        ...pscFacts,
-        modifierKeys: ['nocturno', 'primera-vez-con-disculpa'],
-      }),
+      calculateFine(
+        noiseRule,
+        {
+          ...pscFacts,
+          modifierKeys: ['nocturno', 'primera-vez-con-disculpa'],
+        },
+        references(),
+      ),
     );
     expect(breakdown.modifiersPercent).toBe(15);
     expect(breakdown.amount).toBe(172_500);
@@ -167,14 +188,18 @@ describe('calculateFine', () => {
 
   it('limita al tope legal de dos cuotas aunque la regla indique más (ejemplo PSC del requerimiento)', () => {
     const breakdown = assessed(
-      calculateFine(noiseRule, {
-        ...pscFacts,
-        precedents: [
-          noisePrecedent('2026-06-01'),
-          noisePrecedent('2026-10-01'),
-        ],
-        modifierKeys: ['nocturno'],
-      }),
+      calculateFine(
+        noiseRule,
+        {
+          ...pscFacts,
+          precedents: [
+            noisePrecedent('2026-06-01'),
+            noisePrecedent('2026-10-01'),
+          ],
+          modifierKeys: ['nocturno'],
+        },
+        references(),
+      ),
     );
     expect(breakdown.occurrence).toBe(3);
     expect(breakdown.roundedAmount).toBe(750_000);
@@ -188,7 +213,7 @@ describe('calculateFine', () => {
   it('aplica el tope del reglamento cuando es menor', () => {
     const rule = ipaRule({ cap: { value: 150, unit: FineUnit.Percent } });
     const breakdown = assessed(
-      calculateFine(rule, facts({ precedents: [precedent()] })),
+      calculateFine(rule, facts({ precedents: [precedent()] }), references()),
     );
     expect(breakdown.appliedCap).toBe(FineCapKind.Regulation);
     expect(breakdown.amount).toBe(525_000);
@@ -201,6 +226,7 @@ describe('calculateFine', () => {
         facts({
           successiveAmounts: [700_000, 700_000, 700_000, 700_000, 700_000],
         }),
+        references(),
       ),
     );
     expect(breakdown.appliedCap).toBe(FineCapKind.LegalSuccessive);
@@ -213,7 +239,7 @@ describe('calculateFine', () => {
       steps: [{ fromOccurrence: 1, value: 900_000, unit: FineUnit.Pesos }],
       recidivism: null,
     });
-    const breakdown = assessed(calculateFine(rule, facts()));
+    const breakdown = assessed(calculateFine(rule, facts(), references()));
     expect(breakdown.amount).toBe(700_000);
     expect(breakdown.appliedCap).toBe(FineCapKind.LegalPerFine);
   });
@@ -225,29 +251,34 @@ describe('calculateFine', () => {
       rounding: { mode: RoundingMode.Up, multiple: 1000 },
     });
     const breakdown = assessed(
-      calculateFine(rule, facts({ monthlyFee: 345_678 })),
+      calculateFine(rule, facts({ monthlyFee: 345_678 }), references()),
     );
     expect(breakdown.adjustedAmount).toBeCloseTo(114_073.74);
     expect(breakdown.amount).toBe(115_000);
   });
 
   it('no tasa sin la cuota de la unidad', () => {
-    expect(calculateFine(ipaRule(), facts({ monthlyFee: null }))).toEqual({
+    expect(
+      calculateFine(ipaRule(), facts({ monthlyFee: null }), references()),
+    ).toEqual({
       kind: 'BLOCKED',
       missing: [MISSING_MONTHLY_FEE],
     });
   });
 
   it('no tasa una escala por reincidencia sin ventana', () => {
-    expect(calculateFine(ipaRule({ recidivism: null }), facts()).kind).toBe(
-      'BLOCKED',
-    );
+    expect(
+      calculateFine(ipaRule({ recidivism: null }), facts(), references()).kind,
+    ).toBe('BLOCKED');
   });
 
   it('no tasa con agravantes que la regla no tiene', () => {
     expect(
-      calculateFine(noiseRule, { ...pscFacts, modifierKeys: ['inventado'] })
-        .kind,
+      calculateFine(
+        noiseRule,
+        { ...pscFacts, modifierKeys: ['inventado'] },
+        references(),
+      ).kind,
     ).toBe('BLOCKED');
   });
 
@@ -260,7 +291,7 @@ describe('calculateFine', () => {
       recidivism: null,
       origin: FineRuleOrigin.Administrator,
     });
-    expect(calculateFine(rule, facts())).toEqual({
+    expect(calculateFine(rule, facts(), references())).toEqual({
       kind: 'BLOCKED',
       missing: [LEGACY_NON_PECUNIARY_RULE('ipa')],
     });
@@ -283,7 +314,7 @@ describe('calculateFine con escalones no pecuniarios (PSC)', () => {
     });
 
   it('la primera ocurrencia es una amonestación, sin valor en pesos', () => {
-    expect(calculateFine(pscRule(), pscFacts())).toMatchObject({
+    expect(calculateFine(pscRule(), pscFacts(), references())).toMatchObject({
       kind: 'NON_PECUNIARY',
       ruleKey: 'ruido',
       measure: {
@@ -296,15 +327,17 @@ describe('calculateFine con escalones no pecuniarios (PSC)', () => {
   });
 
   it('la medida no exige la cuota de la unidad', () => {
-    expect(calculateFine(pscRule(), pscFacts({ monthlyFee: null })).kind).toBe(
-      'NON_PECUNIARY',
-    );
+    expect(
+      calculateFine(pscRule(), pscFacts({ monthlyFee: null }), references())
+        .kind,
+    ).toBe('NON_PECUNIARY');
   });
 
   it('con una amonestación en firme, la siguiente ocurrencia es pecuniaria (100 %)', () => {
     const result = calculateFine(
       pscRule(),
       pscFacts({ precedents: [coexistence()] }),
+      references(),
     );
     expect(result).toMatchObject({
       kind: 'ASSESSED',
@@ -322,6 +355,7 @@ describe('calculateFine con escalones no pecuniarios (PSC)', () => {
         ],
         monthlyFee: 300_000,
       }),
+      references(),
     );
     expect(result).toMatchObject({
       kind: 'ASSESSED',
@@ -352,6 +386,7 @@ describe('calculateFine con escalones no pecuniarios (PSC)', () => {
         respondentIds: ['arrendatario-1'],
         precedents: [otherUnit, previousOwner],
       }),
+      references(),
     );
     expect(result).toMatchObject({
       kind: 'ASSESSED',
@@ -377,6 +412,82 @@ describe('occurrenceOf', () => {
         },
       ],
     });
+  });
+});
+
+describe('calculateFine con base SMMLV', () => {
+  const MINIMUM_WAGE = 1_750_905;
+  const minimumWageRule = (value: number) =>
+    ipaRule({
+      base: FineBase.MinimumWage,
+      steps: [{ fromOccurrence: 1, value, unit: FineUnit.MinimumWages }],
+      recidivism: null,
+    });
+
+  it('tasa con el SMMLV del año de la imposición y lo guarda en el desglose', () => {
+    const breakdown = assessed(
+      calculateFine(
+        minimumWageRule(0.1),
+        facts(),
+        references({ year: 2027, minimumWage: MINIMUM_WAGE }),
+      ),
+    );
+    expect(breakdown).toMatchObject({
+      base: FineBase.MinimumWage,
+      minimumWage: { year: 2027, amount: MINIMUM_WAGE },
+      amount: 175_091,
+      appliedCap: null,
+      equivalence: '0,1 salarios mínimos mensuales legales vigentes (SMMLV)',
+    });
+  });
+
+  it('sigue limitando la multa a dos cuotas de la unidad (Ley 675, art. 59)', () => {
+    const breakdown = assessed(
+      calculateFine(
+        minimumWageRule(1),
+        facts({ monthlyFee: 350_000 }),
+        references({ minimumWage: MINIMUM_WAGE }),
+      ),
+    );
+    expect(breakdown.amount).toBe(700_000);
+    expect(breakdown.appliedCap).toBe(FineCapKind.LegalPerFine);
+  });
+
+  it('convierte el tope reglamentario en salarios mínimos', () => {
+    const rule = {
+      ...minimumWageRule(0.3),
+      cap: { value: 0.2, unit: FineUnit.MinimumWages },
+    };
+    const breakdown = assessed(
+      calculateFine(
+        rule,
+        facts({ monthlyFee: 2_000_000 }),
+        references({ minimumWage: 1_000_000 }),
+      ),
+    );
+    expect(breakdown.amount).toBe(200_000);
+    expect(breakdown.appliedCap).toBe(FineCapKind.Regulation);
+  });
+
+  it('no tasa sin el SMMLV del año ni lo supone', () => {
+    expect(
+      calculateFine(minimumWageRule(1), facts(), references({ year: 2028 })),
+    ).toEqual({ kind: 'BLOCKED', missing: [missingMinimumWage(2028)] });
+    expect(
+      calculateFine(
+        minimumWageRule(1),
+        facts({ monthlyFee: null }),
+        references(),
+      ),
+    ).toEqual({
+      kind: 'BLOCKED',
+      missing: [MISSING_MONTHLY_FEE, missingMinimumWage(2027)],
+    });
+  });
+
+  it('una regla sobre la cuota no necesita el SMMLV', () => {
+    const breakdown = assessed(calculateFine(ipaRule(), facts(), references()));
+    expect(breakdown.minimumWage).toBeNull();
   });
 });
 
