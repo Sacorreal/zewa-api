@@ -23,6 +23,11 @@ import { EMAIL_OPTIONS } from '../email.tokens';
 import { councilMemberAppointedTemplate } from '../templates/council-member-appointed.template';
 import { councilMemberRemovedTemplate } from '../templates/council-member-removed.template';
 import {
+  councilMinutesSignatureAnsweredTemplate,
+  councilMinutesSignatureDeclinedTemplate,
+  councilMinutesSignatureRequestedTemplate,
+} from '../templates/council-minutes-signature.templates';
+import {
   type CalendarOrganizer,
   councilSessionCalendarAttachment,
 } from '../templates/council-session-calendar';
@@ -197,6 +202,60 @@ export class EmailNotificationListener {
           this.organizerOf(tenant),
         ),
       ],
+    });
+  }
+
+  /** Solicitud de firma del acta (o su reenvío), con el acta en PDF adjunta. */
+  @OnAppEvent('council-session.signature-requested', { channel: 'email' })
+  async sendCouncilMinutesSignatureRequest(
+    payload: AppEventPayload<'council-session.signature-requested'>,
+  ): Promise<void> {
+    const minutes = await this.storage.read(
+      payload.tenantId,
+      payload.minutesKey,
+    );
+    await this.sendForTenant({
+      tenantId: payload.tenantId,
+      to: payload.email,
+      template: councilMinutesSignatureRequestedTemplate,
+      payload,
+      // Cada enlace (solicitud o reenvío) es un correo distinto; el token no viaja al proveedor.
+      idempotencyKey: `council-minutes-signature/${payload.signerId}/${hashToken(payload.signatureToken).slice(0, 16)}`,
+      attachmentsFor: () => [
+        {
+          filename: payload.minutesFileName,
+          content: minutes,
+          contentType: 'application/pdf',
+        },
+      ],
+    });
+  }
+
+  /** Constancia al firmante de su respuesta al acta. */
+  @OnAppEvent('council-session.signature-answered', { channel: 'email' })
+  async sendCouncilMinutesSignatureReceipt(
+    payload: AppEventPayload<'council-session.signature-answered'>,
+  ): Promise<void> {
+    await this.sendForTenant({
+      tenantId: payload.tenantId,
+      to: payload.email,
+      template: councilMinutesSignatureAnsweredTemplate,
+      payload,
+      idempotencyKey: `council-minutes-signature-answered/${payload.signerId}`,
+    });
+  }
+
+  /** Aviso a quien creó la sesión: un firmante no firmó el acta. */
+  @OnAppEvent('council-session.signature-declined', { channel: 'email' })
+  async sendCouncilMinutesSignatureDeclined(
+    payload: AppEventPayload<'council-session.signature-declined'>,
+  ): Promise<void> {
+    await this.sendForTenant({
+      tenantId: payload.tenantId,
+      to: payload.email,
+      template: councilMinutesSignatureDeclinedTemplate,
+      payload,
+      idempotencyKey: `council-minutes-signature-declined/${payload.signerId}`,
     });
   }
 

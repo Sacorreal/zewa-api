@@ -27,6 +27,8 @@ import {
   RequireScope,
 } from '../auth/decorators/auth.decorators';
 import { CouncilMinutesNumbering } from './council-minutes-numbering';
+import { CouncilMinutesSignatureRequests } from './council-minutes-signature-requests';
+import { CouncilMinutesSigning } from './council-minutes-signing';
 import { CouncilMinutesUploads } from './council-minutes-uploads';
 import { CouncilSessionAttendance } from './council-session-attendance';
 import { CouncilSessionsQueryService } from './council-sessions-query.service';
@@ -37,6 +39,8 @@ import {
   CreateCouncilSessionDto,
   ListCouncilSessionsQueryDto,
   RequestMinutesUploadDto,
+  SignatureAnswerDto,
+  SignatureRequestDto,
 } from './dto/council-session.dto';
 
 const VIEW_OR_MANAGE = [
@@ -58,6 +62,8 @@ export class CouncilSessionsController {
     private readonly queries: CouncilSessionsQueryService,
     private readonly attendance: CouncilSessionAttendance,
     private readonly minutes: CouncilMinutesUploads,
+    private readonly signatureRequests: CouncilMinutesSignatureRequests,
+    private readonly signing: CouncilMinutesSigning,
   ) {}
 
   @Get('numbering')
@@ -204,5 +210,69 @@ export class CouncilSessionsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.minutes.cancel(tenantId, id);
+  }
+
+  /** Miembros activos que se pueden incluir entre los firmantes del acta. */
+  @Get(':id/signature-candidates')
+  @RequireCapability(...VIEW_OR_MANAGE)
+  signatureCandidates(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.signatureRequests.candidates(tenantId, id);
+  }
+
+  /** Envía el acta a firma: firmantes y rol de cada uno en la sesión. */
+  @Post(':id/signature-requests')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  requestSignatures(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SignatureRequestDto,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.signatureRequests.request(
+      tenantId,
+      id,
+      dto,
+      auditActorOf(principal, meta),
+    );
+  }
+
+  @Post(':id/signers/:signerId/resend')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  resendSignatureRequest(
+    @CurrentTenant() { tenantId }: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('signerId', ParseUUIDPipe) signerId: string,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.signatureRequests.resend(
+      tenantId,
+      id,
+      signerId,
+      auditActorOf(principal, meta),
+    );
+  }
+
+  /** El consejero firmante responde desde su sesión iniciada (misma evidencia). */
+  @Post(':id/my-signature')
+  @HttpCode(HttpStatus.OK)
+  answerMySignature(
+    @CurrentTenant() { tenantId, membershipId }: TenantContext,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SignatureAnswerDto,
+    @CurrentPrincipal() principal: AuthPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.signing.answerAsMember(
+      tenantId,
+      id,
+      membershipId,
+      dto,
+      auditActorOf(principal, meta),
+    );
   }
 }

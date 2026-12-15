@@ -14,6 +14,11 @@ import {
   councilSessionCancelledTemplate,
   councilSessionConvenedTemplate,
 } from '../shared/notifications/email/templates/council-session.templates';
+import {
+  councilMinutesSignatureAnsweredTemplate,
+  councilMinutesSignatureDeclinedTemplate,
+  councilMinutesSignatureRequestedTemplate,
+} from '../shared/notifications/email/templates/council-minutes-signature.templates';
 import { invitationCreatedTemplate } from '../shared/notifications/email/templates/invitation-created.template';
 import { memberActivationTemplate } from '../shared/notifications/email/templates/member-activation.template';
 import { trimTrailingSlash } from '../utils/url';
@@ -93,6 +98,15 @@ function buildPreviews(appWebUrl: string, tenant: TenantEmailBrand): Preview[] {
     calendarUid: 'council-session-preview@zewa',
   };
 
+  const minutesSignature = {
+    signerId: 'preview',
+    tenantId: 'preview',
+    sessionRole: 'SECRETARIO' as const,
+    kind: 'ORDINARY' as const,
+    heldAt: new Date(),
+    minutesCode: `ACTA-CA-${new Date().getFullYear()}-007`,
+  };
+
   return [
     {
       file: 'council-member-appointed.html',
@@ -152,6 +166,55 @@ function buildPreviews(appWebUrl: string, tenant: TenantEmailBrand): Preview[] {
         {
           ...councilSession,
           reason: 'Se reprograma por falta de quórum.',
+        },
+        tenantContext,
+      ),
+    },
+    {
+      file: 'council-minutes-signature-requested.html',
+      label: 'Consejo: solicitud de firma del acta (a nombre del conjunto)',
+      email: councilMinutesSignatureRequestedTemplate(
+        {
+          ...minutesSignature,
+          email: 'ana@ejemplo.com',
+          memberName: 'Ana Gómez',
+          minutesKey: 'preview',
+          minutesFileName: 'acta.pdf',
+          hasSignature: false,
+          expiresAt: inOneWeek,
+          signatureToken: 'token-de-ejemplo',
+        },
+        tenantContext,
+      ),
+    },
+    {
+      file: 'council-minutes-signature-answered.html',
+      label: 'Consejo: constancia de la firma del acta (a nombre del conjunto)',
+      email: councilMinutesSignatureAnsweredTemplate(
+        {
+          ...minutesSignature,
+          email: 'ana@ejemplo.com',
+          memberName: 'Ana Gómez',
+          answer: 'SIGNED',
+          comment: null,
+          answeredAt: new Date(),
+          minutesSha256:
+            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        },
+        tenantContext,
+      ),
+    },
+    {
+      file: 'council-minutes-signature-declined.html',
+      label: 'Consejo: aviso de acta no firmada (a nombre del conjunto)',
+      email: councilMinutesSignatureDeclinedTemplate(
+        {
+          ...minutesSignature,
+          email: 'luis@ejemplo.com',
+          recipientName: 'Luis Pérez',
+          signerName: 'Ana Gómez',
+          comment: 'El acta omite mi intervención sobre el presupuesto.',
+          answeredAt: new Date(),
         },
         tenantContext,
       ),

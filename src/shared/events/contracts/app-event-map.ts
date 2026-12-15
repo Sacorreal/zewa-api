@@ -6,6 +6,12 @@ export type CouncilSessionKindValue = 'ORDINARY' | 'EXTRAORDINARY';
 /** `ConvocationModality`. */
 export type CouncilSessionModalityValue = 'IN_PERSON' | 'VIRTUAL';
 
+/** `SessionRole`: rol de la persona en una sesión del Consejo. */
+export type CouncilSessionRoleValue = 'PRESIDENTE' | 'SECRETARIO' | 'CONSEJERO';
+
+/** Respuesta final de un firmante del acta (`SignerAnswer` sin `PENDING`). */
+export type CouncilSignatureAnswerValue = 'SIGNED' | 'NOT_SIGNED';
+
 /**
  * Catálogo tipado de eventos de dominio de ZEWA.
  * Cada clave es el nombre del evento y su valor, el payload que lo acompaña.
@@ -130,6 +136,57 @@ export interface AppEventMap {
     heldAt: Date;
     reason: string;
     calendarUid: string;
+  };
+
+  /** Solicitud de firma del acta (o su reenvío) a un firmante, con el acta adjunta. */
+  'council-session.signature-requested': {
+    signerId: string;
+    tenantId: string;
+    email: string;
+    memberName: string;
+    sessionRole: CouncilSessionRoleValue;
+    kind: CouncilSessionKindValue;
+    heldAt: Date;
+    minutesCode: string;
+    /** Acta a adjuntar (key privada del conjunto; el listener la lee del storage). */
+    minutesKey: string;
+    minutesFileName: string;
+    /** Si la persona no registró firma, el correo le sugiere cargarla en «Mi perfil». */
+    hasSignature: boolean;
+    expiresAt: Date;
+    /** Token en claro del enlace de firma: solo viaja en el correo. */
+    signatureToken: string;
+  };
+
+  /** Constancia al firmante de su respuesta (firmó o no firmó). */
+  'council-session.signature-answered': {
+    signerId: string;
+    tenantId: string;
+    email: string;
+    memberName: string;
+    sessionRole: CouncilSessionRoleValue;
+    kind: CouncilSessionKindValue;
+    heldAt: Date;
+    minutesCode: string;
+    answer: CouncilSignatureAnswerValue;
+    comment: string | null;
+    answeredAt: Date;
+    minutesSha256: string;
+  };
+
+  /** Aviso a quien creó la sesión: un firmante respondió «No firmó». */
+  'council-session.signature-declined': {
+    signerId: string;
+    tenantId: string;
+    email: string;
+    recipientName: string;
+    signerName: string;
+    sessionRole: CouncilSessionRoleValue;
+    kind: CouncilSessionKindValue;
+    heldAt: Date;
+    minutesCode: string;
+    comment: string;
+    answeredAt: Date;
   };
 
   // ⚖️ PROCESOS SANCIONATORIOS

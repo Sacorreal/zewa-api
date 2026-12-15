@@ -60,6 +60,7 @@ const TABLES = [
   'defense_analyses',
   'council_minutes_sequences',
   'council_minutes_uploads',
+  'council_session_signers',
   'council_session_invitees',
   'council_session_convocations',
   'council_sessions',

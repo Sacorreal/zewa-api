@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, type FindOptionsWhere, In, Repository } from 'typeorm';
 import {
   pageOffset,
   type PaginatedView,
@@ -12,6 +12,7 @@ import { AuditLog } from '../audit/entities/audit-log.entity';
 import { CouncilQueryService } from '../council/council-query.service';
 import { MembershipsService } from '../users/memberships.service';
 import { attendanceOpen, minutesUploadError } from './council-session-rules';
+import { allSignersAnswered, signatureRequestError } from './signers-rules';
 import {
   type ConvocationRecipientView,
   type CouncilSessionDetailView,
@@ -20,10 +21,12 @@ import {
   toConvocationView,
   toInviteeView,
   toSessionSummaryView,
+  toSignerView,
 } from './council-sessions.views';
 import type { ListCouncilSessionsQueryDto } from './dto/council-session.dto';
 import { CouncilSessionConvocation } from './entities/council-session-convocation.entity';
 import { CouncilSessionInvitee } from './entities/council-session-invitee.entity';
+import { CouncilSessionSigner } from './entities/council-session-signer.entity';
 import { CouncilSession } from './entities/council-session.entity';
 import { findCouncilSession } from './find-council-session';
 
@@ -35,6 +38,8 @@ export class CouncilSessionsQueryService {
     private readonly sessions: Repository<CouncilSession>,
     @InjectRepository(CouncilSessionInvitee)
     private readonly invitees: Repository<CouncilSessionInvitee>,
+    @InjectRepository(CouncilSessionSigner)
+    private readonly signers: Repository<CouncilSessionSigner>,
     private readonly dataSource: DataSource,
     private readonly memberships: MembershipsService,
     private readonly council: CouncilQueryService,
@@ -81,11 +86,19 @@ export class CouncilSessionsQueryService {
       .skip(pageOffset(query))
       .take(query.pageSize)
       .getManyAndCount();
-    const invitees = await this.inviteesOf(items.map(({ id }) => id));
+    const ids = items.map(({ id }) => id);
+    const [invitees, signers] = await Promise.all([
+      groupBySession(this.invitees, ids),
+      groupBySession(this.signers, ids),
+    ]);
 
     return {
       items: items.map((session) =>
-        toSessionSummaryView(session, invitees.get(session.id) ?? []),
+        toSessionSummaryView(
+          session,
+          invitees.get(session.id) ?? [],
+          signers.get(session.id) ?? [],
+        ),
       ),
       total,
       page: query.page,
@@ -100,11 +113,15 @@ export class CouncilSessionsQueryService {
   ): Promise<CouncilSessionDetailView> {
     const manager = this.dataSource.manager;
     const session = await findCouncilSession(manager, tenantId, id);
-    const [convocation, invitees, logs] = await Promise.all([
+    const [convocation, invitees, signers, logs] = await Promise.all([
       manager
         .getRepository(CouncilSessionConvocation)
         .findOneBy({ sessionId: id }),
       this.invitees.find({
+        where: { tenantId, sessionId: id },
+        order: { memberName: 'ASC' },
+      }),
+      this.signers.find({
         where: { tenantId, sessionId: id },
         order: { memberName: 'ASC' },
       }),
@@ -125,9 +142,12 @@ export class CouncilSessionsQueryService {
     const mine = invitees.find(
       ({ membershipId }) => membershipId === viewerMembershipId,
     );
+    const mySigner = signers.find(
+      ({ membershipId }) => membershipId === viewerMembershipId,
+    );
 
     return {
-      ...toSessionSummaryView(session, invitees),
+      ...toSessionSummaryView(session, invitees, signers),
       convocation: convocation ? toConvocationView(convocation) : null,
       invitees: invitees.map(toInviteeView),
       myInvitee: mine ? toInviteeView(mine) : null,
@@ -139,6 +159,10 @@ export class CouncilSessionsQueryService {
         : null,
       minutes: await this.minutesOf(session, names),
       canUploadMinutes: minutesUploadError(session) === null,
+      signers: signers.map(toSignerView),
+      mySigner: mySigner ? toSignerView(mySigner) : null,
+      canRequestSignatures: signatureRequestError(session) === null,
+      allSignaturesAnswered: allSignersAnswered(signers),
       history: logs.map((log) => ({
         id: log.id,
         action: log.action,
@@ -175,21 +199,20 @@ export class CouncilSessionsQueryService {
       ),
     };
   }
+}
 
-  private async inviteesOf(
-    sessionIds: readonly string[],
-  ): Promise<Map<string, CouncilSessionInvitee[]>> {
-    const grouped = new Map<string, CouncilSessionInvitee[]>();
-    if (!sessionIds.length) return grouped;
-    const invitees = await this.invitees.find({
-      where: { sessionId: In([...sessionIds]) },
-    });
-    for (const invitee of invitees) {
-      grouped.set(invitee.sessionId, [
-        ...(grouped.get(invitee.sessionId) ?? []),
-        invitee,
-      ]);
-    }
-    return grouped;
+/** Filas de las sesiones indicadas, agrupadas por sesión (convocados o firmantes). */
+async function groupBySession<T extends { sessionId: string }>(
+  repository: Repository<T>,
+  sessionIds: readonly string[],
+): Promise<Map<string, T[]>> {
+  const grouped = new Map<string, T[]>();
+  if (!sessionIds.length) return grouped;
+  const rows = await repository.find({
+    where: { sessionId: In([...sessionIds]) } as FindOptionsWhere<T>,
+  });
+  for (const row of rows) {
+    grouped.set(row.sessionId, [...(grouped.get(row.sessionId) ?? []), row]);
   }
+  return grouped;
 }

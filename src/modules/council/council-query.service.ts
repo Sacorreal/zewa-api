@@ -8,7 +8,7 @@ import {
 import { findTenantProperty } from '../properties/find-tenant-property';
 import { compareByProperty } from '../properties/property-key';
 import { InvitationsService } from '../invitations/invitations.service';
-import { accountStatusOf } from './council-member-account';
+import { accountStatusOf, hasActiveAccount } from './council-member-account';
 import { displayStatus } from './council-member-rules';
 import {
   CouncilMember,
@@ -65,6 +65,24 @@ export class CouncilQueryService {
       where: { tenantId, status: CouncilMemberStatus.Active },
       order: { memberName: 'ASC' },
     });
+  }
+
+  /** Miembros activos con lo que exige el login (cuenta activa con contraseña). */
+  async activeMemberAccounts(
+    tenantId: string,
+  ): Promise<{ member: CouncilMember; hasActiveAccount: boolean }[]> {
+    const members = await this.members.find({
+      where: { tenantId, status: CouncilMemberStatus.Active },
+      relations: { membership: { user: true } },
+      order: { memberName: 'ASC' },
+    });
+    return members.map((member) => ({
+      member,
+      hasActiveAccount: Boolean(
+        member.membership?.user &&
+        hasActiveAccount(member.membership.user, member.membership),
+      ),
+    }));
   }
 
   /** Nombramiento vigente (aceptado) de la persona en el consejo, si lo tiene. */

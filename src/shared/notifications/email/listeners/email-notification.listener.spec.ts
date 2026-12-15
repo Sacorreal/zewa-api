@@ -151,6 +151,24 @@ describe('EmailNotificationListener', () => {
         handler: 'sendCouncilSessionCancellation',
       },
       {
+        event: 'council-session.signature-requested',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendCouncilMinutesSignatureRequest',
+      },
+      {
+        event: 'council-session.signature-answered',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendCouncilMinutesSignatureReceipt',
+      },
+      {
+        event: 'council-session.signature-declined',
+        channel: 'email',
+        provider: 'EmailNotificationListener',
+        handler: 'sendCouncilMinutesSignatureDeclined',
+      },
+      {
         event: 'sanction-notice.requested',
         channel: 'email',
         provider: 'EmailNotificationListener',

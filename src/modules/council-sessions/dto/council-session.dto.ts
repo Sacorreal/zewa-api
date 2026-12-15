@@ -1,5 +1,8 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -7,6 +10,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -20,6 +24,10 @@ import {
   CONVOCATION_LIMITS,
 } from '../entities/council-session-convocation.entity';
 import { INVITEE_LIMITS } from '../entities/council-session-invitee.entity';
+import {
+  SessionRole,
+  SIGNER_LIMITS,
+} from '../entities/council-session-signer.entity';
 import {
   CouncilSessionKind,
   CouncilSessionStatus,
@@ -139,3 +147,62 @@ export class AnswerSessionInvitationDto extends AttendanceAnswerDto {
 
 /** PDF del acta que el navegador subirá directo al storage. */
 export class RequestMinutesUploadDto extends DeclaredFileDto {}
+
+/** Respuestas que un firmante puede dar al acta. */
+export const SIGNATURE_ANSWERS = ['SIGNED', 'NOT_SIGNED'] as const;
+export type SignatureAnswer = (typeof SIGNATURE_ANSWERS)[number];
+
+/** Tope de firmantes de una ronda (el consejo nunca es tan grande). */
+const MAX_SIGNERS = 50;
+
+export class SignerChoiceDto {
+  @IsUUID('4', { message: 'Elige un miembro del consejo válido.' })
+  councilMemberId: string;
+
+  @IsIn(Object.values(SessionRole), {
+    message: 'El rol en la sesión debe ser Presidente, Secretario o Consejero.',
+  })
+  sessionRole: SessionRole;
+}
+
+/** Las reglas cruzadas (un Presidente, un Secretario, sin repetidos) viven en `signersError`. */
+export class SignatureRequestDto {
+  @IsArray({ message: 'Indica los firmantes del acta.' })
+  @ArrayMinSize(2, {
+    message:
+      'Selecciona al menos dos firmantes: el Presidente y el Secretario de la sesión.',
+  })
+  @ArrayMaxSize(MAX_SIGNERS)
+  @ValidateNested({ each: true })
+  @Type(() => SignerChoiceDto)
+  signers: SignerChoiceDto[];
+}
+
+export class SignatureAnswerDto {
+  @IsIn(SIGNATURE_ANSWERS, { message: 'Indica si firmas o no el acta.' })
+  answer: SignatureAnswer;
+
+  @IsOptional()
+  @TrimToNull()
+  @IsString()
+  @MaxLength(SIGNER_LIMITS.comment, {
+    message: `El comentario no puede superar ${SIGNER_LIMITS.comment} caracteres.`,
+  })
+  comment?: string | null;
+}
+
+const INVALID_SIGNATURE_LINK = 'El enlace para firmar el acta no es válido.';
+
+export class SignatureTokenDto {
+  @IsString({ message: INVALID_SIGNATURE_LINK })
+  @IsNotEmpty({ message: INVALID_SIGNATURE_LINK })
+  @MaxLength(MAX_TOKEN_LENGTH, { message: INVALID_SIGNATURE_LINK })
+  token: string;
+}
+
+export class AnswerMinutesSignatureDto extends SignatureAnswerDto {
+  @IsString({ message: INVALID_SIGNATURE_LINK })
+  @IsNotEmpty({ message: INVALID_SIGNATURE_LINK })
+  @MaxLength(MAX_TOKEN_LENGTH, { message: INVALID_SIGNATURE_LINK })
+  token: string;
+}

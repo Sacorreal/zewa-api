@@ -9,10 +9,16 @@ import {
   InvitationResponse,
 } from './entities/council-session-invitee.entity';
 import type {
+  CouncilSessionSigner,
+  SessionRole,
+  SignerAnswer,
+} from './entities/council-session-signer.entity';
+import type {
   CouncilSession,
   CouncilSessionKind,
   CouncilSessionStatus,
 } from './entities/council-session.entity';
+import { type SignatureTally, tallySignatures } from './signers-rules';
 
 export interface CouncilMinutesNumberingView {
   year: number;
@@ -48,6 +54,8 @@ export interface CouncilSessionSummaryView {
   minutesCode: string | null;
   /** `null` si la sesión no se convocó. */
   attendance: AttendanceTallyView | null;
+  /** `null` hasta que el acta se envía a firma. */
+  signatures: SignatureTally | null;
   createdAt: Date;
 }
 
@@ -91,7 +99,70 @@ export interface CouncilSessionDetailView extends CouncilSessionSummaryView {
   minutes: MinutesView | null;
   /** Si el acta se puede cargar o reemplazar ahora (sesión celebrada y sin enviar a firma). */
   canUploadMinutes: boolean;
+  /** Firmantes del acta y su respuesta (vacío hasta enviarla a firma). */
+  signers: SignerView[];
+  /** Solicitud de firma de quien consulta, si es uno de los firmantes. */
+  mySigner: SignerView | null;
+  /** Si el acta se puede enviar a firma ahora (cargada y sin enviar). */
+  canRequestSignatures: boolean;
+  /** Todos los firmantes respondieron: el acta queda lista para el cierre. */
+  allSignaturesAnswered: boolean;
   history: SessionHistoryEntryView[];
+}
+
+/** Firmante tal como lo ve el consejo: sin la evidencia técnica (IP, navegador ni keys). */
+export interface SignerView {
+  id: string;
+  councilMemberId: string;
+  memberName: string;
+  memberEmail: string;
+  sessionRole: SessionRole;
+  answer: SignerAnswer;
+  comment: string | null;
+  answeredAt: Date | null;
+  /** Si firmó con la imagen de su firma registrada. */
+  withSignatureImage: boolean;
+}
+
+/** Miembro activo del consejo que se puede incluir entre los firmantes. */
+export interface SignatureCandidateView {
+  councilMemberId: string;
+  memberName: string;
+  memberEmail: string;
+  permanentRole: CouncilRole;
+  suggestedSessionRole: SessionRole;
+  /** Respuesta a la convocatoria; `null` si la sesión no se convocó o no lo incluyó. */
+  attendance: InvitationResponse | null;
+  /** Se marca por defecto: asistió o, sin convocatoria, todos. */
+  preselected: boolean;
+  hasActiveAccount: boolean;
+  hasSignature: boolean;
+}
+
+/** Lo que ve el firmante al abrir el enlace del correo. */
+export interface MinutesSignaturePreview {
+  tenantName: string;
+  memberName: string;
+  sessionRole: SessionRole;
+  kind: CouncilSessionKind;
+  heldAt: Date;
+  minutesCode: string;
+  minutesFileName: string;
+  /** URL prefirmada temporal del acta. */
+  minutesUrl: string;
+  minutesSha256: string;
+  hasSignature: boolean;
+  /** Vista previa de la firma registrada, o `null` si no la hay. */
+  signaturePreviewUrl: string | null;
+  answer: SignerAnswer;
+  comment: string | null;
+  answeredAt: Date | null;
+  expiresAt: Date | null;
+}
+
+export interface SignatureAnswerResult {
+  answer: SignerAnswer;
+  answeredAt: Date;
 }
 
 export interface MinutesView {
@@ -150,6 +221,7 @@ export function tallyAttendance(
 export const toSessionSummaryView = (
   session: CouncilSession,
   invitees: readonly CouncilSessionInvitee[],
+  signers: readonly CouncilSessionSigner[],
 ): CouncilSessionSummaryView => ({
   id: session.id,
   heldAt: session.heldAt,
@@ -158,7 +230,20 @@ export const toSessionSummaryView = (
   status: session.status,
   minutesCode: session.minutesCode,
   attendance: session.convened ? tallyAttendance(invitees) : null,
+  signatures: signers.length ? tallySignatures(signers) : null,
   createdAt: session.createdAt,
+});
+
+export const toSignerView = (signer: CouncilSessionSigner): SignerView => ({
+  id: signer.id,
+  councilMemberId: signer.councilMemberId,
+  memberName: signer.memberName,
+  memberEmail: signer.memberEmail,
+  sessionRole: signer.sessionRole,
+  answer: signer.answer,
+  comment: signer.comment,
+  answeredAt: signer.answeredAt,
+  withSignatureImage: signer.signatureImageKey !== null,
 });
 
 export const toConvocationView = (

@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, type EntityManager, Repository } from 'typeorm';
+import { DataSource, type EntityManager, In, Repository } from 'typeorm';
 import { StorageService } from '../../shared/storage';
 import type { ValidatedPng } from '../../utils/image/png-upload';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
@@ -64,6 +64,24 @@ export class MemberSignatures {
     return signature
       ? { tenantId: signature.tenantId, key: signature.imageKey }
       : null;
+  }
+
+  /** Membresías (de las indicadas) que tienen una firma registrada. */
+  async registeredAmong(
+    membershipIds: readonly string[],
+  ): Promise<Set<string>> {
+    if (!membershipIds.length) return new Set();
+    const signatures = await this.signatures.find({
+      select: { membershipId: true },
+      where: { membershipId: In([...membershipIds]) },
+    });
+    return new Set(signatures.map(({ membershipId }) => membershipId));
+  }
+
+  /** URL prefirmada de la firma de una persona, o `null` si no la registró. */
+  async previewUrlOf(membershipId: string): Promise<string | null> {
+    const signature = await this.signatures.findOneBy({ membershipId });
+    return signature ? (await this.toView(signature)).url : null;
   }
 
   /** Carga o reemplaza la firma; la imagen anterior se borra tras el commit. */
