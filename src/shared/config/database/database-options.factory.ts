@@ -3,6 +3,7 @@ import { checkServerIdentity, type ConnectionOptions as TlsOptions } from 'tls';
 import type { PostgresDataSourceOptions } from 'typeorm/driver/postgres/PostgresDataSourceOptions';
 import { EnvReader, readOptional, readRequired } from '../env-reader';
 import { NodeEnv, isNodeEnv } from '../environment';
+import { resilientLookup, socketWithLookup } from './resilient-lookup';
 
 type ConnectionOptions = Pick<
   PostgresDataSourceOptions,
@@ -22,9 +23,11 @@ const DEFAULT_DB_PORT = 5432;
  * Cada conexión nueva resuelve el host por DNS. Con los valores por defecto de
  * `pg` (cierra las ociosas a los 10 s) casi toda petición tras una pausa abre
  * una conexión y depende de esa resolución; un fallo transitorio (ENOTFOUND)
- * tumbaba la petición. Se conserva una conexión viva con keepalive TCP.
+ * tumbaba la petición. Se conserva una conexión viva con keepalive TCP y las
+ * conexiones nuevas resuelven el host con reintentos y la última IP conocida.
  */
 const POOL_OPTIONS = {
+  stream: socketWithLookup(resilientLookup({ retries: 3, retryDelayMs: 500 })),
   min: 1,
   idleTimeoutMillis: 5 * 60_000,
   keepAlive: true,
