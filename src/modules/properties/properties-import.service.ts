@@ -14,17 +14,11 @@ import type { AuditActor } from '../audit/audit-actor';
 import { AuditService } from '../audit/audit.service';
 import { PropertyMonthlyFeeRowDto } from './dto/property.dto';
 import { Property } from './entities/property.entity';
+import { MONTHLY_FEE_COLUMN } from './monthly-fee-column';
 import type { ImportResultView } from './properties.views';
 import { propertyKey } from './property-key';
 import type { UnitLocationCsv } from './unit-location/unit-location-csv';
 import { UnitLocationSchemes } from './unit-location/unit-location-schemes';
-
-const MONTHLY_FEE_COLUMN: CsvColumn = {
-  key: 'expensa_comun',
-  required: false,
-  description:
-    'Opcional. Expensa común mensual en pesos, sin decimales (p. ej. 350000 o 350.000); vacío conserva el valor actual.',
-};
 
 const LOCATION_PURPOSE = 'tal como está en la estructura del conjunto';
 

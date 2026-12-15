@@ -378,8 +378,8 @@ describe('Administración global de clientes (e2e)', () => {
         },
         {
           structure:
-            'torre;apartamento;coeficiente_apartamento;numero_parqueadero_1;coeficiente_parqueadero_1;numero_parqueadero_2;coeficiente_parqueadero_2\n' +
-            '1;101;0,4523;p-12;0,05;P-13;\n1;102;0,5;;;;\n',
+            'torre;apartamento;coeficiente_apartamento;expensa_comun;numero_parqueadero_1;coeficiente_parqueadero_1;numero_parqueadero_2;coeficiente_parqueadero_2\n' +
+            '1;101;0,4523;$ 350.000;p-12;0,05;P-13;\n1;102;0,5;;;;;\n',
         },
       ).expect(201);
       expect(body.client.parkingsPerUnit).toBe(2);
@@ -401,13 +401,21 @@ describe('Administración global de clientes (e2e)', () => {
         { unit: '101', position: 1, number: 'P-12', coefficient: '0.050000' },
         { unit: '101', position: 2, number: 'P-13', coefficient: null },
       ]);
-      const [{ coefficient }] = await dataSource.query<
-        { coefficient: string }[]
-      >(
-        `SELECT coefficient FROM properties WHERE tenant_id = $1 AND unit = '101'`,
-        [tenantId],
-      );
-      expect(coefficient).toBe('0.452300');
+      const valuesOf = () =>
+        dataSource.query<
+          {
+            unit: string;
+            coefficient: string | null;
+            monthly_fee: string | null;
+          }[]
+        >(
+          `SELECT unit, coefficient, monthly_fee FROM properties WHERE tenant_id = $1 ORDER BY unit`,
+          [tenantId],
+        );
+      expect(await valuesOf()).toEqual([
+        { unit: '101', coefficient: '0.452300', monthly_fee: '350000' },
+        { unit: '102', coefficient: '0.500000', monthly_fee: null },
+      ]);
 
       const template = await http()
         .get(`${API}/admin/clients/${tenantId}/structure-template`)
@@ -424,12 +432,17 @@ describe('Administración global de clientes (e2e)', () => {
         .attach(
           'file',
           Buffer.from(
-            'torre;apartamento;numero_parqueadero_1;coeficiente_parqueadero_1\n1;101;;\n1;102;P-20;0,06\n1;103;;\n',
+            'torre;apartamento;expensa_comun;numero_parqueadero_1;coeficiente_parqueadero_1\n1;101;;;\n1;102;420.000;P-20;0,06\n1;103;;;\n',
           ),
           { filename: 'estructura.csv', contentType: 'text/csv' },
         )
         .expect(200);
       expect(imported).toEqual({ created: 1, updated: 1 });
+      expect(await valuesOf()).toEqual([
+        { unit: '101', coefficient: '0.452300', monthly_fee: '350000' },
+        { unit: '102', coefficient: '0.500000', monthly_fee: '420000' },
+        { unit: '103', coefficient: null, monthly_fee: null },
+      ]);
       expect(await parkingsOf()).toEqual([
         { unit: '101', position: 1, number: 'P-12', coefficient: '0.050000' },
         { unit: '101', position: 2, number: 'P-13', coefficient: null },
@@ -573,7 +586,7 @@ describe('Administración global de clientes (e2e)', () => {
         .set('Authorization', `Bearer ${rootToken}`)
         .expect(200);
       expect(template.text.trim()).toBe(
-        'casa;coeficiente_casa;numero_parqueadero;coeficiente_parqueadero',
+        'casa;coeficiente_casa;expensa_comun;numero_parqueadero;coeficiente_parqueadero',
       );
     });
 

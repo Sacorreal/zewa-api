@@ -3,6 +3,7 @@ import {
   sameParkings,
   StructureCsv,
   type StructureLayout,
+  unitValueChanges,
 } from './structure-unit';
 
 const layout = (parkingsPerUnit: number): StructureLayout => ({
@@ -15,7 +16,12 @@ const keysOf = (parkingsPerUnit: number) =>
 
 describe('structure-unit', () => {
   it('sin parqueaderos solo pide la ubicación y el coeficiente de la unidad', () => {
-    expect(keysOf(0)).toEqual(['manzana', 'casa', 'coeficiente_casa']);
+    expect(keysOf(0)).toEqual([
+      'manzana',
+      'casa',
+      'coeficiente_casa',
+      'expensa_comun',
+    ]);
   });
 
   it('con un parqueadero por unidad no numera sus columnas', () => {
@@ -23,13 +29,14 @@ describe('structure-unit', () => {
       'manzana',
       'casa',
       'coeficiente_casa',
+      'expensa_comun',
       'numero_parqueadero',
       'coeficiente_parqueadero',
     ]);
   });
 
   it('con varios parqueaderos numera un par de columnas por cada uno', () => {
-    expect(keysOf(2).slice(3)).toEqual([
+    expect(keysOf(2).slice(4)).toEqual([
       'numero_parqueadero_1',
       'coeficiente_parqueadero_1',
       'numero_parqueadero_2',
@@ -66,6 +73,16 @@ describe('structure-unit', () => {
         ]).errors,
       ).toEqual([expect.objectContaining({ column: 'numero_parqueadero_2' })]);
     });
+  });
+
+  it('solo cambia el coeficiente y la expensa con celdas con valor distinto', () => {
+    const current = { coefficient: 0.5, monthlyFee: 350000 };
+    expect(
+      unitValueChanges({ coefficient: null, monthlyFee: 350000 }, current),
+    ).toBeNull();
+    expect(
+      unitValueChanges({ coefficient: null, monthlyFee: 400000 }, current),
+    ).toEqual({ monthlyFee: 400000 });
   });
 
   it('compara los parqueaderos por posición, número y coeficiente', () => {

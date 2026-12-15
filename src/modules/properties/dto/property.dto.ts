@@ -140,10 +140,13 @@ const ParkingNumber = () =>
     }),
   );
 
-/** Fila del CSV de la estructura: la unidad y, opcional, su coeficiente. */
+/** Fila del CSV de la estructura: la unidad y, opcionales, su coeficiente y su expensa común. */
 export class PropertyStructureRowDto extends PropertyUnitDto {
   @Coefficient()
   coefficient?: number | null;
+
+  @MonthlyFee()
+  monthlyFee?: number | null;
 }
 
 /** Celdas de un parqueadero en una fila del CSV de la estructura (vacías = sin parqueadero). */

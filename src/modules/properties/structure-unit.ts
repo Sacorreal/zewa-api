@@ -8,6 +8,7 @@ import {
   DEFAULT_UNIT_LOCATION_SCHEME,
   type UnitLocationScheme,
 } from '../tenants/unit-location-scheme';
+import { MONTHLY_FEE_COLUMN } from './monthly-fee-column';
 import type { PropertyUnit } from './property-key';
 import { UnitLocationCsv } from './unit-location/unit-location-csv';
 
@@ -38,11 +39,36 @@ export interface StructureParking {
   coefficient: number | null;
 }
 
-/** Unidad de la estructura con su coeficiente y sus parqueaderos (opcionales). */
-export type StructureUnit = PropertyUnit & {
+/** Datos de la unidad que trae la estructura (`null` = celda vacía). */
+export interface StructureUnitValues {
   coefficient: number | null;
-  parkings: StructureParking[];
-};
+  monthlyFee: number | null;
+}
+
+/** Unidad de la estructura con su coeficiente, su expensa común y sus parqueaderos (opcionales). */
+export type StructureUnit = PropertyUnit &
+  StructureUnitValues & { parkings: StructureParking[] };
+
+const UNIT_VALUE_FIELDS = [
+  'coefficient',
+  'monthlyFee',
+] as const satisfies readonly (keyof StructureUnitValues)[];
+
+/**
+ * Cambios que una fila aplica a una unidad existente: solo las celdas con
+ * valor y distinto del actual (la vacía conserva). `null` si no cambia nada.
+ */
+export function unitValueChanges(
+  incoming: StructureUnitValues,
+  current: StructureUnitValues,
+): Partial<StructureUnitValues> | null {
+  const changes: Partial<StructureUnitValues> = {};
+  for (const field of UNIT_VALUE_FIELDS) {
+    const value = incoming[field];
+    if (value !== null && value !== current[field]) changes[field] = value;
+  }
+  return Object.keys(changes).length > 0 ? changes : null;
+}
 
 /** Columnas de un parqueadero en el CSV. */
 export interface ParkingColumns {
@@ -62,6 +88,10 @@ export class StructureCsv {
   /** El coeficiente de la unidad toma su nombre del esquema (`coeficiente_apartamento`, `coeficiente_casa`). */
   get coefficientColumn(): string {
     return `coeficiente_${this.location.unitColumn}`;
+  }
+
+  get monthlyFeeColumn(): string {
+    return MONTHLY_FEE_COLUMN.key;
   }
 
   /** Con un solo parqueadero, sin sufijo; con varios, `numero_parqueadero_1`, `_2`... */
@@ -86,6 +116,7 @@ export class StructureCsv {
         required: false,
         description: `Opcional. Coeficiente de copropiedad de la unidad (${this.layout.scheme.unitLabel}) en porcentaje, con máximo 6 decimales (p. ej. 0,452300).`,
       },
+      MONTHLY_FEE_COLUMN,
       ...this.parkingColumns.flatMap(({ position, number, coefficient }) => {
         const which = total > 1 ? ` ${position}` : '';
         return [

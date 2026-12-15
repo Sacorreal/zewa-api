@@ -28,6 +28,7 @@ import {
   type ParkingCells,
   parkingsOfRow,
   sameParkings,
+  unitValueChanges,
   StructureCsv,
   type StructureLayout,
   type StructureParking,
@@ -64,7 +65,11 @@ export class PropertyStructureService {
     const rows = parseCsv(content, csv.columns());
     const validated = validateCsvRows(rows, {
       dto: PropertyStructureRowDto,
-      columns: { ...csv.location.mapping, coefficient: csv.coefficientColumn },
+      columns: {
+        ...csv.location.mapping,
+        coefficient: csv.coefficientColumn,
+        monthlyFee: csv.monthlyFeeColumn,
+      },
     });
     const slots = csv.parkingColumns.map((columns) => {
       const result = validateCsvRows(rows, {
@@ -100,6 +105,7 @@ export class PropertyStructureService {
         section: value.section,
         unit: value.unit,
         coefficient: value.coefficient ?? null,
+        monthlyFee: value.monthlyFee ?? null,
         parkings: row.parkings,
       };
     });
@@ -112,8 +118,8 @@ export class PropertyStructureService {
   }
 
   /**
-   * Agrega las unidades que falten y completa las existentes: el coeficiente
-   * con la celda que traiga valor y, si la fila trae parqueaderos, estos
+   * Agrega las unidades que falten y completa las existentes: coeficiente y
+   * expensa común con las celdas que traigan valor y, si la fila trae parqueaderos, estos
    * reemplazan los de la unidad (sin parqueaderos en la fila, se conservan).
    */
   async register(
@@ -125,7 +131,13 @@ export class PropertyStructureService {
     const properties = manager.getRepository(Property);
     const parkings = manager.getRepository(PropertyParking);
     const existing = await properties.find({
-      select: { id: true, section: true, unit: true, coefficient: true },
+      select: {
+        id: true,
+        section: true,
+        unit: true,
+        coefficient: true,
+        monthlyFee: true,
+      },
       where: {
         tenantId,
         unit: In([...new Set(units.map(({ unit }) => unit))]),
@@ -145,11 +157,12 @@ export class PropertyStructureService {
         .createQueryBuilder()
         .insert()
         .values(
-          chunk.map(({ section, unit, coefficient }) => ({
+          chunk.map(({ section, unit, coefficient, monthlyFee }) => ({
             tenantId,
             section,
             unit,
             coefficient,
+            monthlyFee,
           })),
         )
         .orIgnore()
@@ -184,14 +197,9 @@ export class PropertyStructureService {
         continue;
       }
       let changed = false;
-      if (
-        unit.coefficient !== null &&
-        unit.coefficient !== current!.coefficient
-      ) {
-        await properties.update(
-          { id: propertyId, tenantId },
-          { coefficient: unit.coefficient },
-        );
+      const values = unitValueChanges(unit, current!);
+      if (values) {
+        await properties.update({ id: propertyId, tenantId }, values);
         changed = true;
       }
       const before = currentParkings.get(propertyId) ?? [];
