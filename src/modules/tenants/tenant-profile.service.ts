@@ -19,6 +19,7 @@ export type TenantProfileFields = Pick<
   | 'contactEmail'
   | 'unitSectionLabel'
   | 'unitLabel'
+  | 'parkingsPerUnit'
 >;
 
 export interface TenantProfileUpdate {

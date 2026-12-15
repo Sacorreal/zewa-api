@@ -15,6 +15,7 @@ import { PropertyOccupant } from './entities/property-occupant.entity';
 import { Property, type PropertyOccupancy } from './entities/property.entity';
 import { OCCUPANT_VIEW_RELATIONS, toOccupantView } from './occupant-view';
 import type {
+  ParkingView,
   PropertiesSummaryView,
   PropertyDetailView,
   PropertyView,
@@ -34,6 +35,7 @@ interface PropertyRow {
   section: string | null;
   unit: string;
   coefficient: string | null;
+  parkings: ParkingView[];
   monthlyFee: string | null;
   occupancy: PropertyOccupancy | null;
   status: PropertyStatus;
@@ -47,6 +49,13 @@ interface SummaryRow {
   confirmed: number;
   withoutOwners: number;
 }
+
+/** Parqueaderos de la unidad en el orden de sus columnas (`numeric` en JSON llega como número). */
+const PARKINGS_SQL = `COALESCE((
+  SELECT json_agg(json_build_object('number', parking.number, 'coefficient', parking.coefficient) ORDER BY parking.position)
+  FROM property_parkings parking
+  WHERE parking.property_id = property.id
+), '[]'::json)`;
 
 export const PROPERTY_NOT_FOUND = 'El inmueble no existe.';
 
@@ -164,6 +173,7 @@ export class PropertiesQueryService {
       .addSelect('property.section', 'section')
       .addSelect('property.unit', 'unit')
       .addSelect('property.coefficient', 'coefficient')
+      .addSelect(PARKINGS_SQL, 'parkings')
       .addSelect('property.monthly_fee', 'monthlyFee')
       .addSelect('property.occupancy', 'occupancy')
       .addSelect(STATUS_SQL, 'status')
@@ -178,6 +188,7 @@ function toPropertyView(row: PropertyRow): PropertyView {
     section: row.section,
     unit: row.unit,
     coefficient: toNumber(row.coefficient),
+    parkings: row.parkings,
     monthlyFee: toNumber(row.monthlyFee),
     occupancy: row.occupancy,
     status: row.status,

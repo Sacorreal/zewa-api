@@ -16,6 +16,8 @@ export interface ClientSummaryView {
   code: string | null;
   /** Cómo se nombran agrupación y unidad en este conjunto. */
   locationScheme: UnitLocationScheme;
+  /** Máximo de parqueaderos por unidad de su estructura. */
+  parkingsPerUnit: number;
   logoUrl: string | null;
   administratorEmail: string | null;
   status: TenantStatus;

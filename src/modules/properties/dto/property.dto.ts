@@ -126,6 +126,35 @@ export class PropertyUnitDto {
   unit: string;
 }
 
+/** Número de parqueadero (`p-12` → `P-12`); vacío → `null` (sin parqueadero). */
+const ParkingNumber = () =>
+  applyDecorators(
+    IsOptional(),
+    IsString({ message: 'El número de parqueadero no es válido.' }),
+    MaxLength(PROPERTY_CODE_MAX_LENGTH, {
+      message: `El número de parqueadero no puede superar ${PROPERTY_CODE_MAX_LENGTH} caracteres.`,
+    }),
+    Transform(({ value }) => {
+      const normalized = normalizeCode(value);
+      return normalized === '' ? null : normalized;
+    }),
+  );
+
+/** Fila del CSV de la estructura: la unidad y, opcional, su coeficiente. */
+export class PropertyStructureRowDto extends PropertyUnitDto {
+  @Coefficient()
+  coefficient?: number | null;
+}
+
+/** Celdas de un parqueadero en una fila del CSV de la estructura (vacías = sin parqueadero). */
+export class ParkingSlotRowDto {
+  @ParkingNumber()
+  number?: string | null;
+
+  @Coefficient()
+  coefficient?: number | null;
+}
+
 /** Fila de la carga de inmuebles: la unidad debe existir en la estructura. */
 export class PropertyMonthlyFeeRowDto extends PropertyUnitDto {
   @MonthlyFee()

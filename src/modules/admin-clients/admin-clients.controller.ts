@@ -49,7 +49,7 @@ import {
   ChangeClientStatusDto,
   CreateClientDto,
   ListClientsQueryDto,
-  UnitLocationSchemeDto,
+  StructureLayoutDto,
   UpdateClientDto,
 } from './dto/client.dto';
 
@@ -83,11 +83,11 @@ export class AdminClientsController {
     return this.queries.stats();
   }
 
-  /** Plantilla con las columnas del esquema elegido en el formulario (`?unitSectionLabel=&unitLabel=`). */
+  /** Plantilla con las columnas elegidas en el formulario (`?unitSectionLabel=&unitLabel=&parkingsPerUnit=`). */
   @Get('structure-template')
-  structureTemplate(@Query() scheme: UnitLocationSchemeDto): StreamableFile {
+  structureTemplate(@Query() layout: StructureLayoutDto): StreamableFile {
     return csvAttachment(
-      this.clients.structureTemplate(scheme),
+      this.clients.structureTemplate(layout),
       'plantilla-estructura.csv',
     );
   }

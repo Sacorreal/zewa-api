@@ -26,7 +26,6 @@ import {
   TenantStatus,
 } from '../tenants/entities/tenant.entity';
 import {
-  DEFAULT_UNIT_LOCATION_SCHEME,
   hasSections,
   mergeUnitLocationScheme,
   type UnitLocationScheme,
@@ -55,7 +54,12 @@ import type {
   ImportResultView,
   UnitStructureView,
 } from '../properties/properties.views';
-import type { PropertyUnit } from '../properties/property-key';
+import {
+  DEFAULT_STRUCTURE_LAYOUT,
+  type StructureLayout,
+  structureLayoutOf,
+  type StructureUnit,
+} from '../properties/structure-unit';
 import { PropertyStructureService } from '../properties/property-structure.service';
 import { MembershipsService } from '../users/memberships.service';
 import { UsersService } from '../users/users.service';
@@ -90,6 +94,19 @@ function resolveScheme(
   if (error) throw new BadRequestException(error);
   return scheme;
 }
+
+type StructureLayoutChanges = UnitLocationSchemeChanges & {
+  parkingsPerUnit?: number;
+};
+
+/** Esquema y parqueaderos por unidad resultantes del DTO. */
+const resolveLayout = (
+  base: StructureLayout,
+  changes: StructureLayoutChanges,
+): StructureLayout => ({
+  scheme: resolveScheme(base.scheme, changes),
+  parkingsPerUnit: changes.parkingsPerUnit ?? base.parkingsPerUnit,
+});
 
 const duplicateCodeError = (code?: string) =>
   new ConflictException(
@@ -134,9 +151,9 @@ export class AdminClientsService {
     meta: RequestMeta,
   ): Promise<ClientCreatedView> {
     const documents = nameDocuments(dto.documentNames, files.documents);
-    const scheme = resolveScheme(DEFAULT_UNIT_LOCATION_SCHEME, dto);
+    const layout = resolveLayout(DEFAULT_STRUCTURE_LAYOUT, dto);
     const units = files.structure
-      ? this.structure.parse(files.structure, scheme)
+      ? this.structure.parse(files.structure, layout)
       : [];
     const taxId = this.normalizeTaxId(dto.taxId);
     await this.assertTaxIdAvailable(taxId);
@@ -158,7 +175,7 @@ export class AdminClientsService {
                 name: dto.name,
                 taxId,
                 code: dto.code ?? null,
-                scheme,
+                layout,
                 logoKey,
                 documents: uploaded,
                 units,
@@ -177,15 +194,15 @@ export class AdminClientsService {
   }
 
   /** Plantilla para un esquema aún no guardado (formulario de creación). */
-  structureTemplate(changes: UnitLocationSchemeChanges): Buffer {
+  structureTemplate(changes: StructureLayoutChanges): Buffer {
     return this.structure.template(
-      resolveScheme(DEFAULT_UNIT_LOCATION_SCHEME, changes),
+      resolveLayout(DEFAULT_STRUCTURE_LAYOUT, changes),
     );
   }
 
   async clientStructureTemplate(id: string): Promise<Buffer> {
     const tenant = await this.queries.findTenantOrFail(id);
-    return this.structure.template(locationSchemeOf(tenant));
+    return this.structure.template(structureLayoutOf(tenant));
   }
 
   async structureOf(id: string): Promise<UnitStructureView> {
@@ -193,7 +210,7 @@ export class AdminClientsService {
     return this.structure.structureOf(tenant.id);
   }
 
-  /** Agrega unidades a la estructura del conjunto; las existentes se conservan. */
+  /** Agrega unidades a la estructura del conjunto y completa los datos de las existentes. */
   async importStructure(
     id: string,
     content: Buffer,
@@ -290,6 +307,10 @@ export class AdminClientsService {
     const scheme = await this.nextScheme(tenant, dto);
     fields.unitSectionLabel = scheme.sectionLabel;
     fields.unitLabel = scheme.unitLabel;
+    if (dto.parkingsPerUnit !== undefined) {
+      await this.assertParkingsFit(tenant.id, dto.parkingsPerUnit);
+      fields.parkingsPerUnit = dto.parkingsPerUnit;
+    }
 
     await this.translateUniqueConflicts(() =>
       this.profiles.update(
@@ -409,10 +430,10 @@ export class AdminClientsService {
       name: string;
       taxId: string;
       code: string | null;
-      scheme: UnitLocationScheme;
+      layout: StructureLayout;
       logoKey: string | null;
       documents: UploadedTenantDocument[];
-      units: PropertyUnit[];
+      units: StructureUnit[];
       email: string;
     },
     actor: AuthPrincipal,
@@ -426,8 +447,9 @@ export class AdminClientsService {
         name: params.name,
         taxId: params.taxId,
         code: params.code,
-        unitSectionLabel: params.scheme.sectionLabel,
-        unitLabel: params.scheme.unitLabel,
+        unitSectionLabel: params.layout.scheme.sectionLabel,
+        unitLabel: params.layout.scheme.unitLabel,
+        parkingsPerUnit: params.layout.parkingsPerUnit,
         logoKey: params.logoKey,
         status: TenantStatus.PendingActivation,
         createdById: actor.userId,
@@ -486,6 +508,7 @@ export class AdminClientsService {
           code: tenant.code,
           unitSectionLabel: tenant.unitSectionLabel,
           unitLabel: tenant.unitLabel,
+          parkingsPerUnit: tenant.parkingsPerUnit,
           administratorEmail: administrator.email,
           status: tenant.status,
           hasLogo: tenant.logoKey !== null,
@@ -566,6 +589,19 @@ export class AdminClientsService {
       throw new ConflictException(LEVELS_LOCKED);
     }
     return next;
+  }
+
+  /** Bajar el máximo no puede dejar parqueaderos registrados fuera de las columnas del CSV. */
+  private async assertParkingsFit(
+    tenantId: string,
+    parkingsPerUnit: number,
+  ): Promise<void> {
+    const highest = await this.structure.highestParkingPosition(tenantId);
+    if (parkingsPerUnit < highest) {
+      throw new ConflictException(
+        `Hay unidades con ${highest} parqueaderos registrados; el máximo por unidad no puede ser menor.`,
+      );
+    }
   }
 
   private normalizeTaxId(raw: string): string {

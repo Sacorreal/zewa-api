@@ -1,6 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, type EntityManager, Repository } from 'typeorm';
+import { DataSource, type EntityManager, In, Repository } from 'typeorm';
 import {
   buildCsvTemplate,
   CsvValidationException,
@@ -12,11 +12,9 @@ import { chunked } from '../../utils/chunked';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
 import type { AuditActor } from '../audit/audit-actor';
 import { AuditService } from '../audit/audit.service';
-import {
-  formatUnitLocation,
-  type UnitLocationScheme,
-} from '../tenants/unit-location-scheme';
-import { PropertyUnitDto } from './dto/property.dto';
+import { formatUnitLocation } from '../tenants/unit-location-scheme';
+import { ParkingSlotRowDto, PropertyStructureRowDto } from './dto/property.dto';
+import { PropertyParking } from './entities/property-parking.entity';
 import { PropertyOccupant } from './entities/property-occupant.entity';
 import { Property } from './entities/property.entity';
 import { PropertiesQueryService } from './properties-query.service';
@@ -25,11 +23,17 @@ import type {
   UnitSectionView,
   UnitStructureView,
 } from './properties.views';
-import { compareByProperty, type PropertyUnit } from './property-key';
-import { UnitLocationCsv } from './unit-location/unit-location-csv';
+import { compareByProperty, propertyKey } from './property-key';
+import {
+  type ParkingCells,
+  parkingsOfRow,
+  sameParkings,
+  StructureCsv,
+  type StructureLayout,
+  type StructureParking,
+  type StructureUnit,
+} from './structure-unit';
 import { UnitLocationSchemes } from './unit-location/unit-location-schemes';
-
-const STRUCTURE_PURPOSE = 'de la unidad (p. ej. 1, A o 101)';
 
 /**
  * Estructura del conjunto (agrupaciones y unidades, nombradas según su
@@ -47,55 +51,174 @@ export class PropertyStructureService {
     private readonly schemes: UnitLocationSchemes,
   ) {}
 
-  template(scheme: UnitLocationScheme): Buffer {
-    return buildCsvTemplate(
-      new UnitLocationCsv(scheme).columns(STRUCTURE_PURPOSE),
-    );
+  template(layout: StructureLayout): Buffer {
+    return buildCsvTemplate(new StructureCsv(layout).columns());
   }
 
-  /** Valida el CSV completo (todo o nada) y devuelve las unidades normalizadas. */
-  parse(content: Buffer, scheme: UnitLocationScheme): PropertyUnit[] {
-    const location = new UnitLocationCsv(scheme);
-    const rows = parseCsv(content, location.columns(STRUCTURE_PURPOSE));
+  /**
+   * Valida el CSV completo (todo o nada) y devuelve las unidades normalizadas
+   * con su coeficiente y sus parqueaderos (número y coeficiente), opcionales.
+   */
+  parse(content: Buffer, layout: StructureLayout): StructureUnit[] {
+    const csv = new StructureCsv(layout);
+    const rows = parseCsv(content, csv.columns());
     const validated = validateCsvRows(rows, {
-      dto: PropertyUnitDto,
-      columns: location.mapping,
+      dto: PropertyStructureRowDto,
+      columns: { ...csv.location.mapping, coefficient: csv.coefficientColumn },
     });
-    const { valid, errors } = location.normalize(validated.valid, {
+    const slots = csv.parkingColumns.map((columns) => {
+      const result = validateCsvRows(rows, {
+        dto: ParkingSlotRowDto,
+        columns: { number: columns.number, coefficient: columns.coefficient },
+      });
+      const cellsByLine = new Map<number, ParkingCells>(
+        result.valid.map(({ line, value }) => [
+          line,
+          {
+            number: value.number ?? null,
+            coefficient: value.coefficient ?? null,
+          },
+        ]),
+      );
+      return { columns, cellsByLine, errors: result.errors };
+    });
+    const { valid, errors } = csv.location.normalize(validated.valid, {
       unique: true,
     });
-    errors.unshift(...validated.errors);
-    if (errors.length > 0) throw new CsvValidationException(errors);
-    return valid.map(({ value: { section, unit } }) => ({ section, unit }));
+    errors.push(...validated.errors, ...slots.flatMap((slot) => slot.errors));
+
+    const units = valid.map(({ line, value }): StructureUnit => {
+      const row = parkingsOfRow(
+        line,
+        slots.flatMap(({ columns, cellsByLine }) => {
+          const cells = cellsByLine.get(line);
+          return cells ? [{ columns, cells }] : [];
+        }),
+      );
+      errors.push(...row.errors);
+      return {
+        section: value.section,
+        unit: value.unit,
+        coefficient: value.coefficient ?? null,
+        parkings: row.parkings,
+      };
+    });
+    if (errors.length > 0) {
+      throw new CsvValidationException(
+        errors.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)),
+      );
+    }
+    return units;
   }
 
-  /** Agrega las unidades que falten; las que ya existen se conservan como están. */
+  /**
+   * Agrega las unidades que falten y completa las existentes: el coeficiente
+   * con la celda que traiga valor y, si la fila trae parqueaderos, estos
+   * reemplazan los de la unidad (sin parqueaderos en la fila, se conservan).
+   */
   async register(
     tenantId: string,
-    units: readonly PropertyUnit[],
+    units: readonly StructureUnit[],
     actor: AuditActor,
     manager: EntityManager,
   ): Promise<ImportResultView> {
-    let created = 0;
-    for (const chunk of chunked([...units])) {
-      const result = await manager
-        .getRepository(Property)
+    const properties = manager.getRepository(Property);
+    const parkings = manager.getRepository(PropertyParking);
+    const existing = await properties.find({
+      select: { id: true, section: true, unit: true, coefficient: true },
+      where: {
+        tenantId,
+        unit: In([...new Set(units.map(({ unit }) => unit))]),
+      },
+    });
+    const byKey = new Map(existing.map((p) => [propertyKey(p), p]));
+    const currentParkings = await this.parkingsOf(
+      existing.map(({ id }) => id),
+      manager,
+    );
+
+    const idByKey = new Map<string, string>();
+    for (const chunk of chunked(
+      units.filter((unit) => !byKey.has(propertyKey(unit))),
+    )) {
+      const result = await properties
         .createQueryBuilder()
         .insert()
-        .values(chunk.map((unit) => ({ tenantId, ...unit })))
+        .values(
+          chunk.map(({ section, unit, coefficient }) => ({
+            tenantId,
+            section,
+            unit,
+            coefficient,
+          })),
+        )
         .orIgnore()
-        .returning('id')
+        .returning(['id', 'section', 'unit'])
         .execute();
-      created += (result.raw as unknown[]).length;
+      for (const row of result.raw as Pick<
+        Property,
+        'id' | 'section' | 'unit'
+      >[]) {
+        idByKey.set(propertyKey(row), row.id);
+      }
     }
-    const outcome = { created, updated: 0 };
+
+    const newParkings: Partial<PropertyParking>[] = [];
+    const replaced: string[] = [];
+    let updated = 0;
+    for (const unit of units) {
+      const createdId = idByKey.get(propertyKey(unit));
+      const current = byKey.get(propertyKey(unit));
+      const propertyId = createdId ?? current?.id;
+      if (!propertyId) continue;
+      const toParkingRows = () =>
+        newParkings.push(
+          ...unit.parkings.map((parking) => ({
+            tenantId,
+            propertyId,
+            ...parking,
+          })),
+        );
+      if (createdId) {
+        toParkingRows();
+        continue;
+      }
+      let changed = false;
+      if (
+        unit.coefficient !== null &&
+        unit.coefficient !== current!.coefficient
+      ) {
+        await properties.update(
+          { id: propertyId, tenantId },
+          { coefficient: unit.coefficient },
+        );
+        changed = true;
+      }
+      const before = currentParkings.get(propertyId) ?? [];
+      if (unit.parkings.length > 0 && !sameParkings(before, unit.parkings)) {
+        replaced.push(propertyId);
+        toParkingRows();
+        changed = true;
+      }
+      if (changed) updated += 1;
+    }
+    for (const chunk of chunked(replaced)) {
+      await parkings.delete({ tenantId, propertyId: In(chunk) });
+    }
+    for (const chunk of chunked(newParkings)) await parkings.insert(chunk);
+
+    const outcome = { created: idByKey.size, updated };
     await this.audit.record(
       {
         actorUserId: actor.actorUserId,
         tenantId,
         action: AuditAction.PropertyStructureImported,
         entityType: AuditEntityType.Property,
-        newValues: { received: units.length, created },
+        newValues: {
+          received: units.length,
+          ...outcome,
+          parkings: newParkings.length,
+        },
         meta: actor.meta,
       },
       manager,
@@ -103,12 +226,23 @@ export class PropertyStructureService {
     return outcome;
   }
 
+  /** Posición más alta de parqueadero en uso: bajar el máximo por unidad de ahí dejaría datos fuera del CSV. */
+  async highestParkingPosition(tenantId: string): Promise<number> {
+    const row = await this.dataSource
+      .getRepository(PropertyParking)
+      .createQueryBuilder('parking')
+      .select('COALESCE(MAX(parking.position), 0)::int', 'highest')
+      .where('parking.tenant_id = :tenantId', { tenantId })
+      .getRawOne<{ highest: number }>();
+    return row?.highest ?? 0;
+  }
+
   async importCsv(
     tenantId: string,
     content: Buffer,
     actor: AuditActor,
   ): Promise<ImportResultView> {
-    const units = this.parse(content, await this.schemes.of(tenantId));
+    const units = this.parse(content, await this.schemes.layoutOf(tenantId));
     return this.dataSource.transaction((manager) =>
       this.register(tenantId, units, actor, manager),
     );
@@ -180,5 +314,29 @@ export class PropertyStructureService {
       }
       throw error;
     }
+  }
+
+  private async parkingsOf(
+    propertyIds: readonly string[],
+    manager: EntityManager,
+  ): Promise<Map<string, StructureParking[]>> {
+    const byProperty = new Map<string, StructureParking[]>();
+    for (const chunk of chunked([...propertyIds])) {
+      const rows = await manager.getRepository(PropertyParking).find({
+        select: {
+          propertyId: true,
+          position: true,
+          number: true,
+          coefficient: true,
+        },
+        where: { propertyId: In(chunk) },
+      });
+      for (const { propertyId, position, number, coefficient } of rows) {
+        const list = byProperty.get(propertyId) ?? [];
+        list.push({ position, number, coefficient });
+        byProperty.set(propertyId, list);
+      }
+    }
+    return byProperty;
   }
 }

@@ -71,6 +71,7 @@ describe('Administración global de clientes (e2e)', () => {
       administratorEmail: string;
       unitSectionLabel?: string;
       unitLabel?: string;
+      parkingsPerUnit?: string;
     },
     files: {
       logo?: Attachment;
@@ -90,6 +91,9 @@ describe('Administración global de clientes (e2e)', () => {
     }
     if (fields.unitLabel !== undefined) {
       void call.field('unitLabel', fields.unitLabel);
+    }
+    if (fields.parkingsPerUnit !== undefined) {
+      void call.field('parkingsPerUnit', fields.parkingsPerUnit);
     }
     const attach = (field: string, file: Attachment) =>
       call.attach(field, file.bytes, {
@@ -364,6 +368,99 @@ describe('Administración global de clientes (e2e)', () => {
       ).toEqual(['1:101,102', 'B:201']);
     });
 
+    it('registra el coeficiente de la unidad y sus parqueaderos según el máximo del conjunto', async () => {
+      const { body } = await createClient(
+        {
+          name: 'Conjunto Parqueaderos',
+          taxId: '901234574-9',
+          administratorEmail: 'parqueaderos@conjunto.test',
+          parkingsPerUnit: '2',
+        },
+        {
+          structure:
+            'torre;apartamento;coeficiente_apartamento;numero_parqueadero_1;coeficiente_parqueadero_1;numero_parqueadero_2;coeficiente_parqueadero_2\n' +
+            '1;101;0,4523;p-12;0,05;P-13;\n1;102;0,5;;;;\n',
+        },
+      ).expect(201);
+      expect(body.client.parkingsPerUnit).toBe(2);
+      const tenantId = body.client.id as string;
+
+      const parkingsOf = () =>
+        dataSource.query<
+          {
+            unit: string;
+            position: number;
+            number: string;
+            coefficient: string | null;
+          }[]
+        >(
+          `SELECT p.unit, pp.position, pp.number, pp.coefficient FROM property_parkings pp JOIN properties p ON p.id = pp.property_id WHERE pp.tenant_id = $1 ORDER BY p.unit, pp.position`,
+          [tenantId],
+        );
+      expect(await parkingsOf()).toEqual([
+        { unit: '101', position: 1, number: 'P-12', coefficient: '0.050000' },
+        { unit: '101', position: 2, number: 'P-13', coefficient: null },
+      ]);
+      const [{ coefficient }] = await dataSource.query<
+        { coefficient: string }[]
+      >(
+        `SELECT coefficient FROM properties WHERE tenant_id = $1 AND unit = '101'`,
+        [tenantId],
+      );
+      expect(coefficient).toBe('0.452300');
+
+      const template = await http()
+        .get(`${API}/admin/clients/${tenantId}/structure-template`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .expect(200);
+      expect(template.text).toContain(
+        'numero_parqueadero_2;coeficiente_parqueadero_2',
+      );
+
+      // Sin parqueaderos en la fila se conservan; con ellos, reemplazan los de la unidad.
+      const { body: imported } = await http()
+        .post(`${API}/admin/clients/${tenantId}/structure/import`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .attach(
+          'file',
+          Buffer.from(
+            'torre;apartamento;numero_parqueadero_1;coeficiente_parqueadero_1\n1;101;;\n1;102;P-20;0,06\n1;103;;\n',
+          ),
+          { filename: 'estructura.csv', contentType: 'text/csv' },
+        )
+        .expect(200);
+      expect(imported).toEqual({ created: 1, updated: 1 });
+      expect(await parkingsOf()).toEqual([
+        { unit: '101', position: 1, number: 'P-12', coefficient: '0.050000' },
+        { unit: '101', position: 2, number: 'P-13', coefficient: null },
+        { unit: '102', position: 1, number: 'P-20', coefficient: '0.060000' },
+      ]);
+
+      const { body: refused } = await http()
+        .patch(`${API}/admin/clients/${tenantId}`)
+        .set('Authorization', `Bearer ${rootToken}`)
+        .send({ parkingsPerUnit: 1 })
+        .expect(409);
+      expect(refused.message).toContain('2 parqueaderos');
+    });
+
+    it('rechaza el coeficiente del parqueadero sin su número', async () => {
+      const { body } = await createClient(
+        {
+          name: 'Conjunto Parqueadero Inválido',
+          taxId: '901234575-6',
+          administratorEmail: 'parqueadero-invalido@conjunto.test',
+        },
+        {
+          structure:
+            'torre;apartamento;numero_parqueadero;coeficiente_parqueadero\n1;101;;0,05\n',
+        },
+      ).expect(400);
+      expect(body.message[1]).toContain(
+        'El coeficiente del parqueadero exige su número.',
+      );
+    });
+
     it('un CSV con errores no crea el cliente', async () => {
       const { body } = await createClient(
         {
@@ -475,7 +572,9 @@ describe('Administración global de clientes (e2e)', () => {
         .get(`${API}/admin/clients/${clientId}/structure-template`)
         .set('Authorization', `Bearer ${rootToken}`)
         .expect(200);
-      expect(template.text.trim()).toBe('casa');
+      expect(template.text.trim()).toBe(
+        'casa;coeficiente_casa;numero_parqueadero;coeficiente_parqueadero',
+      );
     });
 
     it('con unidades registradas cambia los nombres, pero no la cantidad de niveles', async () => {

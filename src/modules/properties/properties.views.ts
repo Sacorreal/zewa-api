@@ -8,11 +8,19 @@ import type {
 import type { PropertyStatus } from './property-status';
 
 /** Respuestas de inmuebles y censo: nunca se exponen entidades. */
+export interface ParkingView {
+  number: string;
+  /** Coeficiente en porcentaje; `null` si no se registró. */
+  coefficient: number | null;
+}
+
 export interface PropertyView {
   id: string;
   section: string | null;
   unit: string;
   coefficient: number | null;
+  /** Parqueaderos privados de la unidad, en el orden de la estructura. */
+  parkings: ParkingView[];
   /** Expensa común mensual en pesos. */
   monthlyFee: number | null;
   occupancy: PropertyOccupancy | null;

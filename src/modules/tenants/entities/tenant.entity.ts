@@ -9,6 +9,7 @@ import {
   Unique,
   UpdateDateColumn,
 } from 'typeorm';
+import { PARKINGS_PER_UNIT } from '../parkings-per-unit';
 import { User } from '../../users/entities/user.entity';
 import {
   UNIT_LOCATION_LABEL_LENGTH,
@@ -83,6 +84,14 @@ export class Tenant {
     default: 'Apartamento',
   })
   unitLabel: string;
+
+  /** Máximo de parqueaderos privados por unidad (`PARKINGS_PER_UNIT`); define las columnas del CSV de estructura. */
+  @Column({
+    name: 'parkings_per_unit',
+    type: 'smallint',
+    default: PARKINGS_PER_UNIT.default,
+  })
+  parkingsPerUnit: number;
 
   /** Key del logo en el storage (categoría `branding`, visibilidad pública). */
   @Column({ name: 'logo_key', type: 'text', nullable: true })

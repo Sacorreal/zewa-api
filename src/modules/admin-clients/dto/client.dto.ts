@@ -33,6 +33,7 @@ import {
   TENANT_CODE_MESSAGE,
   TENANT_CODE_PATTERN,
 } from '../../../utils/tenant-code';
+import { ParkingsPerUnitField } from '../../tenants/parkings-per-unit';
 
 export const CLIENT_NAME_MAX_LENGTH = TENANT_PROFILE_LIMITS.name;
 const TAX_ID_MAX_LENGTH = 30;
@@ -63,7 +64,15 @@ export class UnitLocationSchemeDto {
   unitLabel?: string;
 }
 
-export class CreateClientDto extends UnitLocationSchemeDto {
+/** Esquema de ubicación y parqueaderos por unidad: definen el CSV de la estructura. */
+export class StructureLayoutDto extends UnitLocationSchemeDto {
+  /** Máximo de parqueaderos por unidad (0 a 10); omitirlo no lo cambia (o 1 al crear). */
+  @IsOptional()
+  @ParkingsPerUnitField()
+  parkingsPerUnit?: number;
+}
+
+export class CreateClientDto extends StructureLayoutDto {
   @Trim()
   @IsString()
   @IsNotEmpty({ message: 'El nombre del conjunto es obligatorio.' })
@@ -105,7 +114,7 @@ export class CreateClientDto extends UnitLocationSchemeDto {
   documentNames?: string[];
 }
 
-export class UpdateClientDto extends UnitLocationSchemeDto {
+export class UpdateClientDto extends StructureLayoutDto {
   @IsOptional()
   @Trim()
   @IsString()

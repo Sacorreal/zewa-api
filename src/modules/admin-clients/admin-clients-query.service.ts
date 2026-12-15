@@ -148,6 +148,7 @@ export class AdminClientsQueryService {
       taxId: tenant.taxId,
       code: tenant.code,
       locationScheme: locationSchemeOf(tenant),
+      parkingsPerUnit: tenant.parkingsPerUnit,
       logoUrl: await this.logos.urlFor(tenant.id, tenant.logoKey),
       administratorEmail,
       status: tenant.status,

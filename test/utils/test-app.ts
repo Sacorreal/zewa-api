@@ -76,6 +76,7 @@ const TABLES = [
   'property_occupants',
   'sanction_processes',
   'sanction_process_sequences',
+  'property_parkings',
   'properties',
   'tenant_documents',
   'membership_roles',

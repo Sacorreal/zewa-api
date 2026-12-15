@@ -26,7 +26,7 @@ export const PROPERTY_CODE_MAX_LENGTH = 20;
 export const MONTHLY_FEE_MAX_DIGITS = 14;
 
 /** `numeric` llega como texto desde PostgreSQL; se expone como número. */
-const decimalTransformer: ValueTransformer = {
+export const decimalTransformer: ValueTransformer = {
   to: (value: number | null) => value,
   from: (value: string | null) => (value === null ? null : Number(value)),
 };
@@ -36,8 +36,9 @@ const decimalTransformer: ValueTransformer = {
  * bloque, manzana...) y su número; los nombres de cada nivel los define el
  * esquema del tenant (`UnitLocationScheme`). Agrupación y unidad forman la
  * estructura del conjunto: solo la registra el SUPERADMIN y es la única fuente
- * de esos valores en toda la plataforma. El administrador completa
- * coeficiente, expensa común y ocupación.
+ * de esos valores en toda la plataforma; con ella puede registrar el
+ * coeficiente de la unidad y sus parqueaderos (`PropertyParking`). El
+ * administrador completa coeficiente, expensa común y ocupación.
  */
 @Entity('properties')
 @Index(PROPERTY_SECTION_UNIT_UNIQUE, ['tenantId', 'section', 'unit'], {
