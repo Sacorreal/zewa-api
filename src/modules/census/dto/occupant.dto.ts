@@ -1,17 +1,22 @@
 import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
 import { Trim } from '../../../shared/http/transforms';
-import { PropertyCode } from '../../properties/dto/property.dto';
+import { PastCalendarDateField } from '../../../shared/http/validators/past-calendar-date.field';
 import {
-  ToOccupancy,
+  PropertyCode,
+  PropertyHouseholdDto,
+} from '../../properties/dto/property.dto';
+import {
+  ToKinship,
   ToRelation,
 } from '../../properties/dto/property-transforms';
 import {
+  HouseholdKinship,
   OccupantStatus,
   PropertyRelation,
 } from '../../properties/entities/property-occupant.entity';
-import { PropertyOccupancy } from '../../properties/entities/property.entity';
 import {
+  BirthDateField,
   DocumentNumberField,
   DocumentTypeField,
   FirstNameField,
@@ -37,25 +42,58 @@ export class MemberProfileDto {
   @DocumentNumberField()
   documentNumber?: string | null;
 
+  /** Celular. */
   @PhoneField()
   phone?: string | null;
+
+  /** «Teléfono 1» del formato del censo. */
+  @PhoneField()
+  landlinePhone?: string | null;
+
+  /** «Teléfono 2» del formato del censo. */
+  @PhoneField()
+  alternatePhone?: string | null;
+
+  @BirthDateField()
+  birthDate?: string | null;
 }
 
-export class RegisterOccupantDto extends MemberProfileDto {
+/**
+ * Persona más los datos de su relación con el inmueble; cuáles admite cada
+ * relación lo decide `relationDetailsError`.
+ */
+export class OccupantDetailsDto extends MemberProfileDto {
+  @PastCalendarDateField('La fecha de llegada')
+  arrivalOn?: string | null;
+
+  @IsOptional()
+  @ToKinship()
+  @IsEnum(HouseholdKinship, {
+    message:
+      'El parentesco debe ser cónyuge, hijo, padre, hermano, nieto, otro familiar o no familiar.',
+  })
+  kinship?: HouseholdKinship | null;
+}
+
+export class RegisterOccupantDto extends OccupantDetailsDto {
   @MemberEmailField()
   email: string;
 
   @ToRelation()
   @IsEnum(PropertyRelation, {
-    message: 'La relación debe ser propietario o arrendatario.',
+    message: 'La relación debe ser propietario, arrendatario o residente.',
   })
   relation: PropertyRelation;
 }
 
-export class UpdateOccupantDto extends MemberProfileDto {}
+export class UpdateOccupantDto extends OccupantDetailsDto {}
 
-/** Fila del CSV del censo: la persona, su inmueble y, opcionalmente, la ocupación. */
-export class CensusRowDto extends RegisterOccupantDto {
+/**
+ * Columnas de unidad de cualquier fila del CSV del censo: su ubicación y,
+ * opcionales, la ocupación y la inmobiliaria (deben coincidir entre las
+ * filas de la misma unidad).
+ */
+export class CensusUnitRowDto extends PropertyHouseholdDto {
   /** Opcional aquí: `UnitLocationCsv` la exige según el esquema del conjunto. */
   @IsOptional()
   @PropertyCode('section')
@@ -63,13 +101,6 @@ export class CensusRowDto extends RegisterOccupantDto {
 
   @PropertyCode('unit')
   unit: string;
-
-  @IsOptional()
-  @ToOccupancy()
-  @IsEnum(PropertyOccupancy, {
-    message: 'La ocupación debe ser propietario, arrendatario o desocupado.',
-  })
-  occupancy?: PropertyOccupancy;
 }
 
 export class ListCensusQueryDto extends PaginationQueryDto {

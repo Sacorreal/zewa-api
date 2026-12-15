@@ -1,4 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import { normalizeEmail } from '../../utils/email';
 import { AuditAction, AuditEntityType } from '../audit/audit-action';
@@ -6,21 +10,26 @@ import type { AuditActor } from '../audit/audit-actor';
 import { AuditService } from '../audit/audit.service';
 import { assertNotSeatedOnCouncil } from '../council/council-seat-guard';
 import type { AuditValues } from '../audit/entities/audit-log.entity';
+import { PropertyOccupant } from '../properties/entities/property-occupant.entity';
 import {
-  PropertyOccupant,
-  PropertyRelation,
-} from '../properties/entities/property-occupant.entity';
-import { PropertyOccupancy } from '../properties/entities/property.entity';
+  RELATION_BLOCKED_BY_OCCUPANCY,
+  relationAllowedBy,
+} from '../properties/household-rules';
 import { PropertiesQueryService } from '../properties/properties-query.service';
 import type { OccupantView } from '../properties/properties.views';
 import { CensusQueryService } from './census-query.service';
-import { CensusWriter, toMemberProfile } from './census-writer';
+import {
+  CensusWriter,
+  toMemberProfile,
+  toOccupantDetails,
+} from './census-writer';
 import type {
   RegisterOccupantDto,
   UpdateOccupantDto,
 } from './dto/occupant.dto';
+import { relationDetailsError } from './occupant-relation-rules';
 
-/** Registro manual de propietarios y arrendatarios de un inmueble. */
+/** Registro manual de propietarios, arrendatarios y residentes de un inmueble. */
 @Injectable()
 export class CensusService {
   constructor(
@@ -37,18 +46,16 @@ export class CensusService {
     dto: RegisterOccupantDto,
     actor: AuditActor,
   ): Promise<OccupantView> {
+    assertRelationDetails(dto.relation, dto);
     const occupantId = await this.dataSource.transaction(async (manager) => {
       const property = await this.properties.findOrFail(
         tenantId,
         propertyId,
         manager,
       );
-      if (
-        dto.relation === PropertyRelation.Lessee &&
-        property.occupancy !== PropertyOccupancy.Leased
-      ) {
+      if (!relationAllowedBy(property.occupancy, dto.relation)) {
         throw new ConflictException(
-          'Marca el inmueble como arrendado antes de registrar arrendatarios.',
+          RELATION_BLOCKED_BY_OCCUPANCY[dto.relation],
         );
       }
       await assertNotRegistered(manager, propertyId, dto);
@@ -61,6 +68,7 @@ export class CensusService {
             relation: dto.relation,
             email: dto.email,
             profile: toMemberProfile(dto),
+            details: toOccupantDetails(dto),
           },
         ],
         actor,
@@ -79,7 +87,7 @@ export class CensusService {
     return this.queries.view(tenantId, occupantId);
   }
 
-  /** Los datos personales son de la persona en el conjunto (todas sus relaciones). */
+  /** Los datos personales son de la persona en el conjunto (todas sus relaciones); los de la relación, solo de esta. */
   async update(
     tenantId: string,
     id: string,
@@ -88,7 +96,13 @@ export class CensusService {
   ): Promise<OccupantView> {
     await this.dataSource.transaction(async (manager) => {
       const occupant = await this.queries.findOrFail(tenantId, id, manager);
-      await this.writer.updateProfile(occupant, toMemberProfile(dto), manager);
+      assertRelationDetails(occupant.relation, dto);
+      await this.writer.update(
+        occupant,
+        toMemberProfile(dto),
+        toOccupantDetails(dto),
+        manager,
+      );
       await this.record(manager, actor, tenantId, occupant, {
         action: AuditAction.OccupantUpdated,
         newValues: { membershipId: occupant.membershipId },
@@ -141,6 +155,13 @@ function relationValues(occupant: PropertyOccupant): AuditValues {
     membershipId: occupant.membershipId,
     relation: occupant.relation,
   };
+}
+
+function assertRelationDetails(
+  ...args: Parameters<typeof relationDetailsError>
+): void {
+  const error = relationDetailsError(...args);
+  if (error) throw new BadRequestException(error.message);
 }
 
 async function assertNotRegistered(

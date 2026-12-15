@@ -3,7 +3,10 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import type { DataSource } from 'typeorm';
 import { bootstrapSuperAdmin } from '../src/cli/superadmin-bootstrap';
-import { MembershipRoleName } from '../src/modules/users/entities/membership-role.entity';
+import {
+  MembershipRoleName,
+  RoleAssignmentStatus,
+} from '../src/modules/users/entities/membership-role.entity';
 import {
   Membership,
   MembershipStatus,
@@ -62,7 +65,10 @@ interface PropertyBody {
   coefficient: number | null;
   monthlyFee: number | null;
   occupancy: string | null;
+  managedByAgency: boolean;
+  agencyName: string | null;
   status: string;
+  residents: number;
   occupants: { id: string; relation: string; status: string; email: string }[];
 }
 
@@ -677,7 +683,7 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         CENSUS_CSV,
         'censo.csv',
       ).expect(200);
-      expect(body).toEqual({ created: 3, updated: 0 });
+      expect(body).toEqual({ created: 3, updated: 0, vehicles: 0, pets: 0 });
 
       const leased = await propertyByUnit('102');
       expect(leased).toMatchObject({ occupancy: 'LEASED', status: 'PENDING' });
@@ -722,7 +728,12 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         CENSUS_CSV,
         'censo.csv',
       ).expect(200);
-      expect(again.body).toEqual({ created: 0, updated: 3 });
+      expect(again.body).toEqual({
+        created: 0,
+        updated: 3,
+        vehicles: 0,
+        pets: 0,
+      });
     });
 
     it('una persona del censo no puede iniciar sesión hasta confirmar', async () => {
@@ -839,6 +850,291 @@ describe('Dashboard del administrador del conjunto (e2e)', () => {
         firstName: 'Marta Lucía',
         phone: '3009998877',
       });
+    });
+
+    it('arrendatarios y residentes comparten el rol RESIDENTE: retirar una relación no lo quita si queda otra', async () => {
+      const leased = await propertyByUnit('102');
+      const ownerOccupied = await propertyByUnit('101');
+      await http()
+        .patch(`${API}/tenant/properties/${leased.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ occupancy: 'LEASED' })
+        .expect(200);
+
+      const person = { firstName: 'Pablo', lastName: 'Mora' };
+      const { body: lessee } = await http()
+        .post(`${API}/tenant/properties/${leased.id}/occupants`)
+        .set(bearer(tokens.pinos))
+        .send({
+          ...person,
+          email: 'pablo@censo.test',
+          relation: 'LESSEE',
+          arrivalOn: '01/02/2025',
+          kinship: 'HIJO',
+        })
+        .expect(400);
+      expect(lessee.message).toBe('El parentesco solo aplica a residentes.');
+
+      const { body: lesseeRelation } = await http()
+        .post(`${API}/tenant/properties/${leased.id}/occupants`)
+        .set(bearer(tokens.pinos))
+        .send({
+          ...person,
+          email: 'pablo@censo.test',
+          relation: 'LESSEE',
+          arrivalOn: '01/02/2025',
+          alternatePhone: '6017654321',
+          birthDate: '1990-08-10',
+        })
+        .expect(201);
+      expect(lesseeRelation).toMatchObject({
+        relation: 'LESSEE',
+        arrivalOn: '2025-02-01',
+        alternatePhone: '6017654321',
+        birthDate: '1990-08-10',
+      });
+
+      const { body: resident } = await http()
+        .post(`${API}/tenant/properties/${ownerOccupied.id}/occupants`)
+        .set(bearer(tokens.pinos))
+        .send({
+          ...person,
+          email: 'pablo@censo.test',
+          relation: 'RESIDENTE',
+          kinship: 'hermano',
+        })
+        .expect(201);
+      expect(resident).toMatchObject({
+        relation: 'RESIDENT',
+        kinship: 'SIBLING',
+        arrivalOn: null,
+      });
+      expect((await propertyByUnit('101')).residents).toBe(1);
+
+      const activeRoles = async () => {
+        const user = await dataSource
+          .getRepository(User)
+          .findOneByOrFail({ email: 'pablo@censo.test' });
+        const membership = await dataSource
+          .getRepository(Membership)
+          .findOneOrFail({
+            where: { userId: user.id },
+            relations: { roles: true },
+          });
+        return (membership.roles ?? [])
+          .filter(({ status }) => status === RoleAssignmentStatus.Active)
+          .map(({ role }) => role);
+      };
+
+      await http()
+        .delete(`${API}/tenant/occupants/${resident.id}`)
+        .set(bearer(tokens.pinos))
+        .expect(204);
+      expect(await activeRoles()).toEqual([MembershipRoleName.Residente]);
+
+      await http()
+        .patch(`${API}/tenant/properties/${leased.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ occupancy: 'VACANT' })
+        .expect(409);
+      await http()
+        .delete(`${API}/tenant/occupants/${lesseeRelation.id}`)
+        .set(bearer(tokens.pinos))
+        .expect(204);
+      await http()
+        .patch(`${API}/tenant/properties/${leased.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ occupancy: 'VACANT' })
+        .expect(200);
+
+      const { body: vacantResident } = await http()
+        .post(`${API}/tenant/properties/${leased.id}/occupants`)
+        .set(bearer(tokens.pinos))
+        .send({ ...person, email: 'pablo@censo.test', relation: 'RESIDENT' })
+        .expect(409);
+      expect(vacantResident.message).toBe(
+        'Un inmueble desocupado no tiene residentes; cambia la ocupación antes de registrarlos.',
+      );
+    });
+
+    it('registra la inmobiliaria del inmueble', async () => {
+      const property = await propertyByUnit('101');
+      const { body } = await http()
+        .patch(`${API}/tenant/properties/${property.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ agencyName: ' Inmobiliaria Andes ' })
+        .expect(200);
+      expect(body).toMatchObject({
+        managedByAgency: true,
+        agencyName: 'Inmobiliaria Andes',
+      });
+
+      await http()
+        .patch(`${API}/tenant/properties/${property.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ managedByAgency: false, agencyName: 'Otra' })
+        .expect(400);
+      const { body: cleared } = await http()
+        .patch(`${API}/tenant/properties/${property.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ managedByAgency: false })
+        .expect(200);
+      expect(cleared).toMatchObject({
+        managedByAgency: false,
+        agencyName: null,
+      });
+    });
+
+    it('vehículos y mascotas: alta, placa única en el conjunto, edición, consulta y retiro', async () => {
+      const first = await propertyByUnit('101');
+      const second = await propertyByUnit('201');
+
+      const { body: car } = await http()
+        .post(`${API}/tenant/properties/${first.id}/vehicles`)
+        .set(bearer(tokens.pinos))
+        .send({
+          kind: 'carro',
+          brand: 'Mazda',
+          color: 'Rojo',
+          plate: 'abc-123',
+        })
+        .expect(201);
+      expect(car).toMatchObject({
+        kind: 'CAR',
+        plate: 'ABC123',
+        property: { section: '1', unit: '101' },
+      });
+
+      const { body: repeated } = await http()
+        .post(`${API}/tenant/properties/${second.id}/vehicles`)
+        .set(bearer(tokens.pinos))
+        .send({ kind: 'MOTORCYCLE', plate: 'ABC 123' })
+        .expect(409);
+      expect(repeated.message).toBe(
+        'La placa ABC123 ya está registrada en Torre 1 - Apartamento 101.',
+      );
+      await http()
+        .post(`${API}/tenant/properties/${second.id}/vehicles`)
+        .set(bearer(tokens.pinos))
+        .send({ kind: 'MOTORCYCLE' })
+        .expect(400);
+      await http()
+        .post(`${API}/tenant/properties/${second.id}/vehicles`)
+        .set(bearer(tokens.pinos))
+        .send({ kind: 'BICYCLE', color: 'Negro' })
+        .expect(201);
+
+      const { body: edited } = await http()
+        .patch(`${API}/tenant/vehicles/${car.id}`)
+        .set(bearer(tokens.pinos))
+        .send({ kind: 'CAR', brand: 'Mazda', model: '2022', plate: 'ABC123' })
+        .expect(200);
+      expect(edited).toMatchObject({ model: '2022', color: null });
+
+      const { body: found } = await http()
+        .get(`${API}/tenant/census/vehicles?search=abc1`)
+        .set(bearer(tokens.pinos))
+        .expect(200);
+      expect(found.total).toBe(1);
+      const { body: bicycles } = await http()
+        .get(`${API}/tenant/census/vehicles?kind=BICYCLE`)
+        .set(bearer(tokens.pinos))
+        .expect(200);
+      expect(bicycles.items).toEqual([
+        expect.objectContaining({ plate: null, color: 'Negro' }),
+      ]);
+
+      const { body: pet } = await http()
+        .post(`${API}/tenant/properties/${first.id}/pets`)
+        .set(bearer(tokens.pinos))
+        .send({ kind: 'perro', breed: 'Criollo', name: 'Toby' })
+        .expect(201);
+      expect(pet).toMatchObject({ kind: 'DOG', quantity: 1 });
+      await http()
+        .post(`${API}/tenant/properties/${first.id}/pets`)
+        .set(bearer(tokens.pinos))
+        .send({ kind: 'FISH', quantity: 0 })
+        .expect(400);
+      const { body: pets } = await http()
+        .get(`${API}/tenant/properties/${first.id}/pets`)
+        .set(bearer(tokens.pinos))
+        .expect(200);
+      expect(pets).toHaveLength(1);
+
+      await http()
+        .get(`${API}/tenant/census/pets`)
+        .set(bearer(tokens.robles))
+        .expect(200)
+        .expect(({ body }) => expect(body.total).toBe(0));
+      await http()
+        .delete(`${API}/tenant/pets/${pet.id}`)
+        .set(bearer(tokens.robles))
+        .expect(404);
+      await http()
+        .delete(`${API}/tenant/pets/${pet.id}`)
+        .set(bearer(tokens.pinos))
+        .expect(204);
+    });
+
+    it('la carga masiva registra residentes, vehículos y mascotas, y reemplaza los de la unidad al repetirla', async () => {
+      const csv = [
+        'torre;apartamento;tipo_registro;inmobiliaria;nombres;apellidos;correo;celular;telefono_1;fecha_nacimiento;fecha_llegada;parentesco;clase_vehiculo;marca;placa;tipo_mascota;nombre_mascota;cantidad',
+        'torre 2;201;RESIDENTE;SI;Lucas;Ríos;lucas@censo.test;3005556677;6014445566;12/06/2012;;HIJO;;;;;;',
+        'torre 2;201;VEHICULO;;;;;;;;;;CAMIONETA;Toyota;JKL-456;;;',
+        'torre 2;201;MASCOTA;;;;;;;;;;;;;GATO;Misu;2',
+      ].join('\r\n');
+
+      const { body } = await importCsv(
+        'census/import',
+        tokens.pinos,
+        csv,
+        'censo.csv',
+      ).expect(200);
+      expect(body).toEqual({ created: 1, updated: 0, vehicles: 1, pets: 1 });
+
+      const unit = await propertyByUnit('201');
+      expect(unit).toMatchObject({
+        managedByAgency: true,
+        residents: 1,
+        occupancy: 'OWNER_OCCUPIED',
+      });
+      const vehiclesOf = async () =>
+        (
+          await http()
+            .get(`${API}/tenant/properties/${unit.id}/vehicles`)
+            .set(bearer(tokens.pinos))
+            .expect(200)
+        ).body as { kind: string; plate: string | null }[];
+      expect(await vehiclesOf()).toEqual([
+        expect.objectContaining({ kind: 'PICKUP_VAN', plate: 'JKL456' }),
+      ]);
+
+      const again = await importCsv(
+        'census/import',
+        tokens.pinos,
+        csv,
+        'censo.csv',
+      ).expect(200);
+      expect(again.body).toEqual({
+        created: 0,
+        updated: 1,
+        vehicles: 1,
+        pets: 1,
+      });
+      expect(await vehiclesOf()).toHaveLength(1);
+
+      const { body: residents } = await http()
+        .get(`${API}/tenant/census?relation=RESIDENT`)
+        .set(bearer(tokens.pinos))
+        .expect(200);
+      expect(residents.items).toEqual([
+        expect.objectContaining({
+          email: 'lucas@censo.test',
+          kinship: 'CHILD',
+          birthDate: '2012-06-12',
+          landlinePhone: '6014445566',
+        }),
+      ]);
     });
   });
 });

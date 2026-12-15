@@ -24,6 +24,7 @@ export const PROPERTY_SECTION_UNIT_UNIQUE = 'UQ_properties_tenant_section_unit';
 export const PROPERTY_UNIT_UNIQUE = 'UQ_properties_tenant_unit';
 export const PROPERTY_CODE_MAX_LENGTH = 20;
 export const MONTHLY_FEE_MAX_DIGITS = 14;
+export const AGENCY_NAME_MAX_LENGTH = 120;
 
 /** `numeric` llega como texto desde PostgreSQL; se expone como número. */
 export const decimalTransformer: ValueTransformer = {
@@ -92,6 +93,19 @@ export class Property extends TenantScopedEntity {
     nullable: true,
   })
   occupancy: PropertyOccupancy | null;
+
+  /** «Inmobiliaria» del censo: el inmueble lo administra una agencia inmobiliaria. */
+  @Column({ name: 'managed_by_agency', type: 'boolean', default: false })
+  managedByAgency: boolean;
+
+  /** Nombre de la inmobiliaria; solo si `managedByAgency`. */
+  @Column({
+    name: 'agency_name',
+    type: 'varchar',
+    length: AGENCY_NAME_MAX_LENGTH,
+    nullable: true,
+  })
+  agencyName: string | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

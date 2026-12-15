@@ -28,6 +28,16 @@ const PROFILE_COLUMNS = [
   'phone',
 ];
 
+/** Solo se actualizan si la entrada los trae (ver `MemberCensusDetails`). */
+const CENSUS_DETAIL_COLUMNS = [
+  'landline_phone',
+  'alternate_phone',
+  'birth_date',
+];
+
+const carriesCensusDetails = ({ profile }: MemberProfileEntry) =>
+  profile.birthDate !== undefined;
+
 export interface MemberProfileEntry {
   userId: string;
   profile: MemberProfile;
@@ -193,7 +203,12 @@ export class MembershipsService {
             ...profile,
           })),
         )
-        .orUpdate(PROFILE_COLUMNS, ['user_id', 'tenant_id'])
+        .orUpdate(
+          chunk.every(carriesCensusDetails)
+            ? [...PROFILE_COLUMNS, ...CENSUS_DETAIL_COLUMNS]
+            : PROFILE_COLUMNS,
+          ['user_id', 'tenant_id'],
+        )
         .execute();
     }
     const memberships = await repository.findBy({

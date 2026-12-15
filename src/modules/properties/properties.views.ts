@@ -2,6 +2,7 @@ import type { UnitLocationScheme } from '../tenants/unit-location-scheme';
 import type { DocumentType } from '../users/entities/membership.entity';
 import type { PropertyOccupancy } from './entities/property.entity';
 import type {
+  HouseholdKinship,
   OccupantStatus,
   PropertyRelation,
 } from './entities/property-occupant.entity';
@@ -24,9 +25,12 @@ export interface PropertyView {
   /** Expensa común mensual en pesos. */
   monthlyFee: number | null;
   occupancy: PropertyOccupancy | null;
+  managedByAgency: boolean;
+  agencyName: string | null;
   status: PropertyStatus;
   owners: number;
   lessees: number;
+  residents: number;
 }
 
 export interface PropertyReferenceView {
@@ -44,7 +48,15 @@ export interface OccupantView {
   lastName: string | null;
   documentType: DocumentType | null;
   documentNumber: string | null;
+  /** Celular. */
   phone: string | null;
+  landlinePhone: string | null;
+  alternatePhone: string | null;
+  birthDate: string | null;
+  /** Arrendatarios y residentes. */
+  arrivalOn: string | null;
+  /** Solo residentes. */
+  kinship: HouseholdKinship | null;
   property: PropertyReferenceView;
 }
 

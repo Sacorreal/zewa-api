@@ -85,5 +85,8 @@ function fillBlanks(base: MemberProfile, extra: MemberProfile): MemberProfile {
     documentType: base.documentType ?? extra.documentType,
     documentNumber: base.documentNumber ?? extra.documentNumber,
     phone: base.phone ?? extra.phone,
+    landlinePhone: base.landlinePhone ?? extra.landlinePhone,
+    alternatePhone: base.alternatePhone ?? extra.alternatePhone,
+    birthDate: base.birthDate ?? extra.birthDate,
   };
 }

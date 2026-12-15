@@ -18,6 +18,7 @@ const COUNTS = 'counts';
 
 export const OWNERS_SQL = `COALESCE(${COUNTS}.owners, 0)`;
 export const LESSEES_SQL = `COALESCE(${COUNTS}.lessees, 0)`;
+export const RESIDENTS_SQL = `COALESCE(${COUNTS}.residents, 0)`;
 const PENDING_SQL = `COALESCE(${COUNTS}.pending, 0)`;
 
 /** Única definición de la regla del estado (listado, detalle y resumen). */
@@ -43,6 +44,10 @@ export function joinOccupantCounts<T extends object>(
         .addSelect(
           `COUNT(*) FILTER (WHERE o.relation = '${PropertyRelation.Lessee}')::int`,
           'lessees',
+        )
+        .addSelect(
+          `COUNT(*) FILTER (WHERE o.relation = '${PropertyRelation.Resident}')::int`,
+          'residents',
         )
         .addSelect(
           `COUNT(*) FILTER (WHERE o.status = '${OccupantStatus.Pending}')::int`,

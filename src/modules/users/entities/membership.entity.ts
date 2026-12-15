@@ -45,6 +45,17 @@ export const MEMBER_PROFILE_LIMITS = {
 export type MemberProfile = Pick<
   Membership,
   'firstName' | 'lastName' | 'documentType' | 'documentNumber' | 'phone'
+> &
+  Partial<MemberCensusDetails>;
+
+/**
+ * Datos adicionales del censo (formato del conjunto): teléfonos fijo y alterno
+ * y fecha de nacimiento. Opcionales en `MemberProfile`: quien no los envía
+ * (p. ej. «Roles y responsabilidades») no los sobrescribe.
+ */
+export type MemberCensusDetails = Pick<
+  Membership,
+  'landlinePhone' | 'alternatePhone' | 'birthDate'
 >;
 
 /**
@@ -121,6 +132,28 @@ export class Membership extends TenantScopedEntity {
     nullable: true,
   })
   phone: string | null;
+
+  /** «Teléfono 1» del censo (fijo u otro); `phone` es el celular. */
+  @Column({
+    name: 'landline_phone',
+    type: 'varchar',
+    length: MEMBER_PROFILE_LIMITS.phone,
+    nullable: true,
+  })
+  landlinePhone: string | null;
+
+  /** «Teléfono 2» del censo. */
+  @Column({
+    name: 'alternate_phone',
+    type: 'varchar',
+    length: MEMBER_PROFILE_LIMITS.phone,
+    nullable: true,
+  })
+  alternatePhone: string | null;
+
+  /** `AAAA-MM-DD`; la edad se calcula (no se guarda). */
+  @Column({ name: 'birth_date', type: 'date', nullable: true })
+  birthDate: string | null;
 
   @OneToMany(() => MembershipRole, (role) => role.membership, {
     cascade: ['insert'],

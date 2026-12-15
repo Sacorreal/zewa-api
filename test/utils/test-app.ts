@@ -75,6 +75,8 @@ const TABLES = [
   'proxy_authorizations',
   'role_assignment_contracts',
   'property_occupants',
+  'property_vehicles',
+  'property_pets',
   'sanction_processes',
   'sanction_process_sequences',
   'property_parkings',

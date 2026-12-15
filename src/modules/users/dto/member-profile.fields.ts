@@ -10,6 +10,7 @@ import {
   MaxLength,
   ValidateIf,
 } from 'class-validator';
+import { PastCalendarDateField } from '../../../shared/http/validators/past-calendar-date.field';
 import {
   NormalizeEmail,
   Trim,
@@ -103,3 +104,6 @@ export const PhoneField = () =>
       message: 'Ingresa un teléfono válido (7 a 30 dígitos).',
     }),
   );
+
+export const BirthDateField = () =>
+  PastCalendarDateField('La fecha de nacimiento');

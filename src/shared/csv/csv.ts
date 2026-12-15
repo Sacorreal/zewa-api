@@ -9,6 +9,8 @@ export interface CsvColumn<K extends string = string> {
   key: K;
   required: boolean;
   description: string;
+  /** Encabezados anteriores que aún se aceptan para esta columna (normalizados). */
+  aliases?: readonly string[];
 }
 
 export interface CsvRow<K extends string = string> {
@@ -51,7 +53,7 @@ export function parseCsv<K extends string>(
   const [header, ...rows] = readRecords(text);
   if (!header) fail({ message: 'El archivo está vacío.' });
 
-  const headers = header.record.map(normalizeKey);
+  const headers = header.record.map(normalizeKey).map(canonicalKey(columns));
   const missing = columns
     .filter(({ key, required }) => required && !headers.includes(key))
     .map(({ key }) => key);
@@ -83,6 +85,18 @@ export function parseCsv<K extends string>(
     });
     return { line, values };
   });
+}
+
+/** Encabezado → clave de su columna (por la clave o por uno de sus alias). */
+function canonicalKey(
+  columns: readonly CsvColumn[],
+): (header: string) => string {
+  const byAlias = new Map(
+    columns.flatMap(({ key, aliases = [] }) =>
+      aliases.map((alias) => [alias, key] as const),
+    ),
+  );
+  return (header) => byAlias.get(header) ?? header;
 }
 
 interface RawRecord {

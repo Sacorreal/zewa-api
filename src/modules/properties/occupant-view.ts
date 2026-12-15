@@ -29,6 +29,11 @@ export function toOccupantView(
     documentType: membership.documentType,
     documentNumber: membership.documentNumber,
     phone: membership.phone,
+    landlinePhone: membership.landlinePhone,
+    alternatePhone: membership.alternatePhone,
+    birthDate: membership.birthDate,
+    arrivalOn: occupant.arrivalOn,
+    kinship: occupant.kinship,
     property: {
       id: property.id,
       section: property.section,

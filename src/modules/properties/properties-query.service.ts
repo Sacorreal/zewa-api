@@ -27,6 +27,7 @@ import {
   LESSEES_SQL,
   OWNERS_SQL,
   type PropertyStatus,
+  RESIDENTS_SQL,
   STATUS_SQL,
 } from './property-status';
 
@@ -38,9 +39,12 @@ interface PropertyRow {
   parkings: ParkingView[];
   monthlyFee: string | null;
   occupancy: PropertyOccupancy | null;
+  managedByAgency: boolean;
+  agencyName: string | null;
   status: PropertyStatus;
   owners: number;
   lessees: number;
+  residents: number;
 }
 
 interface SummaryRow {
@@ -176,9 +180,12 @@ export class PropertiesQueryService {
       .addSelect(PARKINGS_SQL, 'parkings')
       .addSelect('property.monthly_fee', 'monthlyFee')
       .addSelect('property.occupancy', 'occupancy')
+      .addSelect('property.managed_by_agency', 'managedByAgency')
+      .addSelect('property.agency_name', 'agencyName')
       .addSelect(STATUS_SQL, 'status')
       .addSelect(OWNERS_SQL, 'owners')
-      .addSelect(LESSEES_SQL, 'lessees');
+      .addSelect(LESSEES_SQL, 'lessees')
+      .addSelect(RESIDENTS_SQL, 'residents');
   }
 }
 
@@ -191,9 +198,12 @@ function toPropertyView(row: PropertyRow): PropertyView {
     parkings: row.parkings,
     monthlyFee: toNumber(row.monthlyFee),
     occupancy: row.occupancy,
+    managedByAgency: row.managedByAgency,
+    agencyName: row.agencyName,
     status: row.status,
     owners: Number(row.owners),
     lessees: Number(row.lessees),
+    residents: Number(row.residents),
   };
 }
 

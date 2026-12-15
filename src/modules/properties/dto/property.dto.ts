@@ -1,6 +1,7 @@
 import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -13,14 +14,15 @@ import {
   MaxLength,
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../shared/http/pagination.dto';
-import { Trim } from '../../../shared/http/transforms';
+import { Trim, TrimToNull } from '../../../shared/http/transforms';
 import {
+  AGENCY_NAME_MAX_LENGTH,
   MONTHLY_FEE_MAX_DIGITS,
   PROPERTY_CODE_MAX_LENGTH,
   PropertyOccupancy,
 } from '../entities/property.entity';
 import { PROPERTY_STATUSES, type PropertyStatus } from '../property-status';
-import { ToOccupancy } from './property-transforms';
+import { ToOccupancy, ToYesNo } from './property-transforms';
 
 const MAX_COEFFICIENT = 100;
 const COEFFICIENT_DECIMALS = 6;
@@ -164,8 +166,36 @@ export class PropertyMonthlyFeeRowDto extends PropertyUnitDto {
   monthlyFee?: number | null;
 }
 
-/** El administrador completa coeficiente, expensa común y ocupación; la ubicación no cambia. */
-export class UpdatePropertyDto {
+/**
+ * Ocupación e inmobiliaria del inmueble, comunes al formulario y a cualquier
+ * fila del CSV del censo (todas las filas de una unidad deben coincidir).
+ */
+export class PropertyHouseholdDto {
+  @IsOptional()
+  @ToOccupancy()
+  @IsEnum(PropertyOccupancy, {
+    message: 'La ocupación debe ser propietario, arrendatario o desocupado.',
+  })
+  occupancy?: PropertyOccupancy;
+
+  /** «Inmobiliaria SI/NO» del censo. */
+  @IsOptional()
+  @ToYesNo()
+  @IsBoolean({ message: 'Indica SI o NO para la inmobiliaria.' })
+  managedByAgency?: boolean;
+
+  /** Sin enviar no cambia; `null` o vacío lo borra. */
+  @TrimToNull()
+  @IsOptional()
+  @IsString({ message: 'El nombre de la inmobiliaria no es válido.' })
+  @MaxLength(AGENCY_NAME_MAX_LENGTH, {
+    message: `El nombre de la inmobiliaria no puede superar ${AGENCY_NAME_MAX_LENGTH} caracteres.`,
+  })
+  agencyName?: string | null;
+}
+
+/** El administrador completa coeficiente, expensa común, ocupación e inmobiliaria; la ubicación no cambia. */
+export class UpdatePropertyDto extends PropertyHouseholdDto {
   /** Sin enviar no cambia; `null` lo borra. */
   @Coefficient()
   coefficient?: number | null;
@@ -173,13 +203,6 @@ export class UpdatePropertyDto {
   /** Sin enviar no cambia; `null` la borra. Acepta número o texto (`$ 350.000`). */
   @MonthlyFee()
   monthlyFee?: number | null;
-
-  @IsOptional()
-  @ToOccupancy()
-  @IsEnum(PropertyOccupancy, {
-    message: 'La ocupación debe ser propietario, arrendatario o desocupado.',
-  })
-  occupancy?: PropertyOccupancy;
 }
 
 export class ListPropertiesQueryDto extends PaginationQueryDto {

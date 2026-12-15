@@ -28,7 +28,7 @@ import {
   CurrentTenant,
   RequireScope,
 } from '../auth/decorators/auth.decorators';
-import { CensusImportService } from './census-import.service';
+import { CensusImportService } from './import/census-import.service';
 import { CensusQueryService } from './census-query.service';
 import { CensusService } from './census.service';
 import {
@@ -37,7 +37,7 @@ import {
   UpdateOccupantDto,
 } from './dto/occupant.dto';
 
-/** Censo de propietarios y arrendatarios; requiere las capacidades indicadas. */
+/** Censo de propietarios, arrendatarios y residentes; requiere las capacidades indicadas. */
 @RequireScope(AuthScope.Tenant)
 @RequireCapability(Capability.CensusManage)
 @Controller('tenant')
