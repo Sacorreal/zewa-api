@@ -1,4 +1,5 @@
 import { join } from 'path';
+import { checkServerIdentity, type ConnectionOptions as TlsOptions } from 'tls';
 import type { PostgresDataSourceOptions } from 'typeorm/driver/postgres/PostgresDataSourceOptions';
 import { EnvReader, readOptional, readRequired } from '../env-reader';
 import { NodeEnv, isNodeEnv } from '../environment';
@@ -32,7 +33,7 @@ const POOL_OPTIONS = {
 };
 const MIGRATIONS_GLOB = join(__dirname, '../../../migrations/*.{ts,js}');
 
-const localConnection = (read: EnvReader): ConnectionOptions => ({
+const hostConnection = (read: EnvReader): ConnectionOptions => ({
   host: readRequired(read, 'DB_HOST'),
   port: Number(readOptional(read, 'DB_PORT') ?? DEFAULT_DB_PORT),
   username: readRequired(read, 'DB_USERNAME'),
@@ -47,17 +48,50 @@ const localConnection = (read: EnvReader): ConnectionOptions => ({
 const readCertificate = (read: EnvReader, key: string): string | undefined =>
   readOptional(read, key)?.replace(/\\n/g, '\n');
 
+/**
+ * Por un proxy TCP (p. ej. el público de Railway) el certificado del servidor
+ * no lleva el nombre del proxy. `pg` siempre usa el host como `servername`, así
+ * que la identidad se verifica contra DB_SSL_CERT_HOSTNAME, sin dejar de
+ * validar la cadena con la CA.
+ */
+const identityCheck = (
+  read: EnvReader,
+): Pick<TlsOptions, 'checkServerIdentity'> => {
+  const hostname = readOptional(read, 'DB_SSL_CERT_HOSTNAME');
+  return hostname
+    ? {
+        checkServerIdentity: (_host, cert) =>
+          checkServerIdentity(hostname, cert),
+      }
+    : {};
+};
+
 const sslOptions = (read: EnvReader): ConnectionOptions['ssl'] => ({
   ca: readCertificate(read, 'DB_SSL_CA'),
   rejectUnauthorized:
     readOptional(read, 'DB_SSL_REJECT_UNAUTHORIZED') !== 'false',
+  ...identityCheck(read),
+});
+
+const urlConnection = (read: EnvReader): ConnectionOptions => ({
+  url: readRequired(read, 'DATABASE_URL'),
+  ssl: sslOptions(read),
 });
 
 const remoteConnection = (read: EnvReader): ConnectionOptions => ({
-  url: readRequired(read, 'DATABASE_URL'),
-  ssl: sslOptions(read),
+  ...urlConnection(read),
   migrationsRun: true,
 });
+
+/**
+ * Con DATABASE_URL, local usa la URL con SSL (y DB_SSL_CA) como los ambientes
+ * remotos, pero sin migraciones automáticas: se aplican con `migration:run`.
+ * Sin ella, la conexión por host.
+ */
+const localConnection = (read: EnvReader): ConnectionOptions =>
+  readOptional(read, 'DATABASE_URL')
+    ? urlConnection(read)
+    : hostConnection(read);
 
 /**
  * `pg` da prioridad a la base de la URL sobre la opción `database`, así que se
@@ -86,7 +120,7 @@ const remoteTestConnection = (read: EnvReader): ConnectionOptions => ({
 const testConnection = (read: EnvReader): ConnectionOptions => ({
   ...(readOptional(read, 'DATABASE_URL')
     ? remoteTestConnection(read)
-    : localConnection(read)),
+    : hostConnection(read)),
   migrationsRun: true,
 });
 

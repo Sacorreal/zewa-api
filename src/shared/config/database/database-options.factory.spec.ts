@@ -1,3 +1,4 @@
+import type { ConnectionOptions as TlsOptions, PeerCertificate } from 'tls';
 import type { EnvReader } from '../env-reader';
 import { buildDatabaseOptions } from './database-options.factory';
 
@@ -44,6 +45,28 @@ describe('buildDatabaseOptions', () => {
     expect(options.port).toBe(5433);
   });
 
+  it('usa DATABASE_URL con SSL y la CA en local, sin migraciones automáticas', () => {
+    const url = 'postgresql://user:pass@postgres.internal:5432/railway';
+    const options = buildDatabaseOptions(
+      readerFrom({
+        ...LOCAL_ENV,
+        DATABASE_URL: url,
+        DB_SSL_CA:
+          '-----BEGIN CERTIFICATE-----\\nABC\\n-----END CERTIFICATE-----',
+      }),
+    );
+
+    expect(options).toMatchObject({
+      url,
+      ssl: {
+        ca: '-----BEGIN CERTIFICATE-----\nABC\n-----END CERTIFICATE-----',
+        rejectUnauthorized: true,
+      },
+    });
+    expect(options.host).toBeUndefined();
+    expect(options.migrationsRun).toBeUndefined();
+  });
+
   it.each(['develop', 'production'])(
     'usa DATABASE_URL con SSL y migraciones automáticas en %s',
     (nodeEnv) => {
@@ -73,6 +96,41 @@ describe('buildDatabaseOptions', () => {
     );
 
     expect(options.ssl).toEqual({ ca: 'PEM', rejectUnauthorized: false });
+  });
+
+  it('verifica la identidad contra DB_SSL_CERT_HOSTNAME y no contra el host del proxy', () => {
+    const options = buildDatabaseOptions(
+      readerFrom({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://user:pass@proxy.example.net:22452/zewa',
+        DB_SSL_CERT_HOSTNAME: 'postgres.internal',
+      }),
+    );
+    const check = (options.ssl as TlsOptions).checkServerIdentity!;
+    const certFor = (name: string) =>
+      ({
+        subject: { CN: name },
+        subjectaltname: `DNS:${name}`,
+      }) as PeerCertificate;
+
+    expect(
+      check('proxy.example.net', certFor('postgres.internal')),
+    ).toBeUndefined();
+    expect(check('proxy.example.net', certFor('otro.host'))).toMatchObject({
+      code: 'ERR_TLS_CERT_ALTNAME_INVALID',
+    });
+    expect(options.ssl).toMatchObject({ rejectUnauthorized: true });
+  });
+
+  it('no altera la verificación de identidad sin DB_SSL_CERT_HOSTNAME', () => {
+    const options = buildDatabaseOptions(
+      readerFrom({
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://user:pass@host:5432/zewa',
+      }),
+    );
+
+    expect(options.ssl).not.toHaveProperty('checkServerIdentity');
   });
 
   it('convierte los \\n literales de DB_SSL_CA en saltos de línea', () => {
